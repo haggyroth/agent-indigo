@@ -923,20 +923,20 @@ def exit_code(reason: str) -> int:
 
 
 def _resume_state() -> str:
-    """Resolve RESUME ('latest' or a path) to a checkpoint file, or '' for a normal start."""
+    """Resolve RESUME ('latest' or a path) to a checkpoint file, or '' when RESUME is unset (a normal start).
+    A RESUME that cannot be resolved raises StartPointError: carrying on "normally" would start a different run (START_FROM_SAVE, possibly the real save, or a fresh boot) after a
+    single scrolled line — the rule of #370 applies to RESUME too (#465)."""
     if not RESUME:
         return ""
     if RESUME.lower() != "latest":
         path = os.path.expanduser(RESUME)
         if not os.path.exists(path):
-            console.print(f"[red]RESUME={RESUME}: no such checkpoint — starting normally.[/]")
-            return ""
+            raise StartPointError(f"RESUME={RESUME}: no such checkpoint")
         return path
     from memory.checkpoints import find_latest
     info = find_latest(PROGRESS_PATH.parent / "runs")
     if not info:
-        console.print("[yellow]RESUME=latest: no checkpoint found under logs/runs — starting normally.[/]")
-        return ""
+        raise StartPointError("RESUME=latest: no checkpoint found under logs/runs")
     console.print(f"[cyan]Resuming from checkpoint {info['tag']} (step {info['step']}, saved "
                   f"{info['time']}): {info.get('meta', {})}[/]")
     return info["path"]
@@ -965,8 +965,8 @@ def _completion_goal(rt):
 
 
 def main():
-    resume = _resume_state()
     try:
+        resume = _resume_state()
         rt = build_runtime(verbose=True, save_in_place=SAVE_IN_PLACE, **({"start_state": resume} if resume else {}))
     except StartPointError as e:
         console.print(f"[red bold]Cannot start: {e}[/]")
