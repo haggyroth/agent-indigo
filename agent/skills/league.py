@@ -17,7 +17,6 @@ FLAG_GAME_CLEAR = 0x82C
 FLAG_DEFEATED_CHAMP = 0x4BC
 FLAG_NETWORK_MACHINE = 0x844            # FLAG_SYS_CAN_LINK_WITH_RS: the Sevii chain's end — the League's rooms switch to the rematch trainers (TRAINER_ELITE_FOUR_*_2, TRAINER_CHAMPION_REMATCH_*)
 CENTER_DOOR = (4, 1)                    # the north door of the Plateau's Pokémon Center: into Lorelei's room
-PLATEAU_DOOR = (11, 6)                  # the Center's door on the Exterior
 # (map, defeated flag, tile in front of the leader, name, exit warp tile)
 ROOMS = (
     ((1, 75), 0x4B8, (6, 6), "Lorelei", (6, 2)),

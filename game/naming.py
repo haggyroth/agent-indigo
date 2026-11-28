@@ -19,7 +19,6 @@ _PAGES = {
     SYMBOLS: ["01234", "56789", "!?"],          # (the ♂ ♀ / - … punctuation keys aren't typeable here)
 }
 _COLS = {UPPER: 8, LOWER: 8, SYMBOLS: 6}        # keys/row; the button column is at this index
-_ENCODE = {v: k for k, v in GEN3_CHARSET.items() if v and len(v) == 1}
 MAX_NAME = 10                                   # nickname length (player names are 7)
 _RAM_PAGE = {1: UPPER, 2: LOWER, 0: SYMBOLS}    # the game's currentPage (0 symbols, 1 UPPER, 2 lower) -> our page ids
 

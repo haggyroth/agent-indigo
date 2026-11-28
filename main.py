@@ -422,8 +422,6 @@ class _RunState:
     area_shown: Optional[tuple] = None    # the map whose area guide was last shown (see agent.observation._area)
     prev_map_key: Optional[tuple[int, int]] = None
     transitioning_steps: int = 0
-    pending_map_b64: Optional[str] = None
-    pending_map_name: str = ""
     blackout_active: bool = False
     post_game_steps: int = 0              # decision ticks since the Hall of Fame was in the journal
     postgame_sig: Optional[tuple] = None  # the post-game briefing as last shown (see agent.observation._post_game_line)
@@ -772,11 +770,6 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
                 if town_name and state.map_bank == 3 and state.map_id < 19:
                     if ltm.add_town(town_name):
                         events.emit("town", f"new town: {town_name}")
-                # Load overhead reference map (attach to next decision step)
-                if USE_VISION:
-                    run.pending_map_b64, run.pending_map_name = AgentClient.load_area_map(*map_key)
-                    if run.pending_map_b64:
-                        console.print(f"[blue]Area map loaded: {run.pending_map_name}[/]")
                 run.prev_map_key = map_key
 
             # ── Auto-milestones / long-term progress from the state diff ────────
@@ -818,12 +811,7 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
             client.set_system(build_system_prompt(ltm, journal, state,
                                                    current_enemy=run.current_enemy))
             screenshot = client.capture_screenshot() if USE_VISION else None
-            reasoning, actions = client.step(obs, screenshot,
-                                             area_map_b64=run.pending_map_b64,
-                                             area_map_name=run.pending_map_name)
-            # Map is attached on entry only — clear so it won't repeat next tick
-            run.pending_map_b64 = None
-            run.pending_map_name = ""
+            reasoning, actions = client.step(obs, screenshot)
             if actions:
                 stm.record_action(";".join(actions), state.player_x, state.player_y)
             elif reasoning:

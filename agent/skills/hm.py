@@ -7,6 +7,7 @@ the object despawned), like every other skill. Teaching an HM is teach_move (age
 sub-menus) are not covered here.
 """
 from agent.skills.base import log_once
+from knowledge.fly_spots import FLY_SPOTS  # noqa: F401  (re-exported: nav, the live harness and tests import it from here)
 from game.constants import Addr
 from game.state import GameContext
 
@@ -23,14 +24,6 @@ _HMS = {
 # Moves that appear in the party sub-menu, in the game's own order (party_menu.h sFieldMoves).
 _FIELD_MOVE_IDS = (148, 15, 19, 70, 57, 249, 127, 100, 91, 208, 135, 230)
 # Fly destinations: name -> ((map bank, id), region-map grid cell (x, y), world-map flag).
-FLY_SPOTS = {
-    "pallet town": ((3, 0), (4, 11), 0x890), "viridian city": ((3, 1), (4, 8), 0x891),
-    "pewter city": ((3, 2), (4, 4), 0x892), "cerulean city": ((3, 3), (14, 3), 0x893),
-    "lavender town": ((3, 4), (18, 6), 0x894), "vermilion city": ((3, 5), (14, 9), 0x895),
-    "celadon city": ((3, 6), (11, 6), 0x896), "fuchsia city": ((3, 7), (12, 12), 0x897),
-    "cinnabar island": ((3, 8), (4, 14), 0x898), "indigo plateau": ((3, 9), (2, 3), 0x899),
-    "saffron city": ((3, 10), (14, 6), 0x89A),
-}
 _OBJECT_GFX = {"Cut": Addr.OBJ_GFX_CUT_TREE, "Rock Smash": Addr.OBJ_GFX_ROCK_SMASH,
                "Strength": Addr.OBJ_GFX_BOULDER}
 

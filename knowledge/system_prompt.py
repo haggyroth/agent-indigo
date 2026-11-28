@@ -1,10 +1,15 @@
+from __future__ import annotations
+from typing import TYPE_CHECKING
+
 from config import USE_VISION
-from memory.long_term import LongTermMemory
-from memory.battle_journal import BattleJournal
 from game.state import GameState
 from knowledge.navigation import (
     derive_phase, get_route_guidance, get_building_guidance,
 )
+
+if TYPE_CHECKING:        # the prompt is built from what the caller hands in (ltm.data, journal.get_loss_lessons): knowledge imports nothing from memory at run time (#475)
+    from memory.battle_journal import BattleJournal
+    from memory.long_term import LongTermMemory
 
 
 # Sections shown only when they can matter (each call re-sends the whole prompt, so late-game text is dead weight early).

@@ -101,7 +101,7 @@ def derive_from_cartridge(ltm, reader) -> list[str]:
     if badges and ltm.add_milestone("delivered_oaks_parcel", "from the save"):
         added.append("delivered_oaks_parcel")
     try:
-        from agent.skills.hm import FLY_SPOTS
+        from knowledge.fly_spots import FLY_SPOTS
         for key, (_map, _cell, flag) in FLY_SPOTS.items():
             if reader.read_flag(flag) and ltm.add_town(key.title()):
                 added.append(key.title())

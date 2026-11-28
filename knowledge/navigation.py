@@ -1,7 +1,5 @@
 from __future__ import annotations
-from pathlib import Path
 from game.state import GameState
-from config import PROJECT_ROOT
 
 MAP_NAMES: dict[tuple[int, int], str] = {
     # Group 3 — Towns and Routes
@@ -383,94 +381,6 @@ BUILDING_DETAIL: dict[tuple[int, int], str] = {
     (1, 88): "Pokemon Tower 1F: Stairs up in NE corner. Need Silph Scope to see ghost enemies. Climb to 7F for Mr. Fuji.",
     (1, 94): "Pokemon Tower 7F: Defeat the Rocket grunts holding Mr. Fuji. He gives you the Poke Flute after rescue.",
 }
-
-
-# ── Map images (overhead reference maps) ─────────────────────────────────────
-# Filenames live under knowledge/maps/. Keyed on (map_bank, map_id) to match
-# the live state. Only includes maps where the bank/id pairing is verified
-# from the existing MAP_NAMES table — anything ambiguous is omitted rather
-# than guessed wrong.
-
-_MAPS_DIR = PROJECT_ROOT / "knowledge" / "maps"
-
-MAP_IMAGES: dict[tuple[int, int], str] = {
-    # Group 3 — Towns
-    (3, 0):  "pallet-town-gba-map.png",
-    (3, 1):  "viridian-city-gba-map.png",
-    (3, 2):  "pewter-city-gba-map.png",
-    (3, 3):  "cerulean-city-gba-map.png",
-    (3, 4):  "lavender-town-gba-map.png",
-    (3, 5):  "vermilion-city-gba-map.png",
-    (3, 6):  "celadon-city-gba-map.png",
-    (3, 7):  "fuchsia-city-gba-map.png",
-    (3, 8):  "cinnabar-island-gba-map.png",
-    (3, 10): "saffron-city-gba-map.png",
-    # Group 3 — Routes 1..25
-    (3, 19): "route-01-gba-map.png",
-    (3, 20): "route-02-gba-map.png",
-    (3, 21): "route-03-gba-map.png",
-    (3, 22): "route-04-gba-map.png",
-    (3, 23): "route-05-gba-map.png",
-    (3, 24): "route-06-gba-map.png",
-    (3, 25): "route-07-gba-map.png",
-    (3, 26): "route-08-gba-map.png",
-    (3, 27): "route-09-gba-map.png",
-    (3, 28): "route-10-gba-map.png",
-    (3, 29): "route-11-gba-map.png",
-    (3, 30): "route-12-gba-map.png",
-    (3, 32): "route-14-gba-map.png",
-    (3, 33): "route-15-gba-map.png",
-    (3, 34): "route-16-gba-map.png",
-    (3, 35): "route-17-gba-map.png",
-    (3, 36): "route-18-gba-map.png",
-    (3, 37): "route-19-gba-map.png",
-    (3, 38): "route-20-gba-map.png",
-    (3, 39): "route-21-gba-map.png",
-    (3, 40): "route-21-gba-map.png",
-    (3, 41): "route-22-gba-map.png",
-    (3, 42): "route-23-gba-map.png",
-    (3, 43): "route-24-gba-map.png",
-    (3, 44): "route-25-gba-map.png",
-    # Group 1 — Dungeons
-    (1, 0):  "viridian-forest-gba-map.png",
-    (1, 1):  "mt-moon-1f-gba-map.png",
-    (1, 2):  "mt-moon-b1f-gba-map.png",
-    (1, 3):  "mt-moon-b2f-gba-map.png",
-    (1, 4):  "ss-anne-1f-gba-map.png",
-    (1, 39): "victory-road-1f-gba-map.png",
-    (1, 40): "victory-road-2f-gba-map.png",
-    (1, 41): "victory-road-b1f-gba-map.png",
-    (1, 42): "rocket-hideout-b1f-gba-map.png",
-    (1, 43): "rocket-hideout-b2f-gba-map.png",
-    (1, 44): "rocket-hideout-b3f-gba-map.png",
-    (1, 45): "rocket-hideout-b4f-gba-map.png",
-    (1, 47): "silph-co-01f-gba-map.png",
-    (1, 48): "silph-co-02f-gba-map.png",
-    (1, 63): "safari-zone-center-area-gba-map.png",
-    (1, 64): "safari-zone-area-1-gba-map.png",
-    (1, 65): "safari-zone-area-2-gba-map.png",
-    (1, 66): "safari-zone-area-3-gba-map.png",
-    (1, 72): "cerulean-cave-1f-gba-map.png",
-    (1, 81): "rock-tunnel-1f-gba-map.png",
-    (1, 82): "rock-tunnel-b1f-gba-map.png",
-    (1, 83): "seafoam-islands-1f-gba-map.png",
-    (1, 88): "pokemon-tower-1f-gba-map.png",
-    (1, 89): "pokemon-tower-2f-gba-map.png",
-    (1, 90): "pokemon-tower-3f-gba-map.png",
-    (1, 91): "pokemon-tower-4f-gba-map.png",
-    (1, 92): "pokemon-tower-5f-gba-map.png",
-    (1, 93): "pokemon-tower-6f-gba-map.png",
-    (1, 94): "pokemon-tower-7f-gba-map.png",
-}
-
-
-def get_map_image_path(bank: int, id: int) -> Path | None:
-    """Return absolute path to the overhead reference map for this (bank, id), or None."""
-    fname = MAP_IMAGES.get((bank, id))
-    if not fname:
-        return None
-    p = _MAPS_DIR / fname
-    return p if p.exists() else None
 
 
 def infer_building_type(bank: int, id: int) -> str | None:

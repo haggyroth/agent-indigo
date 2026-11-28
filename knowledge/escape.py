@@ -12,8 +12,6 @@ from knowledge.escape_maps import ESCAPABLE, TELEPORT_OK
 
 ROPE_ID, DIG_ID, TELEPORT_ID = 85, 91, 100
 
-FACTS = ("Escape Rope / Dig: caves & dungeons only — warp to the entrance you came in by. Teleport: outdoors only — warp to the "
-         "last Pokémon Center you healed at. None works in a town building or against a trainer; all abandon the current trip.")
 
 
 def can_escape(cur) -> bool:
