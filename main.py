@@ -1,6 +1,6 @@
 from agent.skills.base import log_once
 from datetime import datetime
-from config import (PER_SAVE_JOURNALS, START_NEW_GAME, RESUME, CHECKPOINT_EVERY, MODEL_NAME, TEMPERATURE, START_FROM_SAVE, START_FROM_STATE, MAX_STEPS,
+from config import (PER_SAVE_JOURNALS, START_NEW_GAME, RESUME, CHECKPOINT_EVERY, MODEL_NAME, TEMPERATURE, START_FROM_SAVE, START_FROM_STATE, SAVE_IN_PLACE, MAX_STEPS,
                     USE_VISION, BATTLE_STYLE, PROGRESS_PATH, MAX_LLM_CALLS, TOKEN_BUDGET,
                     LLM_BASE_URL, MAX_WALL_SECONDS, LOG_LEVEL, STATUS_EVERY, RUN_GOAL)
 from game.memory_reader import LeafGreenReader
@@ -272,6 +272,7 @@ def build_runtime(*, start_save: str = START_FROM_SAVE,
                   start_state: str = START_FROM_STATE,
                   new_game: bool = START_NEW_GAME,
                   rom_path: str = "",
+                  save_in_place: bool = False,
                   ltm_path: Optional[str] = None,
                   journal_path: Optional[str] = None,
                   fresh_session: bool = True,
@@ -279,6 +280,9 @@ def build_runtime(*, start_save: str = START_FROM_SAVE,
     """Connect to the emulator, load the requested start point, and build every
     component the decision loop needs. Returns None if the emulator isn't ready; raises StartPointError if a requested
     start_state / start_save is missing or cannot be loaded (the run never falls back to a new game on its own).
+
+    The battery save is file-backed (an in-game save rewrites the file), so `start_save` is booted from a throw-away COPY unless `save_in_place` is True —
+    only a real play-through (main() with SAVE_IN_PLACE) asks for that. Evals, tests and scripted runs can never modify the save they start from (#464).
 
     ltm_path / journal_path isolate persistent state — the eval harness points
     them at a scratch dir so a scenario never touches the real logs/progress.json.
@@ -328,7 +332,8 @@ def build_runtime(*, start_save: str = START_FROM_SAVE,
     elif start_save:
         if not Path(start_save).is_file():
             raise StartPointError(f"save not found: {start_save}")
-        if not mgba.load_save(start_save):
+        from game.boot_save import boot_copy
+        if not mgba.load_save(start_save if save_in_place else boot_copy(start_save)):
             raise StartPointError(f"could not load save: {start_save}")
         got_control = drive_into_gameplay(mgba, reader)
         where = f"map {mgba.read8(Addr.MAP_BANK)}/{mgba.read8(Addr.MAP_ID)}"
@@ -962,7 +967,7 @@ def _completion_goal(rt):
 def main():
     resume = _resume_state()
     try:
-        rt = build_runtime(verbose=True, **({"start_state": resume} if resume else {}))
+        rt = build_runtime(verbose=True, save_in_place=SAVE_IN_PLACE, **({"start_state": resume} if resume else {}))
     except StartPointError as e:
         console.print(f"[red bold]Cannot start: {e}[/]")
         sys.exit(2)
