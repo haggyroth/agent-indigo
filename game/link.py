@@ -15,10 +15,16 @@ from collections import deque
 from pathlib import Path
 
 # GBA key bits (the same masks as game/mgba_core.py; not imported from it so this module loads where the compiled binding is absent, e.g. CI's unit-test jobs).
-A, RIGHT, LEFT, UP, DOWN = 1 << 0, 1 << 4, 1 << 5, 1 << 6, 1 << 7
+A, B, RIGHT, LEFT, UP, DOWN = 1 << 0, 1 << 1, 1 << 4, 1 << 5, 1 << 6, 1 << 7
 TRADE_CENTER = (0, 1)
 CB2_OVERWORLD = 0x080565B5                       # gMain.callback2 on the free field
 CB2_TRADE_SCREEN = 0x0804D639                    # gMain.callback2 while the "Choose a POKéMON." trade screen is up (this LeafGreen build)
+# The trade screen's own state (decomp src/trade.c, struct `sTradeMenu`; addresses found on this build by differential snapshots, #487): the static pointer is non-null only while the screen
+# is up (it is NOT cleared afterwards, so check callback2 too), the cursor position is the index of `_CURSOR_MOVES` (0-5 own party, 6-11 partner's, 12 Cancel), the callback id says which
+# sub-state the screen is in.
+TRADE_MENU_PTR = 0x02031DA8
+TRADE_CURSOR_OFFSET, TRADE_CALLBACK_OFFSET = 0x35, 0x6F
+CB_MAIN_MENU, CB_SELECTED_MON, CB_SHOW_MON_SUMMARY, CB_CONFIRM_TRADE_PROMPT, CB_CANCEL_TRADE_PROMPT, CB_HANDLE_TRADE_CANCELED = 0, 1, 2, 3, 4, 8
 
 
 class LinkError(RuntimeError):
@@ -248,25 +254,55 @@ def swap(pair: TwoCoreLink, give0: int, give1: int) -> None:
     raise _failure(pair, f"the trade never finished (callbacks {[hex(cb) for cb in _poll_callbacks(pair)]})")
 
 
+def trade_menu_state(core) -> tuple[int, int] | None:
+    """(callback id, cursor position) of the trade screen on `core`, or None while it is not the screen being shown (or its state is unreadable)."""
+    if core.read32(0x030030F4) != CB2_TRADE_SCREEN:
+        return None
+    ptr = core.read32(TRADE_MENU_PTR)
+    if not 0x02000000 <= ptr < 0x02040000 - 0x100:
+        return None
+    return core.read8(ptr + TRADE_CALLBACK_OFFSET), core.read8(ptr + TRADE_CURSOR_OFFSET)
+
+
+def _leave_key(state: tuple[int, int] | None, own: int, other: int) -> int:
+    """The one key that moves a core toward "Cancel trade? YES", from what its trade screen shows NOW (0 = wait). Not from a fixed script: the cursor is NOT always on slot 0 when this starts (a
+    stray A during the trade animation, a menu left open), and a key sent from the wrong place opens a Pokémon's SUMMARY on one core while the other waits for it for ever (#487)."""
+    if state is None:
+        return 0                                                              # not on the trade screen (fading out / already on the field): leave it alone
+    callback, cursor = state
+    if callback == CB_MAIN_MENU:
+        if cursor == _CANCEL:
+            return A                                                          # Cancel is selected: opens "Cancel trade?"
+        try:
+            path = _cursor_path(cursor, _CANCEL, own, other)
+        except LinkError:
+            return B
+        return path[0] if path else A
+    if callback == CB_CANCEL_TRADE_PROMPT:
+        return A                                                              # YES is the prompt's first entry
+    if callback in (CB_SELECTED_MON, CB_SHOW_MON_SUMMARY, CB_CONFIRM_TRADE_PROMPT):
+        return B                                                              # back out of the SUMMARY / TRADE menu, the summary screen or a trade prompt, to the main menu
+    if callback == CB_HANDLE_TRADE_CANCELED:
+        return A                                                              # "the trade was canceled": A returns to the main menu (only ONE side had cancelled)
+    return 0                                                                  # waiting for the partner / a transition
+
+
 def leave_trade_room(pair: TwoCoreLink) -> None:
-    """From the trade screen: the cursor to Cancel (the keys depend on the two party sizes), A, A ("Cancel trade?" YES), walk to the exit tiles — (5,8) and (6,8) — and Down once more ("The link will be terminated if you leave"), A through it: both
-    are back on the Pokémon Center 2F floor and the link is closed by the game."""
+    """From the trade screen: steer each core, one key at a time, to Cancel (reading its cursor and sub-menu from RAM) and through "Cancel trade?" YES, then walk to the exit tiles — (5,8) and
+    (6,8) — and Down once more ("The link will be terminated if you leave"), A through it: both are back on the Pokémon Center 2F floor and the link is closed by the game."""
     pair.run(600)                                                                # the screen has only just come back from the trade: let it finish drawing before any input
-    counts = [len(p) for p in pair.parties()]                                    # a finished trade re-opens the screen with the cursor on slot 0
-    paths = [_cursor_path(0, _CANCEL, counts[i], counts[1 - i]) for i in (0, 1)]
-    for i in range(max(map(len, paths))):
-        pair.press(*(p[i] if i < len(p) else 0 for p in paths), hold=6, rest=20)
-    pair.press(A, A, hold=6, rest=150)                                           # "Cancel trade?"
-    pair.press(A, A, hold=6, rest=150)                                           # YES
-    for i in range(40):                                                          # the screen fades out on both before the field is back (it can take a while: the link is closed in step)
-        pair.run(60)
+    counts = [len(p) for p in pair.parties()]
+    for step in range(120):
         cbs = _poll_callbacks(pair)
         if all(cb == CB2_OVERWORLD for cb in cbs):
             break
-        if i % 5 == 4:                                                           # still not closed after ~5 s: a core that missed an A (the save before the link-up takes a different time depending on the flash it
-            pair.press(*(A if cb == CB2_TRADE_SCREEN else 0 for cb in cbs), hold=6, rest=6)     # starts from) gets one — it opens the prompt or answers YES; a core that has left the screen is left alone
+        keys = [_leave_key(trade_menu_state(c), counts[i], counts[1 - i]) for i, c in enumerate(pair.clients)]
+        if any(keys):
+            pair.press(*keys, hold=6, rest=40)
+        else:
+            pair.run(40)                                                         # both waiting (the link exchange, a fade): time, not keys
     else:
-        raise _failure(pair, f"the trade screen did not close (callbacks {[hex(cb) for cb in _poll_callbacks(pair)]})")
+        raise _failure(pair, f"the trade screen did not close (callbacks {[hex(cb) for cb in _poll_callbacks(pair)]}, menu {[trade_menu_state(c) for c in pair.clients]})")
     pair.run(120)
     for _ in range(2):
         pair.press(DOWN, DOWN, hold=16, rest=4)
