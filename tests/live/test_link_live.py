@@ -59,3 +59,28 @@ def test_the_partner_trades_a_kadabra_back_as_an_alakazam_for_the_main_runtime(l
     frame = live.m.read32(0x030030F4)
     live.m.tick(30)
     assert live.m.read32(0x030030F4) == frame                                         # the main core runs alone again, on the field
+
+
+@needs_link
+@pytest.mark.parametrize("stray", ["none", "down", "a", "b_then_down"])
+def test_leaving_the_trade_room_recovers_from_a_misplaced_cursor_or_an_open_menu(live, tmp_path, stray):
+    """#487: `leave_trade_room` used to press a fixed script that assumed the cursor sat on slot 0. With ONE core's cursor a step off (or its SUMMARY/TRADE menu open) the same keys opened a
+    Pokémon's summary screen on that core (callback 0x08137ec1) while its partner waited on the trade screen for ever. It now reads each core's cursor and sub-menu from RAM and steers."""
+    proc = subprocess.run([sys.executable, str(ROOT / "tools" / "make_live_fixtures.py"), "--only", "cable_club_counter", "--out", str(tmp_path)],
+                          capture_output=True, text=True, timeout=600, env={**os.environ, "LIVE_DIR": str(live.dir)})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    with link.TwoCoreLink(ROM) as pair:
+        pair.load_states(tmp_path / "cable_club_counter.ss1")
+        link.enter_trade_room(pair)
+        pair.run(300)
+        assert [link.trade_menu_state(c) for c in pair.clients] == [(link.CB_MAIN_MENU, 0)] * 2          # the fresh screen: main menu, cursor on slot 0
+        if stray == "down":
+            pair.press(link.DOWN, 0, hold=6, rest=40)
+        elif stray == "a":
+            pair.press(link.A, 0, hold=6, rest=40)                                                      # core 0's SUMMARY / TRADE menu is open
+            assert link.trade_menu_state(pair.clients[0])[0] == link.CB_SELECTED_MON
+        elif stray == "b_then_down":
+            pair.press(link.DOWN, link.DOWN, hold=6, rest=40)
+            pair.press(link.LEFT, 0, hold=6, rest=40)
+        link.leave_trade_room(pair)
+        assert all(m != link.TRADE_CENTER for m in pair.maps())                                          # both are back upstairs, the link closed by the game

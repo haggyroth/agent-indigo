@@ -111,3 +111,62 @@ def test_capturing_evidence_never_hides_the_original_failure(world, monkeypatch,
     monkeypatch.setattr(link, "FAILURE_DIR", tmp_path)
     err = link._failure(SimpleNamespace(clients=[object()]), "the trade never finished")          # a pair that cannot be inspected
     assert isinstance(err, link.LinkError) and str(err).startswith("the trade never finished")
+
+
+# ── leaving the trade room reads each core's screen instead of replaying a script (#487) ──────────────────────────
+
+class MenuCore:
+    def __init__(self, callback2, ptr, callback_id=0, cursor=0):
+        self.mem = {0x030030F4: callback2, 0x02031DA8: ptr}
+        self.cb, self.cur = callback_id, cursor
+        self.ptr = ptr
+
+    def read32(self, a):
+        return self.mem.get(a, 0)
+
+    def read8(self, a):
+        return {self.ptr + 0x6F: self.cb, self.ptr + 0x35: self.cur}[a]
+
+
+def test_the_trade_menu_state_is_read_only_while_the_trade_screen_is_up(world):
+    _lib, link = world
+    assert link.trade_menu_state(MenuCore(link.CB2_TRADE_SCREEN, 0x02002D60, 4, 12)) == (4, 12)
+    assert link.trade_menu_state(MenuCore(link.CB2_OVERWORLD, 0x02002D60)) is None           # the pointer is not cleared after the screen: callback2 decides
+    assert link.trade_menu_state(MenuCore(link.CB2_TRADE_SCREEN, 0)) is None                  # unreadable pointer
+    assert link.trade_menu_state(MenuCore(link.CB2_TRADE_SCREEN, 0xFFFFFFFF)) is None
+
+
+@pytest.mark.parametrize("state,own,other,key", [
+    (None, 2, 2, "0"),                                    # not on the trade screen: leave it alone
+    ((0, 12), 2, 2, "A"),                                 # main menu, Cancel selected: open "Cancel trade?"
+    ((0, 0), 2, 2, "UP"),                                 # main menu, slot 0 with two Pokémon each: UP wraps to Cancel (DOWN would too; the shortest-path search tries UP first)
+    ((0, 1), 2, 2, "UP"),
+    ((0, 7), 2, 2, "UP"),                                 # the partner's side: UP from slot 7 reaches Cancel
+    ((1, 0), 2, 2, "B"),                                  # the SUMMARY / TRADE menu is open: back out
+    ((2, 0), 2, 2, "B"),                                  # the summary screen is showing: back out
+    ((3, 0), 2, 2, "B"),                                  # a trade confirmation prompt
+    ((4, 12), 2, 2, "A"),                                 # "Cancel trade?": YES
+    ((8, 12), 2, 2, "A"),                                 # the partner cancelled alone: A returns to the main menu
+    ((5, 12), 2, 2, "0"),                                 # waiting for the partner
+])
+def test_each_core_gets_the_one_key_its_own_screen_needs(world, state, own, other, key):
+    _lib, link = world
+    want = {"0": 0, "A": link.A, "B": link.B, "UP": link.UP, "DOWN": link.DOWN}[key]
+    assert link._leave_key(state, own, other) == want
+
+
+def test_from_any_cursor_position_the_steering_reaches_cancel(world):
+    """Following _leave_key one key at a time (through the game's own cursor table) ends on Cancel from every starting slot, for several party sizes."""
+    _lib, link = world
+    keys = (link.UP, link.DOWN, link.LEFT, link.RIGHT)
+    for own in (1, 2, 3, 6):
+        for other in (1, 2, 5):
+            active = {i for i in range(6) if i < own} | {6 + i for i in range(6) if i < other} | {12}
+            for start in sorted(active):
+                pos = start
+                for _ in range(30):
+                    key = link._leave_key((link.CB_MAIN_MENU, pos), own, other)
+                    if key == link.A:
+                        break
+                    pos = next((d for d in link._CURSOR_MOVES[pos][keys.index(key)] if d in active), 0)
+                assert pos == link._CANCEL, (own, other, start)
