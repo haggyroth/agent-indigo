@@ -1,6 +1,6 @@
 from agent.skills.base import log_once
 from datetime import datetime
-from config import (PER_SAVE_JOURNALS, START_NEW_GAME, RESUME, CHECKPOINT_EVERY, MODEL_NAME, TEMPERATURE, START_FROM_SAVE, START_FROM_STATE, SAVE_IN_PLACE, MAX_STEPS,
+from config import (endpoint_host, is_local_url, PER_SAVE_JOURNALS, START_NEW_GAME, RESUME, CHECKPOINT_EVERY, MODEL_NAME, TEMPERATURE, START_FROM_SAVE, START_FROM_STATE, SAVE_IN_PLACE, MAX_STEPS,
                     USE_VISION, BATTLE_STYLE, PROGRESS_PATH, MAX_LLM_CALLS, TOKEN_BUDGET,
                     LLM_BASE_URL, MAX_WALL_SECONDS, LOG_LEVEL, STATUS_EVERY, RUN_GOAL)
 from game.memory_reader import LeafGreenReader
@@ -304,9 +304,9 @@ def build_runtime(*, start_save: str = START_FROM_SAVE,
     # Warn on the one config that can run up real money: a non-local LLM endpoint
     # with no stopping condition at all. The run still proceeds (the user may want
     # it), but the cost exposure should be explicit rather than silent.
-    _is_local = any(h in LLM_BASE_URL for h in ("localhost", "127.0.0.1", "::1"))
+    _is_local = is_local_url(LLM_BASE_URL)
     if not _is_local and not (MAX_STEPS or MAX_LLM_CALLS or TOKEN_BUDGET):
-        say(f"[yellow]⚠ Cloud endpoint ({LLM_BASE_URL}) with no run cap "
+        say(f"[yellow]⚠ Cloud endpoint ({endpoint_host(LLM_BASE_URL)}) with no run cap "
             f"(MAX_STEPS / MAX_LLM_CALLS / TOKEN_BUDGET all unset) — this "
             f"loop is unbounded and will keep spending until interrupted.[/]")
 

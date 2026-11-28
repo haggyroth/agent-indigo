@@ -1,10 +1,12 @@
 from pathlib import Path
 from dotenv import load_dotenv
 import atexit
+import ipaddress
 import os
 import shutil
 import sys
 import tempfile
+from urllib.parse import urlsplit
 
 load_dotenv()
 
@@ -49,6 +51,43 @@ def _env_float(name: str, default: float, *, minimum: float | None = None,
     return value
 
 
+_TRUE, _FALSE = ("1", "true", "yes", "on"), ("0", "false", "no", "off")
+
+
+def _warn(msg: str) -> None:
+    print(f"WARNING: {msg}", file=sys.stderr)
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    """A boolean env var: 1/true/yes/on or 0/false/no/off, any case, spaces ignored. Unset or blank = the default. Anything else warns (naming the variable) and falls back to the default
+    — a typo must not silently flip a setting (`USE_VISION=1` used to turn vision OFF, `USE_RUNNING_SHOES=0` left the shoes ON, #473)."""
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    low = raw.strip().lower()
+    if low in _TRUE:
+        return True
+    if low in _FALSE:
+        return False
+    _warn(f"{name}={raw!r} is not a boolean (use true/false, 1/0, yes/no, on/off): using the default {default}")
+    return default
+
+
+def _env_choice(name: str, default: str, choices: tuple[str, ...], blank_ok: bool = False) -> str:
+    """An enum env var, lower-cased and stripped. Unset = the default; blank = the default, or "" when `blank_ok` (BATTLE_STYLE= means "leave the save's own setting"); a value outside
+    `choices` warns and falls back to the default."""
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    if not raw.strip():
+        return "" if blank_ok else default
+    low = raw.strip().lower()
+    if low in choices:
+        return low
+    _warn(f"{name}={raw!r} is not one of {', '.join(choices)}: using the default {default!r}")
+    return default
+
+
 # ── Emulator ──────────────────────────────────────────────────────────────────
 # The agent drives libmgba in-process (the only backend). Requires the compiled
 # binding (python -m game._mgba_build) and `brew install mgba`.
@@ -63,7 +102,7 @@ ROM_PATH          = os.path.expanduser(
 START_FROM_SAVE   = os.path.expanduser(os.getenv("START_FROM_SAVE", ""))
 # SAVE_IN_PLACE: whether a real run (python main.py) writes in-game saves THROUGH to START_FROM_SAVE (default true: the save_game tool is meant to persist). The cartridge save is
 #   file-backed, so with false the run boots from a throw-away copy and the file is never touched. Evals, tests and scripted runs always boot from a copy (#464).
-SAVE_IN_PLACE     = os.getenv("SAVE_IN_PLACE", "true").strip().lower() not in ("0", "false", "no", "off")
+SAVE_IN_PLACE     = _env_bool("SAVE_IN_PLACE", True)
 # START_FROM_STATE: path to an mGBA save STATE (.ss*) to load directly at startup
 #   (native backend). Loads instantly into exactly that scene — no title screen,
 #   no Continue, no quest-log recap. Takes precedence over START_FROM_SAVE.
@@ -71,7 +110,7 @@ SAVE_IN_PLACE     = os.getenv("SAVE_IN_PLACE", "true").strip().lower() not in ("
 START_FROM_STATE  = os.path.expanduser(os.getenv("START_FROM_STATE", ""))
 # START_NEW_GAME: boot the ROM to the TITLE SCREEN with no save loaded (native backend) — the model then starts the game itself with quest('new_game')
 #   (title → names → Oak's lab → starter → the rival → Oak's parcel). Takes precedence over START_FROM_SAVE / START_FROM_STATE.
-START_NEW_GAME    = os.getenv("START_NEW_GAME", "").strip().lower() in ("1", "true", "yes", "on")
+START_NEW_GAME    = _env_bool("START_NEW_GAME", False)
 # New-game choices a HUMAN can fix for the model (used by quest('new_game')). Leave them blank and the MODEL chooses its starter, its name and its rival's name (and nicknames its starter
 #   and its Lapras) itself; set any one and the model is told the choice is already made (the rest fall back to bulbasaur / RED / BLUE, no nicknames). Options in the call override these.
 #   STARTER      bulbasaur | charmander | squirtle      (default bulbasaur)
@@ -89,17 +128,17 @@ MAX_STEPS         = _env_int("MAX_STEPS", 0, minimum=0)
 # BATTLE_STYLE: the in-game Option 'BATTLE STYLE'. "shift" (default) = after a trainer's Pokémon faints the game asks 'Will you change POKéMON?' before
 #   the next one comes out — a FREE switch (no turn lost), which is how a lagging teammate gets into the fight. "set" = no such prompt. "" = leave
 #   whatever the save has. Written into SaveBlock2 every step (game/options.py), so a loaded state or a fresh save cannot undo it.
-BATTLE_STYLE      = os.getenv("BATTLE_STYLE", "shift").strip().lower()
+BATTLE_STYLE      = _env_choice("BATTLE_STYLE", "shift", ("shift", "set"), blank_ok=True)
 # LEAGUE_LOSS_RULE / LEAGUE_LOSS_BUMP: an OPTIONAL rule that raises the Elite Four's recommended levels after every loss in the League (the base levels are always a wall, see
 #   knowledge/beat_readiness.py). LEAGUE_LOSS_BUMP levels (default 2) are added to the best-Pokémon and team-depth levels per loss. LEAGUE_LOSS_RULE: "advise" (default) = after a loss,
 #   quest('elite_four') tells the model once per loss that the bar went up and training is encouraged, then lets the next call go ahead (the model keeps its autonomy);
 #   "wall" = the raised levels are refused on every call too; "off" = no escalation at all (base levels only).
-LEAGUE_LOSS_RULE  = os.getenv("LEAGUE_LOSS_RULE", "advise").strip().lower()
+LEAGUE_LOSS_RULE  = _env_choice("LEAGUE_LOSS_RULE", "advise", ("advise", "wall", "off"))
 LEAGUE_LOSS_BUMP  = _env_int("LEAGUE_LOSS_BUMP", 2, minimum=0)
 # LOG_LEVEL: how much of the game-event stream (agent/events.py) the terminal shows — "quiet" (milestones: catches,
 #   badges, level-ups, battle results, faints), "events" (default: + every tool call and the quieter events),
 #   "debug" (+ observations/reasoning). STATUS_EVERY: a one-line status (party, money, balls, tokens) every N ticks.
-LOG_LEVEL         = os.getenv("LOG_LEVEL", "events").strip().lower()
+LOG_LEVEL         = _env_choice("LOG_LEVEL", "events", ("quiet", "events", "debug"))
 STATUS_EVERY      = _env_int("STATUS_EVERY", 25, minimum=0)
 # RUN_GOAL: when a run is DONE. "hall_of_fame" (default) = the Hall of Fame is recorded (bounded runs, the evals); "completion" = keep playing past it until the completion target
 #   (the Kanto Pokédex and every side quest, knowledge/completion.py) is reached — or a budget (MAX_STEPS, TOKEN_BUDGET, MAX_WALL_SECONDS …) ends the run.
@@ -109,16 +148,16 @@ if RUN_GOAL not in ("hall_of_fame", "completion"):
 # IV_PEEK_BEFORE_CATCH: show a WILD Pokémon's IV quality in the battle observation before the catch. Off by default — a human
 #   player has no IV readout in Gen III, so the model judges a specimen after catching it (inspect_pokemon / the catch
 #   report). Turn on for selective-catching experiments; runs with it on are not comparable to runs with it off.
-IV_PEEK_BEFORE_CATCH = os.getenv("IV_PEEK_BEFORE_CATCH", "false").strip().lower() == "true"
+IV_PEEK_BEFORE_CATCH = _env_bool("IV_PEEK_BEFORE_CATCH", False)
 # USE_VISION: attach the live screenshot (and overhead area maps) to the model.
 # Set false for text-only models, or models whose vision is unstable/blows the
 # context window — the observation string carries the key state either way.
-USE_VISION        = os.getenv("USE_VISION", "true").lower() == "true"
+USE_VISION        = _env_bool("USE_VISION", True)
 
 # ── Live viewer (native backend only) ─────────────────────────────────────────
 # Show a window rendering the game as the agent plays. Requires pygame.
-SHOW_WINDOW       = os.getenv("SHOW_WINDOW",  "false").lower() == "true"
-USE_RUNNING_SHOES = os.getenv("USE_RUNNING_SHOES", "true").lower() != "false"   # hold B while walking once the Running Shoes are owned (twice the speed); false = always walk
+SHOW_WINDOW       = _env_bool("SHOW_WINDOW", False)
+USE_RUNNING_SHOES = _env_bool("USE_RUNNING_SHOES", True)   # hold B while walking once the Running Shoes are owned (twice the speed); false = always walk
 VIEWER_SCALE      = _env_int("VIEWER_SCALE", 3, minimum=1)    # 240x160 -> 720x480
 VIEWER_FPS        = _env_int("VIEWER_FPS", 120, minimum=0)    # playback pace cap; 0 = uncapped
 
@@ -146,6 +185,26 @@ else:
     _api_key_default = "lm-studio"
 LLM_API_KEY       = os.getenv("LLM_API_KEY", _api_key_default)
 
+
+def endpoint_host(url: str) -> str:
+    """Just the host of an endpoint URL — what is safe to print (a URL may carry credentials: user:pass@host, ?api-key=…)."""
+    try:
+        return urlsplit(url or "").hostname or ""
+    except ValueError:
+        return ""
+
+
+def is_local_url(url: str) -> bool:
+    """Is the endpoint on this machine? Compares the parsed HOST (localhost, *.localhost, a loopback address). A substring test called `https://localhost.run-tunnel.example/v1` or
+    `https://api.vendor.com/proxy/localhost` local, which switched off the cloud-spend warning (#478)."""
+    host = endpoint_host(url).lower()
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
 # ── Model ─────────────────────────────────────────────────────────────────────
 # Change MODEL_NAME to match the model loaded in LM Studio exactly.
 #
@@ -167,7 +226,7 @@ LLM_API_KEY       = os.getenv("LLM_API_KEY", _api_key_default)
 MODEL_NAME        = os.getenv("MODEL_NAME",        "qwen/qwen2.5-14b-instruct")
 TEMPERATURE       = _env_float("TEMPERATURE", 0.6, minimum=0.0)
 MAX_TOKENS        = _env_int("MAX_TOKENS", 4096, minimum=1)
-ENABLE_THINKING   = os.getenv("ENABLE_THINKING",   "false").lower() == "true"
+ENABLE_THINKING   = _env_bool("ENABLE_THINKING", False)
 # CONTEXT_TOKENS: the model's LOADED context window (LM Studio shows it; not the model's maximum). 0 = unknown. When set, the history is trimmed by estimated TOKENS so
 #   prompt + MAX_TOKENS fits (a 5 % margin is kept); when 0 the client learns a ceiling from the first context-overflow error instead (agent/lm_studio_client.py).
 CONTEXT_TOKENS    = _env_int("CONTEXT_TOKENS", 0, minimum=0)
@@ -212,7 +271,7 @@ JOURNAL_PATH      = PROJECT_ROOT / "logs" / "battles.jsonl"
 PROGRESS_PATH     = PROJECT_ROOT / "logs" / "progress.json"
 # PER_SAVE_JOURNALS: loading a save (START_FROM_SAVE) or a state (START_FROM_STATE / RESUME) selects the journal that belongs to it (logs/journals/<save>/) instead of the one
 #   global logs/progress.json + logs/battles.jsonl, so an old fixture never inherits the milestones of a newer run. "false" = the old single global journal.
-PER_SAVE_JOURNALS = os.getenv("PER_SAVE_JOURNALS", "true").strip().lower() not in ("0", "false", "no", "off")
+PER_SAVE_JOURNALS = _env_bool("PER_SAVE_JOURNALS", True)
 # Screenshot frame path. Default to a PER-PROCESS temp dir, not a fixed name in the
 # shared temp dir: a predictable /tmp path lets another user pre-plant a symlink the
 # native writer would follow/truncate (CWE-379), and two concurrent runs would clobber
