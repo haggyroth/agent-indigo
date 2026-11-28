@@ -12,12 +12,14 @@ py-modules = []
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# tests/live drives the real ROM (25+ min) and writes under saves/: a bare `pytest` must not start it. `python tools/live_suite.py` (or `pytest tests/live`, an explicit path) does.
+norecursedirs = ["live", ".git", ".venv", "logs", "saves", "__pycache__"]
 addopts = "-q"
 filterwarnings = ["ignore::DeprecationWarning"]
 
 [tool.ruff]
 # Lint the source, not the build/venv artifacts.
-extend-exclude = [".venv", "game/_mgba_native.c", "tools"]
+extend-exclude = [".venv", "game/_mgba_native.c"]
 line-length = 120
 
 [tool.ruff.lint]

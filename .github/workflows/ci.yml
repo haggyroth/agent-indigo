@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -28,8 +28,18 @@ jobs:
       - name: Ruff (real errors only)
         run: ruff check .
       - name: Pytest
-        # Hardware-free suite; native-binding/ROM tests skip automatically.
-        run: python -m pytest
+        # Hardware-free suite (tests/live is opt-in: norecursedirs in pyproject.toml). -rs lists every skip so the next step can check why.
+        shell: bash
+        run: python -m pytest -rs 2>&1 | tee pytest.out
+      - name: No test may skip for a missing dependency (#467)
+        # A skip because openai/rich/... "could not be imported" means a whole layer of tests silently did not run (154 tests did, until openai joined requirements-test.txt).
+        # Skips for the ROM / the compiled binding (`game._mgba_*`, `game.mgba_core`) are expected here and are not matched.
+        shell: bash
+        run: |
+          if grep -E "^SKIPPED .*(could not import|not installed)" pytest.out | grep -vE "'game[._]"; then
+            echo "::error::tests were skipped because a dependency is missing: add it to requirements-test.txt"
+            exit 1
+          fi
 
   binding:
     name: build native libmgba binding (macOS)

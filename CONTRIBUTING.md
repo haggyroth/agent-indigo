@@ -8,7 +8,7 @@ Follow [getting started](docs/getting-started.md), then:
 
 ```sh
 pip install -r requirements-test.txt
-python -m pytest        # unit tests — no ROM needed
+python -m pytest        # unit tests — no ROM needed (tests/live is opt-in: python tools/live_suite.py)
 ruff check .            # lint
 ```
 

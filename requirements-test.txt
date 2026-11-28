@@ -1,7 +1,8 @@
-# Test/CI dependencies — the minimal set needed to run the hardware-free suite.
-# (No openai/pygame/cffi: those pull in the LLM client, viewer, and native
-# binding, none of which the pure unit tests import.)
+# Test/CI dependencies — everything the hardware-free suite imports. openai and rich ARE needed: the agent/skill/main tests import them, and without them ~150 tests
+# silently skip in CI (#467). Not here: pygame (viewer) and cffi (the native binding, built only in the macOS job).
 pytest>=9.2.0
 ruff>=0.17.6
 requests>=2.34.2
 python-dotenv>=1.2.4
+openai>=3.57.0
+rich>=15.0.0

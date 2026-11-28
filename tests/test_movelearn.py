@@ -29,7 +29,6 @@ def test_a_weak_status_move_does_not_replace_a_useful_one():
 def test_two_attacks_are_always_kept():
     moves = ["Vine Whip", "Growl", "Leech Seed", "Sleep Powder"]
     slot = forget(moves, "Poison Powder", GRASS)
-    assert slot is None or moves[slot] != "Vine Whip" or True        # (see next assert for the real rule)
     # one attack + status moves, offered another status move: replacing the lone attack is never allowed
     assert slot != 0
 
