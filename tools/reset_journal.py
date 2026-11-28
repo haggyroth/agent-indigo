@@ -59,8 +59,6 @@ def main() -> None:
             data["milestones"] = [m for m in old.get("milestones", []) if m in KEEP_MILESTONES]
             data["towns_visited"] = [t for t in old.get("towns_visited", []) if t in KEEP_TOWNS]
             data["starter"] = old.get("starter")
-            data["notes"] = [n for n in old.get("notes", [])
-                             if any(n.startswith(m) for m in KEEP_MILESTONES)]
             data["session_count"] = old.get("session_count", 0)
         except (json.JSONDecodeError, OSError):
             pass

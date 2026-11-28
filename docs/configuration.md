@@ -2,6 +2,8 @@
 
 All settings are environment variables, read from `.env` (copy [`.env.example`](../.env.example)) or the shell. They are parsed once in [`config.py`](../config.py); numeric values are validated at startup, so a typo (`MAX_STEPS=200a`) or an out-of-range value stops the run with a message naming the variable.
 
+Booleans accept `true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off` (any case). A value that is not one of those, or an enum setting (`BATTLE_STYLE`, `LEAGUE_LOSS_RULE`, `LOG_LEVEL`) outside its choices, prints a warning naming the variable and uses the default.
+
 ## Emulator and starting point
 
 | Variable | Default | Description |
