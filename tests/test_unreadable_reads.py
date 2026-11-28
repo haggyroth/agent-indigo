@@ -11,6 +11,7 @@ class Mem:
     def __init__(self):
         self.b = {}
         self.valid = True
+        self.sb2_ok = True                      # SaveBlock1 can stay readable while SaveBlock2 is not
 
     def put(self, addr, data):
         for i, x in enumerate(data):
@@ -26,7 +27,7 @@ class Mem:
         if a == Addr.SAVEBLOCK1_PTR:
             return SB1 if self.valid else 0
         if a == Addr.SAVEBLOCK2_PTR:
-            return SB2 if self.valid else 0
+            return SB2 if self.valid and self.sb2_ok else 0
         return int.from_bytes(bytes(self.b.get(a + i, 0) for i in range(4)), "little")
 
     def read16(self, a):
@@ -139,3 +140,22 @@ def test_the_load_state_tool_resets_the_readers_caches():
     c._grind_run = None
     assert "loaded" in c._execute_inner("load_state", '{"slot": 3}')
     assert calls == [1]
+
+
+def test_an_unreadable_saveblock2_is_not_decrypted_with_key_zero():
+    """SaveBlock1 readable but SaveBlock2 (the encryption key) not: the readers must answer with what they last read, never with the still-encrypted bytes (#469)."""
+    r, m = _world()
+    m.put32(SB1 + Addr.GAME_STATS_OFFSET + 4 * 7, 3 ^ KEY)
+    good = _snapshot(r)
+    assert r.read_game_stat(7) == 3
+    m.sb2_ok = False
+    assert r.read_game_stat(7) is None                                   # was the encrypted word (2,779,104,210-style), which satisfies any `>= n` achievement check
+    assert _snapshot(r) == good                                          # bag, money and coins hold their last good values instead of {} / garbage
+    m.sb2_ok = True
+    assert _snapshot(r) == good and r.read_game_stat(7) == 3             # …and the cache was not overwritten with an empty bag meanwhile
+
+
+def test_a_bag_first_read_while_saveblock2_is_unreadable_is_empty_not_garbage():
+    r, m = _world()
+    m.sb2_ok = False
+    assert r.read_bag() == {} and r.read_money() == 0 and r.read_coins() == 0 and r.read_game_stat(7) is None
