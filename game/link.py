@@ -77,7 +77,11 @@ class TwoCoreLink:
             partner.close()
             raise
         pair._owned = [False, True]
-        pair.run(30)
+        try:
+            pair.run(30)
+        except Exception:
+            pair.close()           # a stalled settle run must not leave the lockstep registered ("a link already exists"), the partner core open, or the main client's run_frames bound to the dead pair (#468)
+            raise
         return pair
 
     def load_states(self, path0: str, path1: str | None = None) -> None:
