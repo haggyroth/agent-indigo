@@ -74,3 +74,40 @@ def test_a_later_link_works_after_a_stalled_one(world, monkeypatch):
     assert lib.created and main.__dict__.get("run_frames") is not None
     pair.close()
     assert not lib.created and "run_frames" not in main.__dict__
+
+
+# ── a link failure leaves evidence (#487) ───────────────────────────────────────────────────────────────────────
+
+class FakeCore:
+    def __init__(self, cb):
+        self.cb = cb
+
+    def read32(self, a):
+        return self.cb
+
+    def save_state_file(self, path):
+        open(path, "wb").write(b"state")
+        return True
+
+    def framebuffer_png(self):
+        return b"\x89PNG"
+
+
+def test_a_failure_writes_both_cores_state_screens_and_the_last_key_steps(world, monkeypatch, tmp_path):
+    _lib, link = world
+    monkeypatch.setattr(link, "FAILURE_DIR", tmp_path)
+    pair = SimpleNamespace(clients=[FakeCore(0x8137ec1), FakeCore(0x804d639)], maps=lambda: [(5, 5), (5, 5)], frame_counters=lambda: [10, 12],
+                           sio_modes=lambda: [2, 2], history=[(1, 1, 6, 24), (0, 0, 0, 30)])
+    err = link._failure(pair, "the trade screen did not close")
+    assert isinstance(err, link.LinkError) and "evidence:" in str(err)
+    (d,) = list(tmp_path.iterdir())
+    assert sorted(p.name for p in d.iterdir()) == ["core0.png", "core0.ss1", "core1.png", "core1.ss1", "notes.txt"]
+    notes = (d / "notes.txt").read_text()
+    assert "0x8137ec1" in notes and "0x804d639" in notes and "(1, 1, 6, 24)" in notes
+
+
+def test_capturing_evidence_never_hides_the_original_failure(world, monkeypatch, tmp_path):
+    _lib, link = world
+    monkeypatch.setattr(link, "FAILURE_DIR", tmp_path)
+    err = link._failure(SimpleNamespace(clients=[object()]), "the trade never finished")          # a pair that cannot be inspected
+    assert isinstance(err, link.LinkError) and str(err).startswith("the trade never finished")
