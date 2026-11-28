@@ -26,14 +26,22 @@ LIVE_DIR = Path(os.environ.get("LIVE_DIR", ROOT / "saves" / "live"))
 ROM = Path(os.path.expanduser(os.environ.get("ROM_PATH", "~/mgba-http/Pokemon_LeafGreen.gba")))
 
 
+def _digest(paths) -> dict:
+    return {str(p): hashlib.md5(p.read_bytes()).hexdigest() for p in paths}
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _work_sav_is_never_written():
-    """No test may write the real work.sav (the cartridge save is file-backed: boot from a copy). A change fails the session, loudly, so a poisoned fixture is caught at once."""
+    """No test may write the real work.sav (the cartridge save is file-backed: boot from a copy), nor the developer's own save-state slots (saves/slot_N.ss1: `rt` redirects SAVE_DIR
+    to a temp dir, #466). A change fails the session, loudly, so a poisoned fixture or a clobbered slot is caught at once."""
     sav = LIVE_DIR / "work.sav"
     before = hashlib.md5(sav.read_bytes()).hexdigest() if sav.exists() else None
+    slots = _digest(sorted((ROOT / "saves").glob("slot_*.ss1")))
     yield
     if before is not None:
         assert hashlib.md5(sav.read_bytes()).hexdigest() == before, f"{sav} was modified during the live session: something booted from or loaded it directly instead of from a copy"
+    after = _digest(sorted((ROOT / "saves").glob("slot_*.ss1")))
+    assert after == slots, f"the live session changed the developer's save-state slots: {sorted(k for k in set(slots) | set(after) if slots.get(k) != after.get(k))}"
 
 
 @pytest.fixture(scope="session")
@@ -58,15 +66,22 @@ def rt(tmp_path_factory):
     # fixture and every later test would boot from it.
     boot_sav = tmp / "work.sav"
     shutil.copyfile(sav, boot_sav)
-    os.environ["START_FROM_SAVE"] = str(boot_sav)
+    (tmp / "saves").mkdir()
+    # save_state(slot) (challenge_leader, the League, the first look at a foe …) writes SAVE_DIR/slot_N.ss1: keep that off the developer's own saves/ (#466).
+    mp = pytest.MonkeyPatch()
+    mp.setattr(mgba_core, "SAVE_DIR", tmp / "saves")
+    mp.setenv("START_FROM_SAVE", str(boot_sav))                 # restored at teardown: it must not leak into whatever runs after the live session
     try:
         runtime = main.build_runtime(start_save=str(boot_sav), ltm_path=str(tmp / "ltm.json"), journal_path=str(tmp / "j.jsonl"),
                                      verbose=False)
     except main.StartPointError as e:
+        mp.undo()
         pytest.skip(f"start point could not be loaded: {e}")
     if runtime is None:
+        mp.undo()
         pytest.skip("emulator runtime could not be built")
-    return runtime
+    yield runtime
+    mp.undo()
 
 
 @pytest.fixture
