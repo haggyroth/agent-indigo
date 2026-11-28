@@ -96,7 +96,7 @@ Pokemon_LeafGreen.gba
        ├── type_chart.py        Gen III type effectiveness
        ├── leafgreen_data.py    Gyms, moves (type/power), Pokémon types, milestones
        ├── flight.py            When go_to should Fly instead of walk (best_flight; pure)
-       ├── navigation.py        Map names, route/building guidance, area maps
+       ├── navigation.py        Map names, route/building guidance
        ├── map_graph.py         GENERATED map connection+warp graph + BFS routing
        │                        (tools/gen_map_graph.py, from the pokefirered decomp)
        ├── battle.py            Battle observation builder (best-move ranking)
@@ -107,7 +107,7 @@ Pokemon_LeafGreen.gba
        └── runner.py            Runs scenarios via main.run_episode → scorecard JSON/table
 ```
 
-**Module boundaries — never cross these:**
+**Module boundaries — never cross these:** (enforced by `tests/test_import_boundaries.py`)
 - `game/` drives the emulator (the native binding) and does memory decoding. No LLM, no scoring logic.
 - `agent/` talks only to LM Studio. Interacts with the game only through tool execution.
 - `memory/` reads/writes memory structures only. No network I/O.

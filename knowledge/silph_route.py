@@ -10,7 +10,6 @@ from knowledge.silph_data import FLOORS, WARPS
 
 SILPH_1F, SILPH_5F, SILPH_7F, SILPH_11F = (1, 47), (1, 51), (1, 53), (1, 57)
 CARD_KEY_BALL = (22, 21)             # 5F: an item ball (solid) — stand beside it
-GIOVANNI_TRIGGER = (6, 15)           # 11F: stepping on (5,15) or (6,15) starts the Giovanni scene
 PRESIDENT = (9, 9)                   # 11F: talk from the tile south of him
 LAPRAS_WORKER = (0, 7)               # 7F: talk from the tile east of him
 _N4 = ((0, -1), (0, 1), (-1, 0), (1, 0))

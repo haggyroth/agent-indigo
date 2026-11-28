@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from agent.lm_studio_client import AgentClient
 from agent.skills.base import log_once
 from agent.skills.newgame import env_configured, env_defaults
-from config import IV_PEEK_BEFORE_CATCH, USE_VISION
+from config import IV_PEEK_BEFORE_CATCH
 from game.constants import Addr  # noqa: F401  (kept for callers that patch it)
 from game.menu import MenuDriver
 from game.pathfinding import door_centers
@@ -690,8 +690,6 @@ def _loop_signals(t: Tick) -> list[str]:
         else:
             out.append("STUCK: position unchanged after repeated input — wall or obstacle ahead, try a different direction "
                        "or press B to cancel any open menu")
-            if USE_VISION and t.run.pending_map_b64 is None:
-                t.run.pending_map_b64, t.run.pending_map_name = AgentClient.load_area_map(*t.map_key)
     return out
 
 
