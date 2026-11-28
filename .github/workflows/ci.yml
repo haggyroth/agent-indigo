@@ -41,6 +41,30 @@ jobs:
             exit 1
           fi
 
+  generators:
+    name: generated knowledge files match their generators (pret/pokefirered)
+    # Regenerates every tools/gen_*.py from the decomp and compares byte for byte (tests/test_generators_in_sync.py, #472). The decomp is pinned: bump `ref` together with a regeneration.
+    # REQUIRE_DECOMP=1 makes a missing checkout a failure instead of a silent skip.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: pret/pokefirered
+          ref: df4449a27cd78dd747ce269e47d3ab4a0149d8f4
+          path: pokefirered
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install test dependencies
+        run: pip install -r requirements-test.txt
+      - name: Regenerate every generated file and compare
+        env:
+          POKEFIRERED: ${{ github.workspace }}/pokefirered
+          REQUIRE_DECOMP: "1"
+        run: python -m pytest tests/test_generators_in_sync.py -q -rs
+
   binding:
     name: build native libmgba binding (macOS)
     runs-on: macos-latest
