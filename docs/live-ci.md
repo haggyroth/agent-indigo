@@ -8,9 +8,9 @@ left for the owner to decide.
 
 | piece | where | what it does |
 |---|---|---|
-| One-command run + summary | `python tools/live_suite.py` | preflight (ROM, `work.sav`, every fixture a test loads, the compiled binding), runs `tests/live`, prints `N passed, M failed, K skipped in T min`, lists failures, **refuses to call an all-skipped run green** |
-| Run only when it matters | `--changed origin/main` | exits 0 with "not needed" unless the diff touches *guarded* code (`agent/skills`, `game/`, `main.py`, `evals/`, route/data modules — `GUARDED` in the script) |
-| Attestation | `--post-status` | publishes a `live-suite` **commit status** on HEAD (success only for a full, non-empty, all-green run; `-k` subsets are refused) |
+| One-command run + summary | `python tools/live_suite.py` | preflight (ROM, `work.sav`, every fixture any live test file loads, the compiled binding), runs `tests/live`, prints `N passed, M failed, K skipped in T min`, lists failures, **refuses to call an all-skipped run green** |
+| Run only when it matters | `--changed origin/main` | fetches the base, then exits 0 with "not needed" unless the diff touches *guarded* code: **everything except** docs, markdown, `.github/`, unit tests (`tests/test_*.py`), `pyproject.toml`, `requirements-test.txt` and non-runtime tools (`EXEMPT` in the script), so a new module is guarded by default (#470) |
+| Attestation | `--post-status` | publishes a `live-suite` **commit status** on HEAD (success only for a full, non-empty, all-green run with **no skips**, from a **clean working tree**; `-k` subsets are refused) |
 | Keeping the status honest | `.github/workflows/live-gate.yml` | on every PR: no guarded code → `live-suite = success ("not needed")`; guarded code → `pending` until a local run posts success **for that exact commit** (a new push resets it) |
 
 Workflow for a PR that touches guarded code:

@@ -25,29 +25,43 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTEXT = "live-suite"
-# Code whose behaviour only the real ROM can vouch for. A PR that changes none of these cannot break a live test (data-only generators and docs included).
-GUARDED = (
-    "agent/skills/*", "agent/tools.py", "agent/lm_studio_client.py", "agent/observation.py",
-    "game/*", "main.py", "evals/*",
-    "knowledge/*_route.py", "knowledge/*_data.py", "knowledge/map_graph.py", "knowledge/map_regions.py", "knowledge/gates.py", "knowledge/boulder_puzzle.py",
-    "knowledge/story_beats.py", "knowledge/navigation.py", "knowledge/tutors.py", "knowledge/puzzle_tiles.py",
-    "tests/live/*.py",
+# What a diff may touch WITHOUT needing the live suite. Everything else is guarded (#470): the old allow-list of ~12 globs over a package of 100+ modules let a PR that touched only
+# agent/budgets.py, agent/events.py, config.py, memory/* or knowledge/battle.py publish `live-suite = success ("not needed")`. A new module is therefore guarded by default.
+# (fnmatch's `*` also matches `/`.) Generators are exempt because their OUTPUT (knowledge/*) is guarded when it is regenerated.
+EXEMPT = (
+    "docs/*", "*.md", "LICENSE", ".gitignore", ".env.example", ".github/*", ".claude/*",
+    "pyproject.toml", "requirements-test.txt",
+    "tests/test_*.py", "tests/conftest.py",
+    "tools/live_suite.py", "tools/gen_*.py", "tools/analyze_run.py", "tools/bench_reads.py", "tools/ra_sync.py", "tools/reset_journal.py",
 )
 
 
-def changed_files(base: str) -> list[str]:
+def changed_files(base: str, refresh: bool = False) -> list[str]:
+    """Files changed on HEAD since it left `base`. `refresh` first fetches the remote branch (`origin/main` is only as new as the last fetch: a stale one hides what main gained)."""
+    if refresh and base.startswith("origin/"):
+        subprocess.run(["git", "fetch", "-q", "origin", base.split("/", 1)[1]], cwd=ROOT, capture_output=True)      # best effort: offline keeps the last fetch
     out = subprocess.run(["git", "diff", "--name-only", f"{base}...HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
     return [line.strip() for line in out.splitlines() if line.strip()]
 
 
 def guarded(paths) -> list[str]:
-    return [p for p in paths if any(fnmatch.fnmatch(p, g) for g in GUARDED)]
+    """The changed paths that need the live suite: all of them except the EXEMPT ones."""
+    return [p for p in paths if not any(fnmatch.fnmatch(p, g) for g in EXEMPT)]
+
+
+def dirty_files() -> list[str]:
+    """Uncommitted changes (tracked edits and untracked, non-ignored files). The suite runs the WORKING TREE but the status attests a COMMIT, so a dirty tree cannot be attested."""
+    out = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    return [line[3:] for line in out.splitlines() if line.strip()]
 
 
 def required_fixtures() -> list[str]:
-    """Fixture names the live tests load (`live.load("name")`), plus work.sav which the runtime boots from."""
-    text = (ROOT / "tests" / "live" / "test_live_regressions.py").read_text()
-    return sorted({m.group(1) for m in re.finditer(r'live\.load\("([a-z_0-9]+)"\)', text)})
+    """Fixture names every live test file loads (`live.load("name")`), plus work.sav which the runtime boots from. (It used to read test_live_regressions.py only: a missing fixture of any
+    other file made `Live.load` skip and the run still attested.)"""
+    names = set()
+    for f in sorted((ROOT / "tests" / "live").glob("*.py")):
+        names |= {m.group(1) for m in re.finditer(r'live\.load\("([a-z_0-9]+)"\)', f.read_text())}
+    return sorted(names)
 
 
 def preflight() -> list[str]:
@@ -81,12 +95,17 @@ def summarize(junit_xml: Path) -> dict:
             if case.find("failure") is not None or case.find("error") is not None:
                 res["failed"] += 1
                 res["failures"].append(name)
-            elif case.find("skipped") is not None:
+            elif (skipped := case.find("skipped")) is not None:
                 res["skipped"] += 1
-                res["skips"].append(name)
+                res["skips"].append(f"{name}: {(skipped.get('message') or '').strip()[:120]}")
             else:
                 res["passed"] += 1
     return res
+
+
+def attestable(res: dict, code: int) -> bool:
+    """A run may be attested only if the whole suite ran and was green: no failure, no skip (a skip is a test that did not run), and something passed."""
+    return code == 0 and not res["failed"] and not res["skipped"] and res["passed"] > 0
 
 
 def head_sha() -> str:
@@ -111,6 +130,9 @@ def main(argv=None) -> int:
     if args.post_status and args.keyword:
         print("refusing --post-status with -k: the status attests the WHOLE suite, not a subset.")
         return 2
+    if args.post_status and (dirty := dirty_files()):
+        print("refusing --post-status with uncommitted changes: the suite would run the working tree but the status would attest the commit.\n  " + "\n  ".join(dirty[:10]))
+        return 2
 
     if args.guard_needed:
         hit = guarded(changed_files(args.guard_needed))
@@ -119,7 +141,7 @@ def main(argv=None) -> int:
             print("guarded files:", ", ".join(hit[:10]) + (" …" if len(hit) > 10 else ""), file=sys.stderr)
         return 0
     if args.changed:
-        hit = guarded(changed_files(args.changed))
+        hit = guarded(changed_files(args.changed, refresh=True))
         if not hit:
             print(f"live suite not needed: no guarded files changed vs {args.changed}")
             if args.post_status:
@@ -149,9 +171,11 @@ def main(argv=None) -> int:
     if res["skipped"] == total and total:
         print("everything skipped — a green run here would mean nothing (ROM/fixtures/binding?).")
         code = code or 3
+    elif res["skipped"]:
+        # A skip means some test did NOT run (a missing fixture, ROM or binding): the run cannot vouch for the whole suite, so it is never attested.
+        print("SKIPPED (a run with skips is not attested):\n  " + "\n  ".join(res["skips"]))
     if args.post_status:
-        ok = code == 0 and not res["failed"] and res["passed"] > 0
-        post_status(head_sha(), "success" if ok else "failure", line)
+        post_status(head_sha(), "success" if attestable(res, code) else "failure", line)
     print(json.dumps({k: res[k] for k in ("passed", "failed", "skipped")}))
     return 0 if code == 0 else 1
 
