@@ -5,6 +5,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 from config import PROGRESS_PATH
+from memory.atomic import atomic_write_json
 
 logger = logging.getLogger(__name__)
 
@@ -12,7 +13,7 @@ DEFAULTS = {
     "session_count": 0,   "badges_earned": 0,
     "gyms_beaten": [],    "pokemon_caught": 0,
     "towns_visited": [],  "milestones": [],
-    "notes": [],          "starter": None,
+    "starter": None,
     "total_battles": 0,   "battles_won": 0,
     "battles_lost": 0,
     "battles_fled": 0,    "battles_caught": 0,
@@ -30,7 +31,7 @@ DEFAULTS = {
 
 # Keys that were once part of the schema and are deliberately dropped on load. Any OTHER key found in the file is kept: a
 # feature that stores state in ltm.data without declaring it here used to lose it on the next load (gym_losses & co, #371).
-RETIRED_KEYS = frozenset({"key_items_obtained"})
+RETIRED_KEYS = frozenset({"key_items_obtained", "notes"})        # notes: one "name: note" per milestone, never read by anything (#474)
 
 class LongTermMemory:
     def __init__(self, path=None):
@@ -39,50 +40,44 @@ class LongTermMemory:
         self.path = Path(path or PROGRESS_PATH)
         self.data = self._load()
 
-    def _load(self) -> dict:
-        if self.path.exists():
-            try:
-                with open(self.path) as f:
-                    saved = json.load(f)
-            except (json.JSONDecodeError, ValueError, OSError) as e:
-                # A truncated/corrupt progress file must never crash startup.
-                # Rename it aside (preserving forensics) and start from DEFAULTS.
-                # This is the recovery path for a crash mid-save() before the
-                # atomic-write fix; kept as belt-and-braces afterward.
-                bak = self.path.with_name(
-                    f"{self.path.name}.corrupt-"
-                    f"{datetime.now().strftime('%Y%m%d-%H%M%S')}.bak")
-                try:
-                    os.replace(self.path, bak)
-                    logger.warning("%s was corrupt (%s); moved to %s, starting fresh.", self.path.name, e, bak.name)
-                except OSError:
-                    logger.warning("%s was corrupt (%s) and could not be renamed; starting fresh.", self.path.name, e)
-                return copy.deepcopy(DEFAULTS)
-            # deepcopy so absent keys don't alias DEFAULTS' mutable lists
-            data = {**copy.deepcopy(DEFAULTS), **saved}
-            # Drop only keys explicitly retired from the schema; keep everything else so undeclared keys are never lost.
-            data = {k: v for k, v in data.items() if k not in RETIRED_KEYS}
-            # Fix type mismatches from old schema versions.
-            if not isinstance(data.get("pokemon_caught"), int):
-                old = data.get("pokemon_caught")
-                data["pokemon_caught"] = len(old) if isinstance(old, list) else 0
-            return data
+    def _set_aside(self, why) -> dict:
+        """A progress file that cannot be used must never crash startup: rename it aside (keeping it for forensics) and start from DEFAULTS."""
+        bak = self.path.with_name(f"{self.path.name}.corrupt-{datetime.now().strftime('%Y%m%d-%H%M%S')}.bak")
+        try:
+            os.replace(self.path, bak)
+            logger.warning("%s was unusable (%s); moved to %s, starting fresh.", self.path.name, why, bak.name)
+        except OSError:
+            logger.warning("%s was unusable (%s) and could not be renamed; starting fresh.", self.path.name, why)
         return copy.deepcopy(DEFAULTS)
 
+    def _load(self) -> dict:
+        if not self.path.exists():
+            return copy.deepcopy(DEFAULTS)
+        try:
+            with open(self.path) as f:
+                saved = json.load(f)
+        except (json.JSONDecodeError, ValueError, OSError) as e:
+            return self._set_aside(e)                             # truncated / corrupt (the recovery path for a crash mid-save before the atomic writer)
+        if not isinstance(saved, dict):                           # valid JSON that is not an object (`null`, `[]`): `{**DEFAULTS, **saved}` would raise TypeError (#474)
+            return self._set_aside(f"it holds {type(saved).__name__}, not an object")
+        # deepcopy so absent keys don't alias DEFAULTS' mutable lists
+        data = {**copy.deepcopy(DEFAULTS), **saved}
+        # Drop only keys explicitly retired from the schema; keep everything else so undeclared keys are never lost.
+        data = {k: v for k, v in data.items() if k not in RETIRED_KEYS}
+        # A declared key holding the wrong kind of value (a hand edit, an old schema) would crash the first `.append` / `+= 1` on it: take the default for that key instead.
+        for k, default in DEFAULTS.items():
+            if default is not None and not isinstance(data[k], type(default)):
+                if k == "pokemon_caught" and isinstance(data[k], list):          # the old schema stored the list itself
+                    data[k] = len(data[k])
+                    continue
+                logger.warning("%s: %r holds %s, expected %s: using the default", self.path.name, k, type(data[k]).__name__, type(default).__name__)
+                data[k] = copy.deepcopy(default)
+        return data
+
     def save(self):
-        # Atomic write: serialize to a sibling temp file, fsync, then os.replace
-        # (atomic on POSIX and Windows). A crash/interrupt mid-write can never
-        # leave a truncated progress.json — the old file survives until the
-        # rename completes. progress.json is the only cross-session memory and
-        # save() runs often (every milestone/town/battle end), so a partial write
-        # here previously corrupted it (logs/progress.json.corrupted.bak).
+        """Atomic write (memory/atomic.py): the old file survives until the rename, so a crash mid-save can never leave a truncated progress.json."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_name(f".{self.path.name}.tmp")
-        with open(tmp, "w") as f:
-            json.dump(self.data, f, indent=2)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, self.path)
+        atomic_write_json(self.path, self.data, indent=2)
 
     def add_badge(self, gym_name: str):
         if gym_name not in self.data["gyms_beaten"]:
@@ -139,8 +134,6 @@ class LongTermMemory:
         self.data["milestones"].append(name)
         if source == "model":
             self.data.setdefault("model_milestones", []).append(name)
-        if note:
-            self.data["notes"].append(f"{name}: {note}")
         self.save()
         return True
 
