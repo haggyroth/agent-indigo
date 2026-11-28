@@ -61,6 +61,9 @@ ROM_PATH          = os.path.expanduser(
 # MAX_STEPS: stop after N decision steps (0 = run until interrupted). Useful for
 #   bounded smoke/eval runs.
 START_FROM_SAVE   = os.path.expanduser(os.getenv("START_FROM_SAVE", ""))
+# SAVE_IN_PLACE: whether a real run (python main.py) writes in-game saves THROUGH to START_FROM_SAVE (default true: the save_game tool is meant to persist). The cartridge save is
+#   file-backed, so with false the run boots from a throw-away copy and the file is never touched. Evals, tests and scripted runs always boot from a copy (#464).
+SAVE_IN_PLACE     = os.getenv("SAVE_IN_PLACE", "true").strip().lower() not in ("0", "false", "no", "off")
 # START_FROM_STATE: path to an mGBA save STATE (.ss*) to load directly at startup
 #   (native backend). Loads instantly into exactly that scene — no title screen,
 #   no Continue, no quest-log recap. Takes precedence over START_FROM_SAVE.

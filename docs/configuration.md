@@ -9,6 +9,7 @@ All settings are environment variables, read from `.env` (copy [`.env.example`](
 | `ROM_PATH` | `~/mgba-http/Pokemon_LeafGreen.gba` | Path to your LeafGreen `.gba` (US v1.0, `AGB-BPGE`). The default folder name is historical — set your own path. |
 | `START_NEW_GAME` | off | Boot to the title screen with no save; the model starts the game itself with `quest('new_game')`. Takes precedence over the two below. |
 | `START_FROM_SAVE` | — | A battery `.sav` to load and "Continue" into. |
+| `SAVE_IN_PLACE` | on | `python main.py` writes in-game saves (`save_game`) through to `START_FROM_SAVE`. Off = boot from a throw-away copy, the file is never touched. Evals, tests and scripted runs always use a copy. |
 | `START_FROM_STATE` | — | An emulator state (`.ss*`) to load directly: instant, no title screen, no quest-log recap. Takes precedence over `START_FROM_SAVE`. |
 | `RESUME` | — | `latest` (the newest checkpoint under `logs/runs/*/checkpoints/`) or a checkpoint `.ss1` path. Loaded as `START_FROM_STATE`, with the journal snapshot saved beside it. |
 | `STARTER`, `PLAYER_NAME`, `RIVAL_NAME` | — (**the model chooses**) | New game only. **Leave these blank and the model picks its own starter (`bulbasaur`, `charmander` or `squirtle`), its own name and its rival's name (up to 7 letters), and nicknames its starter and its Lapras.** Set any one and you decide for the model: the unset ones fall back to `bulbasaur` / `RED` / `BLUE` and no nicknames are asked for. |
