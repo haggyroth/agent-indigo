@@ -207,7 +207,7 @@ MAX_WALL_SECONDS  = _env_float("MAX_WALL_SECONDS", 0.0, minimum=0.0)
 
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
-SAVE_DIR          = PROJECT_ROOT / "saves"
+SAVE_DIR          = Path(os.path.expanduser(os.getenv("SAVE_DIR") or PROJECT_ROOT / "saves"))      # where save_state(slot) writes slot_N.ss1; override to isolate a run (the live suite does, #466)
 JOURNAL_PATH      = PROJECT_ROOT / "logs" / "battles.jsonl"
 PROGRESS_PATH     = PROJECT_ROOT / "logs" / "progress.json"
 # PER_SAVE_JOURNALS: loading a save (START_FROM_SAVE) or a state (START_FROM_STATE / RESUME) selects the journal that belongs to it (logs/journals/<save>/) instead of the one
