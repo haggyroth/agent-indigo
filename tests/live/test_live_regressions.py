@@ -1931,6 +1931,10 @@ def test_new_game_quest_plays_the_intro_picks_the_starter_and_delivers_the_parce
     from live.conftest import ROM
     if not ROM.exists():
         pytest.skip(f"ROM not found at {ROM}")
+    try:
+        import game.mgba_core  # noqa: F401   (needs the compiled binding)
+    except Exception as e:
+        pytest.skip(f"native binding unavailable: {e}")
     import config
     import main
     for k, v in ("STARTER", "squirtle"), ("PLAYER_NAME", "kyle"), ("RIVAL_NAME", "gary"):          # the choices come from .env (STARTER / PLAYER_NAME / RIVAL_NAME), not from the call
@@ -1964,6 +1968,10 @@ def test_new_game_lets_the_model_choose_its_names_starter_and_the_starters_nickn
     from live.conftest import ROM
     if not ROM.exists():
         pytest.skip(f"ROM not found at {ROM}")
+    try:
+        import game.mgba_core  # noqa: F401   (needs the compiled binding)
+    except Exception as e:
+        pytest.skip(f"native binding unavailable: {e}")
     import config
     import main
     for k in ("STARTER", "PLAYER_NAME", "RIVAL_NAME"):                  # nothing in .env chose for the model

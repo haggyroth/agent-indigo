@@ -197,3 +197,39 @@ def test_the_eval_runner_never_hands_the_core_the_scenario_save(emu, tmp_path, m
 
 def test_the_default_eval_save_never_falls_back_to_the_players_own_save():
     assert "mgba-http" not in scenarios.DEFAULT_SAVE
+
+
+# ── RESUME is a requested start point too (#465) ─────────────────────────────────────────────────────────────────
+
+def test_an_unset_resume_is_a_normal_start(monkeypatch):
+    monkeypatch.setattr(main, "RESUME", "")
+    assert main._resume_state() == ""
+
+
+def test_a_resume_path_that_does_not_exist_raises(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "RESUME", str(tmp_path / "gone.ss1"))
+    with pytest.raises(main.StartPointError, match="no such checkpoint"):
+        main._resume_state()
+
+
+def test_resume_latest_with_no_checkpoint_raises(monkeypatch, tmp_path):
+    import memory.checkpoints as ckpt
+    monkeypatch.setattr(main, "RESUME", "latest")
+    monkeypatch.setattr(ckpt, "find_latest", lambda root: None)
+    with pytest.raises(main.StartPointError, match="no checkpoint found"):
+        main._resume_state()
+
+
+def test_a_resume_that_resolves_is_used(monkeypatch, tmp_path):
+    f = tmp_path / "ckpt.ss1"
+    f.write_bytes(b"x")
+    monkeypatch.setattr(main, "RESUME", str(f))
+    assert main._resume_state() == str(f)
+
+
+def test_main_exits_2_when_resume_cannot_be_resolved(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(main, "RESUME", str(tmp_path / "gone.ss1"))
+    monkeypatch.setattr(main, "build_runtime", lambda **kw: pytest.fail("a run was started although RESUME could not be resolved"))
+    with pytest.raises(SystemExit) as e:
+        main.main()
+    assert e.value.code == 2
