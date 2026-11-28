@@ -64,3 +64,50 @@ def test_a_new_journal_is_derived_from_the_cartridge_not_copied_from_another_run
     assert set(added) == {"starter_chosen", "delivered_oaks_parcel", "Pewter City", "Cerulean City"}
     assert ltm.data["towns_visited"] == ["Pewter City", "Cerulean City"] and "got_cut" not in ltm.data["milestones"]
     assert journals.derive_from_cartridge(ltm, NS(read_party=lambda: (_ for _ in ()).throw(RuntimeError()))) == []   # an unreadable cartridge adds nothing, never raises
+
+
+# ── a journal too big to snapshot is not the same as "no journal then" (#481) ─────────────────────────────────────
+
+def _checkpoint(tmp_path):
+    state = tmp_path / "logs" / "runs" / "r1" / "checkpoints" / "ckpt_00020_x.ss1"
+    state.parent.mkdir(parents=True)
+    state.write_bytes(b"state")
+    ltm = LongTermMemory(path=tmp_path / "live.json")
+    ltm.add_milestone("beat_brock")
+    jp = tmp_path / "live.jsonl"
+    jp.write_text('{"battle": 1}\n')
+    return state, ltm, jp
+
+
+def test_resuming_a_checkpoint_whose_journal_was_too_big_keeps_the_profiles_journal(tmp_path, monkeypatch):
+    root = tmp_path / "j"
+    state, ltm, jp = _checkpoint(tmp_path)
+    monkeypatch.setattr(journals, "SNAPSHOT_MAX_BYTES", 5)                       # the journal (14 bytes) is "too big"
+    journals.snapshot(state, ltm.path, jp)
+    assert journals._skipped_marker(state).exists() and not (state.parent / (state.name + ".battles.jsonl")).exists()
+    ltm_path, bat_path, origin = journals.select(state, root)                   # an earlier session of this run left a journal in the profile
+    bat_path.write_text('{"battle": "kept"}\n')
+    ltm_path, bat_path, origin = journals.select(state, root)
+    assert origin == "checkpoint" and bat_path.read_text() == '{"battle": "kept"}\n'      # was: deleted, the resumed run lost every battle lesson
+
+
+def test_a_checkpoint_taken_with_no_journal_still_resets_the_profiles_journal(tmp_path):
+    root = tmp_path / "j"
+    state = tmp_path / "logs" / "runs" / "r1" / "checkpoints" / "ckpt_00020_x.ss1"
+    state.parent.mkdir(parents=True)
+    state.write_bytes(b"state")
+    ltm = LongTermMemory(path=tmp_path / "live.json")
+    ltm.add_milestone("beat_brock")
+    journals.snapshot(state, ltm.path, tmp_path / "no_journal_yet.jsonl")
+    _ltm_path, bat_path, _ = journals.select(state, root)
+    bat_path.write_text("stale\n")
+    _ltm_path, bat_path, _ = journals.select(state, root)
+    assert not bat_path.exists()
+
+
+def test_dropping_a_snapshot_removes_the_skipped_marker_too(tmp_path, monkeypatch):
+    state, ltm, jp = _checkpoint(tmp_path)
+    monkeypatch.setattr(journals, "SNAPSHOT_MAX_BYTES", 5)
+    journals.snapshot(state, ltm.path, jp)
+    journals.drop_snapshot(state)
+    assert not journals._skipped_marker(state).exists()
