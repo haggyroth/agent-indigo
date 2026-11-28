@@ -7,7 +7,6 @@ a one-time EITHER-OR between Helix and Dome is made at Mt. Moon (only one can be
 from game.state import GameContext
 
 EXPERIMENT_ROOM, LAB_ENTRANCE = (12, 4), (12, 1)
-SCIENTIST_SPOTS = (((12, 4), "Up"), ((11, 3), "Right"), ((13, 3), "Left"))
 VAR_REVIVE_STATE = 0x406A
 FOSSILS = {                                          # key -> (name, species revived, got flag, revived flag)
     "helix": ("Helix Fossil", "Omanyte", 0x273, 0x2ED),

@@ -39,7 +39,7 @@ def _runtime(world, monkeypatch, tmp_path):
     if world.fresh_hp is not None:
         reader.read_party_fresh = lambda: [_mon(world.fresh_hp)]
 
-    def step(obs, shot, area_map_b64=None, area_map_name=""):
+    def step(obs, shot):
         world.steps.append(obs)
         return "", []
     client = types.SimpleNamespace(

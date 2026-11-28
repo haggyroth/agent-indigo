@@ -40,3 +40,25 @@ def test_no_unreferenced_functions_methods_or_classes():
                 if len(re.findall(rf"\b{re.escape(name)}\b", corpus)) <= 1:
                     dead.append(f"{p.relative_to(ROOT)}:{node.lineno} {name}")
     assert not dead, "unreferenced (delete, or add to ALLOW with a reason):\n  " + "\n  ".join(dead)
+
+
+# Constants that only a test reads, on purpose: the test pins a documented behaviour of the data.
+CONST_ALLOW = {
+    "_COLS",         # the key grid of the naming screen: tests/test_naming.py drives a model of the game's own keyboard with it
+    "CHAIN_KEYS",    # tests/test_league.py asserts the story chain ends the League last
+}
+
+
+def test_no_unreferenced_module_constants():
+    """The same rule for single-name ALL_CAPS module constants (#477): eleven of them (PLATEAU_DOOR, SCIENTIST_SPOTS, HOT, STEP_COST, ...) were defined and never read, because the test above
+    only looked at functions, methods and classes. A constant that exists only to document a fact belongs in a comment. (Tuple-unpacked enums such as `AREA_GRID, AREA_PARTY = 0, 1` and
+    annotated data tables that only a data-accuracy test reads are out of scope here.)"""
+    corpus = "\n".join(p.read_text() for p in [*_sources(SCAN + ("tools",), False), ROOT / "main.py", ROOT / "config.py"])
+    dead = []
+    for p in _sources(SCAN, True):
+        for node in ast.parse(p.read_text()).body:
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                name = node.targets[0].id
+                if name.lstrip("_").isupper() and not name.startswith("__") and name not in CONST_ALLOW and len(re.findall(rf"\b{re.escape(name)}\b", corpus)) <= 1:
+                    dead.append(f"{p.relative_to(ROOT)}:{node.lineno} {name}")
+    assert not dead, "unreferenced constants (delete them):\n  " + "\n  ".join(dead)

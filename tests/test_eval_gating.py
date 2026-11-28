@@ -117,7 +117,7 @@ def _episode(monkeypatch, tmp_path, ticks):
     """Run run_episode over scripted ticks: [(state, actions)], ending at max_steps."""
     it = iter(ticks)
 
-    def step(obs, shot, area_map_b64=None, area_map_name=""):
+    def step(obs, shot):
         return "", next(it)[1]
     client = types.SimpleNamespace(
         _in_evolution_scene=lambda: False, llm_calls=0, total_tokens=0, total_prompt_tokens=0, total_completion_tokens=0, total_cached_tokens=0,

@@ -13,7 +13,6 @@ from knowledge.game_corner_data import PAYOUTS, REEL_ICONS, ROW_ATTRS, SECOND_RE
 REEL_LENGTH = 21
 NONE, CHERRIES2, CHERRIES3, MAGSHELL, PIKAPSY, ROCKET, SEVEN = range(7)
 CHERRY = 4
-HOT = (ROCKET, SEVEN)                  # biases that persist until they pay out
 
 
 def icon_has(attr: int, icon: int) -> bool:

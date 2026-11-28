@@ -13,7 +13,6 @@ from typing import NamedTuple
 
 # done-spec kinds: ("flag", id) · ("item", key-item id) · ("badge", bit) · ("milestone", name) · ("tower", n Trainer Tower prizes received) — a beat is done if ANY holds
 TEA, POKE_FLUTE, SECRET_KEY, CARD_KEY, LIFT_KEY, SILPH_SCOPE, SS_TICKET, COIN_CASE_ITEM = 369, 350, 351, 355, 356, 359, 265, 260
-BADGE_NAMES = ("Boulder", "Cascade", "Thunder", "Rainbow", "Soul", "Marsh", "Volcano", "Earth")
 
 
 @dataclass(frozen=True)
