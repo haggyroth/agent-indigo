@@ -19,13 +19,10 @@ game/_mgba_link*.so
 # Environment variables (contains local paths and config)
 .env
 
-# Personal game data — gitignored, directory preserved via .gitkeep
-logs/*.json
-logs/*.jsonl
-logs/*.log
-logs/*.bak
-logs/*.bak-*
-logs/eval/
+# Personal game data and run artefacts (run logs, scripted runs, journals, evals, checkpoints,
+# save states) — everything under logs/ is local; the directory is preserved via .gitkeep
+logs/*
+!logs/.gitkeep
 
 # Save states (binary, machine-specific)
 saves/*
@@ -52,8 +49,4 @@ Desktop.ini
 # macOS
 .DS_Store
 
-# per-run traces
-logs/runs/
 
-# per-save journals (memory/journals.py)
-logs/journals/
