@@ -2,7 +2,6 @@ from agent.skills.base import log_once
 import base64
 import json
 import time
-from pathlib import Path
 from openai import OpenAI
 from agent.usage import cached_prompt_tokens
 from agent.llm_retry import call_with_retry, fatal_reason, is_context_overflow, LLMFatalError
@@ -14,7 +13,6 @@ from typing import TYPE_CHECKING
 from memory.long_term import LongTermMemory
 from memory.run_log import NullRunLog
 from knowledge.leafgreen_data import MILESTONES
-from knowledge.navigation import get_map_image_path, MAP_NAMES
 from config import (LLM_BASE_URL, LLM_API_KEY, MODEL_NAME, TEMPERATURE, MAX_TOKENS,
                     ENABLE_THINKING, SCREENSHOT_PATH, LLM_TIMEOUT, LLM_RETRIES, prompt_token_budget)
 from agent import events
@@ -151,22 +149,6 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
             log_once("client.capture_screenshot", "client.capture_screenshot: tolerated failure (continuing with a default)")
             return None
 
-    _map_b64_cache: dict[Path, str] = {}
-
-    @classmethod
-    def load_area_map(cls, bank: int, id: int) -> tuple[str | None, str]:
-        """Return (base64 PNG | None, human map name). Caches per file path."""
-        path = get_map_image_path(bank, id)
-        name = MAP_NAMES.get((bank, id), f"bank={bank},id={id}")
-        if path is None:
-            return None, name
-        cached = cls._map_b64_cache.get(path)
-        if cached is None:
-            with open(path, "rb") as f:
-                cached = base64.b64encode(f.read()).decode()
-            cls._map_b64_cache[path] = cached
-        return cached, name
-
     def _extract_response(self, msg) -> tuple[str, str]:
         """Parse a model reply into (reasoning_for_display, content_for_history).
 
@@ -192,26 +174,11 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                     break
         return (thinking if ENABLE_THINKING else ""), clean
 
-    def step(self, observation: str, screenshot_b64: str | None = None,
-             area_map_b64: str | None = None, area_map_name: str = "") -> tuple[str, list[str]]:
-        """Run one decision step. Returns (reasoning_text, actions).
-
-        If `area_map_b64` is provided, attaches it as an additional reference image
-        (overhead map of the current area). Use only on area entry — re-injecting
-        every tick wastes context."""
-        if screenshot_b64 or area_map_b64:
-            user_content: list[dict] = []
-            if area_map_b64:
-                label = (f"Overhead reference map of {area_map_name} (you just entered this area). "
-                         f"Use it to plan your route — exits, paths, key buildings. "
-                         f"Your current position is shown in the live screenshot below.")
-                user_content.append({"type": "text", "text": label})
-                user_content.append({"type": "image_url",
-                                     "image_url": {"url": f"data:image/png;base64,{area_map_b64}"}})
-            user_content.append({"type": "text", "text": observation})
-            if screenshot_b64:
-                user_content.append({"type": "image_url",
-                                     "image_url": {"url": f"data:image/png;base64,{screenshot_b64}"}})
+    def step(self, observation: str, screenshot_b64: str | None = None) -> tuple[str, list[str]]:
+        """Run one decision step. Returns (reasoning_text, actions)."""
+        if screenshot_b64:
+            user_content: list[dict] = [{"type": "text", "text": observation},
+                                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{screenshot_b64}"}}]
         else:
             user_content = observation
 

@@ -8,9 +8,7 @@ KANTO_DEX = 151
 NATIONAL_DEX_FLAG = 0x840          # FLAG_SYS_NATIONAL_DEX (set by EnableNationalPokedex, with nationalMagic 0xB9 and VAR_NATIONAL_DEX 0x6258)
 ONE_ISLAND_FLAG = 0x89B            # FLAG_WORLD_MAP_ONE_ISLAND: Oak's National Dex scene needs it (the Sevii Islands visited) AND 60 species caught, after the Hall of Fame
 NATIONAL_DEX_CAUGHT = 60
-GAME_CLEAR_FLAG = 0x82C            # FLAG_SYS_GAME_CLEAR
 
-RUN_GOALS = ("hall_of_fame", "completion")
 
 
 def open_side_quests(status: dict, ctx: sb.SideCtx) -> list[str]:

@@ -9,7 +9,6 @@ from knowledge.map_graph import GRASS_MAPS, VICTORY_ROAD_MAPS, nearest_grass, ro
 AIM_ABOVE = 1.5        # ideal average wild level relative to the trainee
 HOT_MARGIN = 6         # a route whose strongest wild Pokémon is this far above the trainee is too dangerous
 COLD_MARGIN = 6        # …and one whose average is this far below wastes time
-STEP_COST = 0.15       # (no longer used by best_grass — kept for callers) one hop of travel counted as this many "levels of misfit"
 TILES_PER_LEVEL = 80.0     # walking this many tiles costs as much as one level of misfit (about 25 s of game time per trip)
 HEAL_TRIPS = 1.5           # a grind session heals about this often: each costs a round trip between the grass and the nearest Pokémon Center
 

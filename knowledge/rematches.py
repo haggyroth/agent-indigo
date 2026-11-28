@@ -5,7 +5,6 @@ set (TIER_UNLOCK) and the VS Seeker has made the trainer ready. This module coun
 from knowledge.rematch_data import REMATCHES, TIER_UNLOCK
 
 VS_SEEKER_FLAG = 0x292            # FLAG_GOT_VS_SEEKER (the woman in Vermilion City's Pokémon Center)
-VS_SEEKER_ITEM = 362
 # what each unlock flag means, for the "waiting for" text
 UNLOCK_WHY = {0x292: "the VS Seeker", 2198: "visiting Celadon City", 2199: "visiting Fuchsia City", 0x82C: "the Hall of Fame",
               2116: "the Sevii Islands' Network Machine (Celio)"}
