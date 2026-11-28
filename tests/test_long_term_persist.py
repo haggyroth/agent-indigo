@@ -148,3 +148,52 @@ def test_every_ltm_key_the_code_uses_is_declared_in_defaults():
     assert used, "the scan found no ltm.data keys — it is broken"
     missing = {k: where for k, where in used.items() if k not in lt.DEFAULTS}
     assert not missing, f"keys used on ltm.data but absent from memory.long_term.DEFAULTS: {missing}"
+
+
+# ── an unusable progress file never crashes startup, and what it holds is validated (#474) ───────────────────────
+
+import pytest  # noqa: E402
+
+from memory.long_term import DEFAULTS, LongTermMemory  # noqa: E402
+
+
+@pytest.mark.parametrize("body", ["null", "[]", "42", '"progress"', "{truncated"])
+def test_a_progress_file_that_is_not_an_object_is_set_aside_not_a_crash(tmp_path, body):
+    p = tmp_path / "progress.json"
+    p.write_text(body)
+    m = LongTermMemory(path=p)
+    assert m.data == DEFAULTS
+    assert list(tmp_path.glob("progress.json.corrupt-*.bak"))            # kept for forensics
+    assert not p.exists()
+
+
+def test_a_declared_key_with_the_wrong_kind_of_value_takes_its_default(tmp_path):
+    p = tmp_path / "progress.json"
+    p.write_text('{"milestones": null, "gyms_beaten": "brock", "badges_earned": 3, "starter": "Squirtle", "gym_losses": []}')
+    m = LongTermMemory(path=p)
+    assert m.data["milestones"] == [] and m.data["gyms_beaten"] == [] and m.data["gym_losses"] == {}
+    assert m.data["badges_earned"] == 3 and m.data["starter"] == "Squirtle"       # right-typed values survive
+    assert m.add_milestone("got_cut") and m.add_badge("Brock") is None             # …and the first append / mutation no longer crashes
+
+
+def test_the_old_pokemon_caught_list_is_still_converted(tmp_path):
+    p = tmp_path / "progress.json"
+    p.write_text('{"pokemon_caught": ["a", "b", "c"]}')
+    assert LongTermMemory(path=p).data["pokemon_caught"] == 3
+
+
+def test_the_unused_notes_list_is_dropped_and_no_longer_written(tmp_path):
+    p = tmp_path / "progress.json"
+    p.write_text('{"notes": ["got_cut: from a tree"], "milestones": []}')
+    m = LongTermMemory(path=p)
+    assert "notes" not in m.data
+    m.add_milestone("got_cut", "from a tree")
+    assert "notes" not in m.data and "notes" not in p.read_text()
+
+
+def test_save_uses_the_shared_atomic_writer(tmp_path, monkeypatch):
+    import memory.long_term as lt
+    seen = []
+    monkeypatch.setattr(lt, "atomic_write_json", lambda path, obj, **kw: seen.append((path, kw)))
+    LongTermMemory(path=tmp_path / "progress.json").save()
+    assert seen and seen[0][0] == tmp_path / "progress.json"

@@ -39,7 +39,7 @@ def provenance(sc) -> dict:
     return {
         "model": config.MODEL_NAME, "temperature": config.TEMPERATURE, "max_tokens": config.MAX_TOKENS, "context_tokens": getattr(config, "CONTEXT_TOKENS", 0),
         "use_vision": config.USE_VISION, "enable_thinking": config.ENABLE_THINKING, "battle_style": config.BATTLE_STYLE,
-        "llm_base_url_local": any(h in config.LLM_BASE_URL for h in ("localhost", "127.0.0.1", "::1")),     # (the URL itself may carry a token: not recorded)
+        "llm_base_url_local": config.is_local_url(config.LLM_BASE_URL),     # (the URL itself may carry a token: not recorded)
         **git_state(),
         "rom_sha1": file_sha1(config.ROM_PATH), "fixture": Path(fixture).name if fixture else "", "fixture_sha1": file_sha1(fixture) if fixture else "",
         "python": sys.version.split()[0], "platform": platform.platform(terse=True),
