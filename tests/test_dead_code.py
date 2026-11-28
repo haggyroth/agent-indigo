@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCAN = ("agent", "game", "knowledge", "memory", "evals")
-GENERATED = {"map_regions.py", "map_graph.py", "species_data.py", "move_data.py", "move_effects.py", "base_stats.py",
+GENERATED = {"map_regions.py", "map_graph_data.py", "species_data.py", "move_data.py", "move_effects.py", "base_stats.py",
              "growth_data.py", "gym_teams.py", "wild_locations.py", "encounters.py", "evolutions.py",
              "tmhm_learnsets.py", "puzzle_tiles.py", "_mgba_native.py"}
 # Deliberate small public APIs kept for symmetry / the eval DSL / tests of documented behaviour.
@@ -16,6 +16,7 @@ ALLOW = {
     "write16", "write32",                           # low-level memory writes (write16 is used by the live harness)
     "decode_gen3_string",                           # charset helper with tests
     "is_fainted", "anything_changed",               # small dataclass conveniences
+    "bfs_route",                                    # connection-only routes (route_to(warps=False)): tests/test_map_graph.py pins that the Route 2 gate is not a 4-step walk
     "load_states",                                  # TwoCoreLink API (game/link.py): restores both cores in the live link tests
 }
 
