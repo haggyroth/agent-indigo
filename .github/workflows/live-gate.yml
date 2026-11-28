@@ -26,8 +26,10 @@ jobs:
           fetch-depth: 0
       - name: Does the diff touch guarded code?
         id: guard
+        env:
+          BASE_REF: ${{ github.base_ref }}          # an env var, never interpolated into the script (a branch name is attacker-chosen text)
         run: |
-          out="$(python3 tools/live_suite.py --guard-needed "origin/${{ github.base_ref }}" 2>guarded.txt)"
+          out="$(python3 tools/live_suite.py --guard-needed "origin/$BASE_REF" 2>guarded.txt)"
           echo "needed=$out" >> "$GITHUB_OUTPUT"
           cat guarded.txt || true
       - name: Publish the live-suite status for this head commit

@@ -16,10 +16,6 @@ def main():
     sp = {}
     for m in re.finditer(r"#define SPECIES_(\w+)\s+(\d+)", open(f"{pf}/include/constants/species.h").read()):
         sp[m.group(1)] = int(m.group(2))
-    items = {}
-    for m in re.finditer(r"#define ITEM_((?:TM|HM)\d\d)(?:_\w+)?\s+(\d+|ITEM_\w+)", open(f"{pf}/include/constants/items.h").read()):
-        pass
-    base = 289   # ITEM_TM01
     txt = open(f"{pf}/src/data/pokemon/tmhm_learnsets.h").read()
     out = {}
     for m in re.finditer(r"\[SPECIES_(\w+)\]\s*=\s*TMHM_LEARNSET\((.*?)\),?\n\n", txt + "\n\n", re.S):
