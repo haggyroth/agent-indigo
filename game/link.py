@@ -10,6 +10,9 @@ game does every step (the link protocol, the trade, the evolution); this only pr
 from __future__ import annotations
 
 import os
+import time
+from collections import deque
+from pathlib import Path
 
 # GBA key bits (the same masks as game/mgba_core.py; not imported from it so this module loads where the compiled binding is absent, e.g. CI's unit-test jobs).
 A, RIGHT, LEFT, UP, DOWN = 1 << 0, 1 << 4, 1 << 5, 1 << 6, 1 << 7
@@ -20,6 +23,27 @@ CB2_TRADE_SCREEN = 0x0804D639                    # gMain.callback2 while the "Ch
 
 class LinkError(RuntimeError):
     pass
+
+
+FAILURE_DIR = Path(os.environ.get("LINK_FAILURE_DIR") or Path(__file__).resolve().parent.parent / "logs" / "link_failures")
+
+
+def _failure(pair: "TwoCoreLink", why: str) -> LinkError:
+    """The LinkError to raise, after writing what both cores were showing to FAILURE_DIR/<time>/ (a state and a screenshot per core, the last key steps, the callbacks). The Cable Club
+    choreography failed intermittently inside the full live suite and never alone (#487): the next failure must leave evidence. Never raises."""
+    try:
+        d = Path(FAILURE_DIR) / time.strftime("%Y%m%d-%H%M%S")
+        d.mkdir(parents=True, exist_ok=True)
+        notes = [why, f"callbacks {[hex(c.read32(0x030030F4)) for c in pair.clients]}", f"maps {pair.maps()}", f"frames {pair.frame_counters()}", f"sio modes {pair.sio_modes()}",
+                 "last key steps (keys0, keys1, hold, rest):"] + [f"  {h}" for h in pair.history]
+        for i, c in enumerate(pair.clients):
+            c.save_state_file(str(d / f"core{i}.ss1"))
+            (d / f"core{i}.png").write_bytes(c.framebuffer_png())
+        (d / "notes.txt").write_text("\n".join(notes) + "\n")
+        why = f"{why} [evidence: {d}]"
+    except Exception:
+        pass
+    return LinkError(why)
 
 
 def available() -> bool:
@@ -61,6 +85,7 @@ class TwoCoreLink:
             self.close()
             raise LinkError(f"could not attach both cores to the lockstep (ids {self.ids})")
         self.readers = [LeafGreenReader(c) for c in self.clients]
+        self.history: deque = deque(maxlen=40)            # the last key steps (keys0, keys1, hold, rest): what a failure was the end of (#487)
         for c in self.clients:
             c.run_frames = self.run                         # a tap / hold / tick on either client steps the whole pair
 
@@ -77,7 +102,11 @@ class TwoCoreLink:
             partner.close()
             raise
         pair._owned = [False, True]
-        pair.run(30)
+        try:
+            pair.run(30)
+        except Exception:
+            pair.close()           # a stalled settle run must not leave the lockstep registered ("a link already exists"), the partner core open, or the main client's run_frames bound to the dead pair (#468)
+            raise
         return pair
 
     def load_states(self, path0: str, path1: str | None = None) -> None:
@@ -93,8 +122,9 @@ class TwoCoreLink:
 
     def press(self, keys0: int = 0, keys1: int = 0, hold: int = 6, rest: int = 24, timeout_ms: int = 20000) -> None:
         """One input step: core 0 holds `keys0` and core 1 `keys1` for their own first `hold` frames, then both run on to `hold + rest` frames in all."""
+        self.history.append((keys0, keys1, hold, rest))
         if self._link.link_run_keys(int(hold + rest), int(timeout_ms), int(keys0), int(keys1), int(hold)):
-            raise LinkError(f"the link stalled after {self.frame_counters()} frames (deadlock; SIO modes {self.sio_modes()})")
+            raise _failure(self, f"the link stalled after {self.frame_counters()} frames (deadlock; SIO modes {self.sio_modes()})")
 
     def frame_counters(self) -> list[int]:
         return [self._link.link_frame_counter(i) for i in (0, 1)]
@@ -179,7 +209,7 @@ def enter_trade_room(pair: TwoCoreLink, max_presses: int = 300) -> None:
             break
         pair.press(A, A, hold=6, rest=24)
     else:
-        raise LinkError(f"never reached the Trade Center (maps {pair.maps()})")
+        raise _failure(pair, f"never reached the Trade Center (maps {pair.maps()})")
     pair.run(60)
     for _ in range(3):
         pair.press(UP, UP, hold=16, rest=4)
@@ -190,7 +220,7 @@ def enter_trade_room(pair: TwoCoreLink, max_presses: int = 300) -> None:
         if all(cb == CB2_TRADE_SCREEN for cb in _poll_callbacks(pair)):
             break
     else:
-        raise LinkError("the trade screen never came up")
+        raise _failure(pair, "the trade screen never came up")
     pair.run(600)                                                                # let the screen finish fading in and both sides settle before any input
 
 
@@ -215,7 +245,7 @@ def swap(pair: TwoCoreLink, give0: int, give1: int) -> None:
         left = left or any(cb != CB2_TRADE_SCREEN for cb in cbs)
         if left and all(cb == CB2_TRADE_SCREEN for cb in cbs):
             return
-    raise LinkError(f"the trade never finished (callbacks {[hex(cb) for cb in _poll_callbacks(pair)]})")
+    raise _failure(pair, f"the trade never finished (callbacks {[hex(cb) for cb in _poll_callbacks(pair)]})")
 
 
 def leave_trade_room(pair: TwoCoreLink) -> None:
@@ -236,7 +266,7 @@ def leave_trade_room(pair: TwoCoreLink) -> None:
         if i % 5 == 4:                                                           # still not closed after ~5 s: a core that missed an A (the save before the link-up takes a different time depending on the flash it
             pair.press(*(A if cb == CB2_TRADE_SCREEN else 0 for cb in cbs), hold=6, rest=6)     # starts from) gets one — it opens the prompt or answers YES; a core that has left the screen is left alone
     else:
-        raise LinkError(f"the trade screen did not close (callbacks {[hex(cb) for cb in _poll_callbacks(pair)]})")
+        raise _failure(pair, f"the trade screen did not close (callbacks {[hex(cb) for cb in _poll_callbacks(pair)]})")
     pair.run(120)
     for _ in range(2):
         pair.press(DOWN, DOWN, hold=16, rest=4)
@@ -248,7 +278,7 @@ def leave_trade_room(pair: TwoCoreLink) -> None:
         if all(m != TRADE_CENTER for m in pair.maps()):                          # back upstairs in whichever Pokémon Center this is
             pair.run(300)
             return
-    raise LinkError(f"never left the Trade Center (maps {pair.maps()})")
+    raise _failure(pair, f"never left the Trade Center (maps {pair.maps()})")
 
 
 def cable_club_trade(pair: TwoCoreLink, give0: int = 1, give1: int = 1) -> None:

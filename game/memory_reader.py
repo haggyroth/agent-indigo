@@ -464,13 +464,24 @@ class LeafGreenReader:
             return 0
         return self.client.read32(sb2 + Addr.ENCRYPTION_KEY_OFFSET)
 
+    def _save_key(self) -> int | None:
+        """The save's encryption key, or None while SaveBlock2 is unreadable (title screen, reset, a transition frame). `_encryption_key()` answers 0 then, and decrypting with key 0 turns
+        "cannot read" into a plausible-looking number (an encrypted stat, an empty bag): every reader that decrypts must go through this and fall back like it does for SaveBlock1 (#469)."""
+        sb2 = self.client.read32(Addr.SAVEBLOCK2_PTR)
+        if not self._valid_ewram_ptr(sb2):
+            return None
+        return self.client.read32(sb2 + Addr.ENCRYPTION_KEY_OFFSET)
+
     def read_money(self) -> int:
         """Player money (¥). Stored as u32 ^ encryptionKey. Returns 0 if the save
         pointers aren't live (title/transition)."""
         sb1 = self.client.read32(Addr.SAVEBLOCK1_PTR)
         if not self._valid_ewram_ptr(sb1):
             return self._cache.get("money", 0)
-        val = self.client.read32(sb1 + Addr.MONEY_OFFSET) ^ self._encryption_key()
+        key = self._save_key()
+        if key is None:
+            return self._cache.get("money", 0)
+        val = self.client.read32(sb1 + Addr.MONEY_OFFSET) ^ key
         if 0 <= val <= 999_999:
             self._cache["money"] = val
             return val
@@ -481,7 +492,10 @@ class LeafGreenReader:
         sb1 = self.client.read32(Addr.SAVEBLOCK1_PTR)
         if not self._valid_ewram_ptr(sb1):
             return self._cache.get("coins", 0)
-        val = self.client.read16(sb1 + Addr.COINS_OFFSET) ^ (self._encryption_key() & 0xFFFF)
+        key = self._save_key()
+        if key is None:
+            return self._cache.get("coins", 0)
+        val = self.client.read16(sb1 + Addr.COINS_OFFSET) ^ (key & 0xFFFF)
         if 0 <= val <= 9999:
             self._cache["coins"] = val
             return val
@@ -514,7 +528,10 @@ class LeafGreenReader:
         sb1 = self.client.read32(Addr.SAVEBLOCK1_PTR)
         if not self._valid_ewram_ptr(sb1):
             return list(self._cache.get(("pocket", offset), []))
-        k16 = self._encryption_key() & 0xFFFF
+        key = self._save_key()
+        if key is None:                                   # SaveBlock2 unreadable: the last good pocket, never an "empty bag" that would also overwrite it
+            return list(self._cache.get(("pocket", offset), []))
+        k16 = key & 0xFFFF
         out: list[tuple[int, int]] = []
         try:
             raw = self.client.read_range(sb1 + offset, slots * 4)
@@ -669,9 +686,10 @@ class LeafGreenReader:
     def read_game_stat(self, index: int) -> int | None:
         """gSaveBlock1.gameStats[index] (constants/game_stat.h; XOR'd with the encryption key like money). None when unreadable."""
         sb1 = self.client.read32(Addr.SAVEBLOCK1_PTR)
-        if not self._valid_ewram_ptr(sb1) or not (0 <= index < 64):
+        key = self._save_key()
+        if not self._valid_ewram_ptr(sb1) or key is None or not (0 <= index < 64):
             return None
-        return self.client.read32(sb1 + Addr.GAME_STATS_OFFSET + 4 * index) ^ self._encryption_key()
+        return self.client.read32(sb1 + Addr.GAME_STATS_OFFSET + 4 * index) ^ key
 
     def read_flag(self, n: int) -> bool:
         """A gSaveBlock1 event/system flag (relocation-safe)."""
