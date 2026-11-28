@@ -121,10 +121,13 @@ def test_waypoints_are_short_straight_legs_ending_at_the_target():
 
 def test_a_boulder_on_another_level_cannot_be_pushed_from_below():
     """The push is a step into the boulder's tile, so the player's elevation must match (or one tile be 0): a level-4 boulder beside a level-3 floor stays put."""
-    f = bp.Floor(("#.B.#", "#####"), warps=[(3, 0)], elev=("00430", "00000"))
-    assert bp.solve(f, (1, 0), [(2, 0)], (), [(3, 0)]) is not None or True
-    g = bp.Floor(("...", "###"), warps=[(2, 0)], elev=("344", "000"))
-    assert bp.solve(g, (0, 0), [(1, 0)], (), [(2, 0)]) is None                       # 3 -> 4 step into the boulder tile is refused
+    rows = ("#######", "#.....#", "#.....#", "#######")
+    switch = [((3, 1), [(4, 1), (4, 2)])]                                          # the boulder must reach the plate at (3,1) to open the barrier at x=4
+    level = ("3333333",) * 4
+    same = bp.Floor(rows, warps=[(5, 1)], switches=switch, elev=level)
+    assert bp.solve(same, (1, 1), [(2, 1)], (), [(5, 1)]) == [("push", (1, 1), "Right"), ("goto", (5, 1))]      # same level: the push works
+    taller = bp.Floor(rows, warps=[(5, 1)], switches=switch, elev=("3333333", "3343333", "3333333", "3333333"))
+    assert bp.solve(taller, (1, 1), [(2, 1)], (), [(5, 1)]) is None                # the boulder's tile is level 4, the player's level 3: the step is refused
 
 
 def test_a_wedged_floor_is_reset_by_leaving_and_the_untouched_floor_is_not():

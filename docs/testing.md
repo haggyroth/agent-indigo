@@ -4,7 +4,7 @@ There are three layers. Use the cheapest one that can catch the bug.
 
 | Layer | Needs | What it proves | Run |
 |---|---|---|---|
-| **Unit tests** | nothing — no ROM, no emulator, no network | Decoders, rules, advice text, data tables, skill logic against fakes | `python -m pytest` |
+| **Unit tests** | nothing — no ROM, no emulator, no network | Decoders, rules, advice text, data tables, skill logic against fakes | `python -m pytest` (excludes `tests/live`) |
 | **Live tests** | the compiled binding, your ROM, fixtures in `saves/live/` | Skills and quests actually work on the real game — each test replays a real bug | `python tools/live_suite.py` |
 | **Evals** | a model endpoint + the ROM | A *real agent run* makes progress toward a goal | `python -m evals` |
 
@@ -18,11 +18,11 @@ python -m pytest            # unit tests
 ruff check .                # lint (real-error rules: pyflakes + syntax)
 ```
 
-CI runs the suite on Python 3.11–3.13 and separately builds the native binding against libmgba on macOS ([`ci.yml`](../.github/workflows/ci.yml)). A test keeps the generated tool tables in `CLAUDE.md` and [tools.md](tools.md) current.
+CI runs the suite on Python 3.11–3.14 (and fails if any test skips for a missing dependency) and separately builds the native binding against libmgba on macOS ([`ci.yml`](../.github/workflows/ci.yml)). A test keeps the generated tool tables in `CLAUDE.md` and [tools.md](tools.md) current.
 
 ## Live tests (`tests/live/`)
 
-Each live test replays a bug found in a watched run against the **real ROM** through the in-process binding: load a fixture state, call the skill, assert on the game's memory. They skip automatically when the binding, ROM or fixtures are missing, so CI (which has no ROM) skips them.
+Each live test replays a bug found in a watched run against the **real ROM** through the in-process binding: load a fixture state, call the skill, assert on the game's memory. A bare `python -m pytest` does not collect them (`norecursedirs` in `pyproject.toml`); run them with `tools/live_suite.py` or an explicit `pytest tests/live`. They skip automatically when the binding, ROM or fixtures are missing, and a run with any skip is never attested.
 
 ```sh
 python tools/live_suite.py                                       # everything, with a preflight and a summary

@@ -22,7 +22,6 @@ def leafgreen_only(text: str) -> str:
         t = line.strip()
         if t.startswith(".ifdef"):
             want = t.split()[1] == "LEAFGREEN"
-            parent = all(k for k in stack)
             stack.append(want)
             continue
         if t == ".else":
