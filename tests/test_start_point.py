@@ -36,6 +36,14 @@ class FakeEmu:
         FakeEmu.loaded.append(("save", path))
         return FakeEmu.save_ok
 
+    def read8(self, *a):
+        return 0
+
+    read16 = read32 = read8
+
+    def read_range(self, address, length):
+        return bytes(length)
+
     def tick(self, *a):
         pass
 
@@ -127,12 +135,14 @@ def test_run_scenario_skips_when_the_start_point_will_not_load(monkeypatch, tmp_
     def refuse(**k):
         raise main.StartPointError("could not load save state: bad.ss1")
     monkeypatch.setattr(main, "build_runtime", refuse)
+    monkeypatch.setattr(main, "drive_into_gameplay", lambda *a, **k: True)
     monkeypatch.setattr(runner, "EVAL_DIR", tmp_path / "eval")
     r = runner.run_scenario(_scenario(start_state=str(f)))
     assert r["status"] == "SKIPPED" and r["reason"].startswith("start_point_failed")
 
 
 def test_report_handles_skipped_rows(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "drive_into_gameplay", lambda *a, **k: True)
     monkeypatch.setattr(runner, "EVAL_DIR", tmp_path / "eval")
     runner._report([runner._skipped(_scenario(), "fixture_missing: x")])      # must not raise on the placeholder row
 
@@ -147,3 +157,43 @@ def test_strict_flag_exits_3_on_a_skip(monkeypatch):
     assert e.value.code == 3
     monkeypatch.setattr(r, "run_all", lambda *a, **k: [{"status": "PASS"}])
     cli.main()                                                                   # no exit when nothing was skipped
+
+
+# ── the battery save is file-backed: boot from a copy unless asked to write through (#464) ──────────────────────
+
+def test_a_battery_save_is_booted_from_a_copy_by_default(emu, tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "drive_into_gameplay", lambda *a, **k: True)
+    sav = tmp_path / "g.sav"
+    sav.write_bytes(b"original")
+    _build(tmp_path, start_save=str(sav))
+    kind, loaded = emu.loaded[0]
+    assert kind == "save" and loaded != str(sav) and loaded.endswith("g.sav")
+    with open(loaded, "wb") as f:                            # an in-game save writes the file the core was booted from
+        f.write(b"saved in game")
+    assert sav.read_bytes() == b"original"
+
+
+def test_save_in_place_boots_from_the_file_itself(emu, tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "drive_into_gameplay", lambda *a, **k: True)
+    sav = tmp_path / "g.sav"
+    sav.write_bytes(b"x")
+    _build(tmp_path, start_save=str(sav), save_in_place=True)
+    assert emu.loaded[0] == ("save", str(sav))
+
+
+def test_the_eval_runner_never_hands_the_core_the_scenario_save(emu, tmp_path, monkeypatch):
+    sav = tmp_path / "fixture.sav"
+    sav.write_bytes(b"fixture")
+    monkeypatch.setattr(main, "drive_into_gameplay", lambda *a, **k: True)
+    monkeypatch.setattr(runner, "EVAL_DIR", tmp_path / "eval")
+    monkeypatch.setattr(main, "run_episode", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("stop")), raising=True)
+    sc = scenarios.Scenario(name="s", goal=scenarios.goals.badges_at_least(1), max_steps=1, start_save=str(sav))
+    try:
+        runner.run_scenario(sc)
+    except Exception:
+        pass
+    assert emu.loaded and all(kind == "save" and path != str(sav) for kind, path in emu.loaded)
+
+
+def test_the_default_eval_save_never_falls_back_to_the_players_own_save():
+    assert "mgba-http" not in scenarios.DEFAULT_SAVE
