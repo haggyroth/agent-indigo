@@ -188,3 +188,51 @@ def test_answer_yes_to_bills_one_island_invitation_is_turned_into_no():
     assert h._answer_prompt("no") == "answered no"                         # a NO is just a NO
     h = Host(False)
     assert h._answer_prompt("yes") == "answered yes" and h.said == ["yes"]   # any other prompt: untouched
+
+
+class _AnimatingMgba(_Mgba):
+    """wait_until_idle() reports False (an animation is playing) for the first `busy` calls, then True."""
+    def __init__(self, busy):
+        super().__init__()
+        self.busy, self.idle_calls = busy, 0
+
+    def wait_until_idle(self, max_frames=300, stable=8):
+        self.idle_calls += 1
+        return self.idle_calls > self.busy
+
+
+def test_advance_to_control_still_presses_through_a_transition_context():
+    """TRANSITIONING is also what a cutscene under another callback reads as (the Seagallop ride): A carries it, so it is pressed, not waited out (a first version skipped these: 14 live tests)."""
+    r = _CtxReader(menu_steps=4, menu_ctx=GameContext.TRANSITIONING)
+    mg = _Mgba()
+    assert _ctrl_client(r, mg)._advance_to_control(tries=24) == GameContext.OVERWORLD
+    assert mg.taps == ["A"] * 4
+
+
+def test_advance_to_control_itself_is_unchanged_a_transition_is_pressed_through():
+    """A cutscene under another callback reads TRANSITIONING (the Seagallop ride): A carries it, so _advance_to_control never waits for a settled screen (14 live tests broke when it did)."""
+    r = _CtxReader(menu_steps=4, menu_ctx=GameContext.TRANSITIONING)
+    mg = _AnimatingMgba(busy=10 ** 6)
+    assert _ctrl_client(r, mg)._advance_to_control(tries=24) == GameContext.OVERWORLD
+    assert mg.taps == ["A"] * 4 and mg.idle_calls == 0
+
+
+def test_advance_after_heal_waits_out_the_jingle_then_presses_once():
+    r = _CtxReader(menu_steps=4)                    # IN_MENU for four checks (two waits, the settled screen, and the press's own check), then control
+    mg = _AnimatingMgba(busy=2)
+    assert _ctrl_client(r, mg)._advance_after_heal() == GameContext.OVERWORLD
+    assert mg.taps == ["A"]                          # it was one A per iteration through the whole animation (21 after every heal)
+
+
+def test_advance_after_heal_presses_anyway_when_the_screen_never_settles_and_bounds_its_waiting():
+    r = _CtxReader(menu_steps=999)
+    mg = _AnimatingMgba(busy=10 ** 6)
+    _ctrl_client(r, mg)._advance_after_heal(tries=8)
+    assert mg.taps == ["A"] * 8 and mg.idle_calls == 6                        # 6 waits in all, then it presses regardless (a small frame budget)
+
+
+def test_advance_after_heal_does_not_spend_its_press_budget_on_waiting():
+    r = _CtxReader(menu_steps=4)
+    mg = _AnimatingMgba(busy=2)
+    assert _ctrl_client(r, mg)._advance_after_heal(tries=1) == GameContext.OVERWORLD
+    assert mg.taps == ["A"]

@@ -271,28 +271,57 @@ class OverworldMixin:
             return (f"Couldn't reach Nurse Joy's counter at {(nx, ny)} "
                     f"(at {self.reader.read_player_pos()}). Try walk_to it, then talk.")
         self.mgba.tap("Up")            # face the nurse across the counter
-        # Advance greeting → YES/NO (YES is default) → heal → closing. A-mash and
-        # watch for full HP; nudge Up before confirming so the cursor sits on YES.
-        for i in range(40):
+        # Advance greeting → YES/NO (YES is the default cursor) → heal → closing: press A only when the game is waiting for it (the screen has settled) and watch for full HP. It used to press
+        # Up + A on every iteration THROUGH the heal jingle — 28 presses where ~8 do the job, 69 on a first visit to a town.
+        presses, waits = 0, 0
+        for i in range(120):
             # force=True (first visit to a town) still talks to Nurse Joy — that is what sets the respawn
-            # point — so keep pressing A for the greeting → YES → heal → closing text before returning.
-            if not self._party_needs_heal() and (not force or i >= 16):
+            # point — so keep going through the greeting → YES → heal → closing text until control is back.
+            if presses >= 40:
+                break
+            if not self._party_needs_heal() and (not force or (presses >= 3 and self.reader.detect_context() == GameContext.OVERWORLD)):
                 # Advance the nurse's closing dialogue AND wait out the heal fade until
                 # we're back in real OVERWORLD control. A fixed few A-taps left the
                 # player standing on the counter tile still flagged IN_MENU, where
                 # walk_to can't move — the Poké Center exit stall (the agent re-issued
                 # walk_to(exit) for ~50s until the fade happened to clear).
-                self._advance_to_control(tries=24)
+                self._advance_after_heal()
                 from agent import events
                 events.emit("heal", "party healed at the Pokémon Center")
                 return "Healed the party to full HP at the Pokémon Center."
-            self.mgba.tap("Up")        # keep the YES/NO cursor on YES if it's up
+            settle = getattr(self.mgba, "wait_until_idle", None)
+            if settle is not None and not settle(max_frames=90) and waits < 2:
+                waits += 1               # an animation is playing (the jingle, the balls): a key would be dropped
+                continue
+            waits = 0
             self.mgba.tap("A")
+            presses += 1
             self.mgba.tick(12)
             if self.reader.detect_context() == GameContext.IN_BATTLE:
                 return "A battle started while healing — handle it, then heal again."
         return ("Talked to Nurse Joy but couldn't confirm a full heal — "
                 "try heal again, or check you're facing her at the counter.")
+
+    def _advance_after_heal(self, tries: int = 24):
+        """_advance_to_control for the end of a heal: the nurse's closing text, then the fade back to the field. The heal jingle and its fade DROP every key, and the old mash pressed A 21 times through
+        them. Press only when the screen has settled (two waits of at most 60 frames per press, six in all, so a screen that never settles — a blinking arrow — is pressed anyway and the frame
+        budget stays small); each press is an ordinary _advance_to_control(tries=1) with all its guards. (Kept out of _advance_to_control itself: its 84 callers include cutscenes — the Seagallop
+        ride, the intro — where waiting for a settled screen ran into the frame budgets and broke 14 live tests.)"""
+        from game.state import GameContext
+        presses = waits = settling = 0
+        while presses < tries:
+            ctx = self.reader.detect_context()
+            if ctx in (GameContext.OVERWORLD, GameContext.IN_BATTLE):
+                return ctx
+            settle = getattr(self.mgba, "wait_until_idle", None)
+            if settle is not None and settling < 2 and waits < 6 and not settle(max_frames=60):
+                waits += 1
+                settling += 1
+                continue
+            settling = 0
+            self._advance_to_control(tries=1)
+            presses += 1
+        return self.reader.detect_context()
 
     # ── Poké Mart shopping ────────────────────────────────────────────────────
     # Standard marts share LAYOUT_MART: the clerk is behind a counter at (2,3); the
@@ -690,6 +719,7 @@ class OverworldMixin:
             if self.reader.read_player_pos() != before:
                 self._wander_dir = mv   # keep pacing this way until blocked
                 return False
+        return False
         return False
 
     def _warp_tiles(self) -> set:
