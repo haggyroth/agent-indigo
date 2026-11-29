@@ -472,6 +472,7 @@ class NavMixin:
                 self.mgba.tick(8)
                 continue
             saw_path = True
+            goal_wall = False                   # the step that failed was INTO the goal, and the goal is a wall / counter: no replan can get there
             run = expected is None and not spin_dirs and self._can_run(start_map)
             for step_i, mv in enumerate(path):
                 before = self.reader.read_player_pos()
@@ -507,9 +508,14 @@ class NavMixin:
                     # it instead of retrying the identical path and stalling.
                     dx, dy = self._MOVE_DELTA.get(mv, (0, 0))
                     blocked.add((before[0] + dx, before[1] + dy))
+                    # The planner always allows the GOAL tile, so a goal that is itself a wall (a Mart's counter: the clerk's customer stands in front of it) was replanned at on every attempt — 16
+                    # attempts of two bumped presses each. When the failed step was into such a goal there is nothing to route around: stop next to it.
+                    goal_wall = (before[0] + dx, before[1] + dy) == (tx, ty) and not grid[ty][tx] and (tx, ty) not in warps
                     break   # replan with the obstacle excluded
             else:
                 continue    # full path walked without a block; loop re-checks arrival
+            if goal_wall:
+                break
         px, py = self.reader.read_player_pos()
         if (px, py) == (tx, ty):
             return f"Arrived at ({tx},{ty})."   # e.g. a warp target we couldn't step through

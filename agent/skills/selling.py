@@ -74,7 +74,7 @@ class SellMixin:
         cur = tuple(self.reader.read_current_map())
         from knowledge.shop_stock import SHOPS
         clerks = [(x, y) for b, m, x, y, _items in SHOPS if (b, m) == cur]
-        if clerks and (2, 3) not in clerks:             # a multi-clerk store: stand at the nearest clerk's counter
+        if clerks:                                      # stand on the customer's side of the counter, read from this map (a Mart's (2,4) is the counter itself)
             spot = self._clerk_approach(clerks[0])
             if spot is not None:
                 approach, face = spot

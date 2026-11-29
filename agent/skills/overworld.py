@@ -303,7 +303,7 @@ class OverworldMixin:
     # and pressing Down/Up, set quantity by watching itemPrice, and confirm each
     # purchase by the bag count rising. Menu inputs get dropped during animations, so
     # every step re-reads state and retries rather than pressing blindly.
-    _MART_CLERK_APPROACH = (2, 4)
+    _MART_CLERK_APPROACH = (2, 5)          # the fallback only: (2,4) is the COUNTER itself (a wall), and walking at it cost 32 bumped presses per visit (the clerk is at (2,3))
     _SHOP_SUBSTITUTES = {4: (3,), 13: (22, 21)}      # Poké Ball → Great Ball; Potion → Super / Hyper Potion (a mart that lacks the cheap grade). (It said 24 = a REVIVE for Hyper Potion until the Plateau's clerk sold one in place of a Potion.)
 
     def _buy_list_open(self) -> bool:
@@ -312,22 +312,27 @@ class OverworldMixin:
         return (0x08000000 <= lp < 0x0A000000
                 and 0 < self.mgba.read16(Addr.SHOP_DATA + Addr.SHOP_ITEMCOUNT) <= 30)
 
-    def _buy_list_interactive(self) -> bool:
+    def _buy_list_interactive(self, undo: bool = True) -> bool:
         """Probe whether the buy ITEM LIST is live and taking D-pad input: on the list
         a Down nudges selectedRow (we immediately undo it); on a text box / mid-fade /
         transition it's inert. ONLY safe when we're not on the Buy/Sell choice menu
         (i.e. after Buy is selected / after a purchase), where Down would move a
         different cursor. Used to wait out the post-purchase 'Here you go!' text."""
-        from game.constants import Addr
-        SD = Addr.SHOP_DATA
-        r0 = self.mgba.read16(SD + Addr.SHOP_SELROW)
+        r0 = self._shop_cursor()
         self.mgba.tap("Down")
         self.mgba.tick(8)
-        if self.mgba.read16(SD + Addr.SHOP_SELROW) != r0:
-            self.mgba.tap("Up")            # undo the probe, back to where we were
-            self.mgba.tick(8)
+        if self._shop_cursor() != r0:      # the ABSOLUTE row: on the bottom visible row Down scrolls the list and leaves selectedRow alone — read as "dead", that made the caller press A on the
+            if undo:                       # live list (selecting items, opening quantity boxes: a watched shop() ended on "ESCAPE ROPE, and you want 6?" and skipped three items)
+                self.mgba.tap("Up")
+                self.mgba.tick(8)
             return True
         return False
+
+    def _shop_cursor(self) -> int:
+        """The highlighted entry's index in the buy list: the list's scroll offset plus its row inside the visible window."""
+        from game.constants import Addr
+        SD = Addr.SHOP_DATA
+        return self.mgba.read16(SD + Addr.SHOP_SCROLL) + self.mgba.read16(SD + Addr.SHOP_SELROW)
 
     def _shop_item_list(self) -> list[int]:
         from game.constants import Addr
@@ -386,11 +391,17 @@ class OverworldMixin:
         if item_id not in items:
             return 0
         target = items.index(item_id)
-        # Move the highlight to the target row (verify each press; retry drops).
+        # Move the highlight to the target row (verify each press; retry drops). A highlight that does not move for three presses in a row means the list is not taking input (a quantity box or a
+        # "…Okay?" prompt is up): give up at once with -1 instead of pressing 40 dead keys per item (the watched run's 120).
+        stalled, last = 0, None
         for _ in range(40):
-            cur = self.mgba.read16(SD + Addr.SHOP_SCROLL) + self.mgba.read16(SD + Addr.SHOP_SELROW)
+            cur = self._shop_cursor()
             if cur == target:
                 break
+            stalled = stalled + 1 if cur == last else 0
+            if stalled >= 3:
+                return -1
+            last = cur
             self.mgba.tap("Down" if cur < target else "Up")
             self.mgba.tick(8)
         else:
@@ -410,13 +421,13 @@ class OverworldMixin:
         if maxq <= 0:
             return 0                     # quantity box never opened
         want = max(1, min(qty, maxq))
-        # Dial the quantity up from 1 to `want` (Up = +1), confirming via
-        # itemPrice = unit×count. Re-read after each press; retry drops.
+        # Dial the quantity up from 1 to `want` (Up = +1, Right = +10: src/menu_helpers.c AdjustQuantityAccordingToDPadInput), confirming via
+        # itemPrice = unit×count. Re-read after each press; retry drops. 23 balls are 2 Rights and 2 Ups, not 22 Ups.
         for _ in range(want + 15):
             cur_n = self.mgba.read32(SD + Addr.SHOP_ITEMPRICE) // unit_price if unit_price else 1
             if cur_n >= want:
                 break
-            self.mgba.tap("Up")
+            self.mgba.tap("Right" if want - cur_n >= 10 else "Up")
             self.mgba.tick(6)
         # Confirm + purchase. A opens the "…you wanted N?" YES/NO box (YES default),
         # another A selects YES → the purchase runs and the bag grows. Press A until
@@ -433,16 +444,18 @@ class OverworldMixin:
             if got > 0:
                 break
         if got > 0:
-            # Advance the "Here you go! Thank you!" text (which may still be printing)
-            # until the item list is interactive again — probe first so we never press
-            # A while ON the list (that would re-select the item).
+            # Dismiss the "Here you go! Thank you!" text: it always waits for a key, so press A FIRST (a probe before it could only fail), then probe for the list. The probe is not undone: the next
+            # item's move reads the cursor again, so a one-row nudge costs nothing and the Up would be a wasted press. (A 10+ Poké Ball purchase adds a bonus-ball line: the loop presses again.)
+            self.mgba.tap("A")
+            self._wait_idle()
+            self.mgba.tick(10)
             for _ in range(12):
-                if self._buy_list_interactive():
+                if self._buy_list_interactive(undo=False):
                     break
                 self.mgba.tap("A")
                 self._wait_idle()
                 self.mgba.tick(10)
-        return max(0, got)
+        return max(0, got)           # (-1 only when the list never took the highlight to the item: see above)
 
     def _close_buy_menu(self) -> None:
         from game.state import GameContext
@@ -521,7 +534,7 @@ class OverworldMixin:
         before = self.reader.count_item(iid)
         if not self._open_buy_menu((ax, ay), face):
             return f"Couldn't open the buy menu — walk to ({ax},{ay}), face the clerk and call shop(item={item!r}) again."
-        got = self._buy_one_item(iid, qty, price) if iid in self._shop_item_list() else 0
+        got = max(0, self._buy_one_item(iid, qty, price)) if iid in self._shop_item_list() else 0
         self._close_buy_menu()
         if got <= 0:
             return f"Couldn't buy {label} (it costs ¥{price}; you have ¥{self.reader.read_money()})."
@@ -593,9 +606,9 @@ class OverworldMixin:
         from knowledge.shop_stock import SHOPS
         want = {line["item_id"] for line in plan["lines"]}
         clerks = [(x, y, set(items)) for b, m, x, y, items in SHOPS if (b, m) == cur]
-        if clerks and (2, 3) not in [(x, y) for x, y, _ in clerks]:
-            # A multi-clerk store (Celadon Dept. Store 2F): the standard-mart tile (2,4) is the wrong place. Walk to the clerk
-            # that sells the most of what we want, standing on the customer's side of the counter.
+        if clerks:
+            # Stand on the customer's side of the counter, read from THIS map: a standard Mart's clerk (2,3) sits behind a counter at (2,4), so the spot is (2,5) — the old fixed (2,4) was the counter
+            # itself, and walking at it cost 32 pressed Ups per visit. A multi-clerk store (Celadon Dept. Store 2F): the clerk that sells the most of what we want.
             x, y, _items = max(clerks, key=lambda c: len(c[2] & want))
             spot = self._clerk_approach((x, y))
             if spot is not None:
@@ -608,7 +621,8 @@ class OverworldMixin:
         from knowledge.shopping import compute_stock_plan
         stock = compute_stock_plan(self.reader.read_bag(), self.ltm.data["badges_earned"], money, sold, reserve=500)
         bought, spent, skipped = [], 0, []
-        for line in (stock["lines"] or plan["lines"]):
+        lines = stock["lines"] or plan["lines"]
+        for n, line in enumerate(lines):
             iid, qty, unit = line["item_id"], line["qty"], ITEM_PRICES.get(line["item_id"], line["unit_price"])
             if iid not in sold:
                 # The Celadon Dept. Store has no Poké Ball / Potion: buy the next grade up with the same BUDGET (fewer of them).
@@ -618,6 +632,9 @@ class OverworldMixin:
                     continue
                 qty, unit, iid = max(1, min(qty, qty * unit // ITEM_PRICES[sub])), ITEM_PRICES[sub], sub
             got = self._buy_one_item(iid, qty, unit)
+            if got < 0:                                       # the list stopped taking input (a prompt is open): the rest cannot be bought either — close it up instead of 40 dead presses each
+                skipped.extend(ITEM_NAMES.get(x["item_id"], str(x["item_id"])) for x in lines[n:])
+                break
             if got > 0:
                 bought.append(f"{got}× {ITEM_NAMES.get(iid, iid)}" + ("" if iid == line["item_id"] else f" (instead of {ITEM_NAMES.get(line['item_id'])})"))
                 spent += got * unit

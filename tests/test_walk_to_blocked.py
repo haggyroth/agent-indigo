@@ -185,3 +185,32 @@ def test_walk_to_regains_control_from_lingering_menu():
     msg = _client(world)._walk_to(4, 4)
     assert world.pos == (4, 4), msg
     assert "Arrived" in msg
+
+
+class CountingWorld(FakeWorld):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self.taps = 0
+
+    def tap(self, mv):
+        self.taps += 1
+        super().tap(mv)
+
+
+def test_a_goal_that_is_a_wall_stops_after_one_bump_instead_of_sixteen_replans():
+    """A Mart's counter (2,4) is a wall; the customer stands at (2,5) and talks across it. walk_to((2,4)) used to replan at the wall on all 16 attempts — 32 bumped presses per visit (watched on
+    every standard Mart: Vermilion, Cerulean, Pewter, Route 8). Now: one try, then it reports where it stopped."""
+    grid = _open(5, 7)
+    grid[4][2] = False                                         # the counter
+    world = CountingWorld(grid, start=(2, 6), model_turning=True)
+    msg = _client(world)._walk_to(2, 4)
+    assert world.pos == (2, 5)
+    assert msg == "Stopped at (2,5) while heading to (2,4)."
+    assert world.taps <= 6, world.taps                         # 1 up to (2,5), then at most a turn + a step into the counter (it was 33)
+
+
+def test_a_passable_goal_blocked_by_something_unseen_is_still_retried():
+    grid = _open(3, 5)
+    world = CountingWorld(grid, start=(1, 0), mystery={(1, 3)})
+    _client(world)._walk_to(1, 3)
+    assert world.taps > 6                                      # an NPC / hidden obstacle on a WALKABLE goal may move: the retries stay
