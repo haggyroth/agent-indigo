@@ -18,7 +18,7 @@ python -m pytest            # unit tests
 ruff check .                # lint (real-error rules: pyflakes + syntax)
 ```
 
-CI runs the suite on Python 3.11–3.14 (and fails if any test skips for a missing dependency) and separately builds the native binding against libmgba on macOS ([`ci.yml`](../.github/workflows/ci.yml)). A test keeps the generated tool tables in `CLAUDE.md` and [tools.md](tools.md) current.
+CI runs the suite on Python 3.11–3.14 (and fails if any test skips for a missing dependency) and separately builds the native binding against libmgba on macOS ([`ci.yml`](../.github/workflows/ci.yml)). A test keeps the generated tool tables in `CLAUDE.md` and [tools.md](tools.md) current. Another (`tests/test_dependency_floors.py`) fails when the installed openai / pytest / ruff … is below the floor in `requirements*.txt` — CI resolves the latest versions on every run, so a stale local `.venv` would otherwise test (and attest the live suite) on older ones; fix it with `pip install -r requirements.txt -r requirements-test.txt --upgrade-strategy only-if-needed`.
 
 ## Live tests (`tests/live/`)
 
