@@ -1100,14 +1100,23 @@ class NavMixin:
             return "low_hp"
         return "battle"                       # a wild Pokémon / trainer handed to the model
 
+    def _scene_stop(self, stop_at_maps) -> str:
+        """'' normally; when the player stands in one of `stop_at_maps`, the (recorded) message that ends the trip there."""
+        if not stop_at_maps:
+            return ""
+        here = tuple(self.reader.read_current_map())
+        if here in {tuple(m) for m in stop_at_maps}:
+            return self._stop("scene", f"A scripted scene took you to {MAP_NAMES.get(here, here)} — the trip ends there.")
+        return ""
+
     def _stop(self, reason: str, msg: str) -> str:
         """Record WHY the current trip ended (arrived / battle / lost / low_hp / no_route / gated / no_walk / stall /
-        blocked / budget / nested / unknown_destination) and return the message unchanged."""
+        blocked / budget / nested / scene / unknown_destination) and return the message unchanged."""
         self._stop_reason = reason
         return msg
 
     def _go_to(self, destination: str, mode: str = "yield", auto_trainers: bool = False,
-               resume_call: str | None = None) -> str:
+               resume_call: str | None = None, stop_at_maps: tuple = ()) -> str:
         """Travel (see _go_to_inner) with a depth guard and a recorded, structured stop reason: `last_trip_stop`
         = {reason, target, map} and one `trip` event per outermost trip — so "Stopped at X en route…" from a spent
         hop budget no longer looks the same as an interrupted trip."""
@@ -1119,7 +1128,7 @@ class NavMixin:
         self._stop_reason = None
         try:
             flew = self._fly_ahead(destination)
-            out = self._go_to_inner(destination, mode, auto_trainers, resume_call)
+            out = self._go_to_inner(destination, mode, auto_trainers, resume_call, stop_at_maps)
             if flew:
                 out = f"{out} {flew}"
         finally:
@@ -1214,7 +1223,7 @@ class NavMixin:
         return f"(Flew to {name} on the way — {how}.)"
 
     def _go_to_inner(self, destination: str, mode: str = "yield", auto_trainers: bool = False,
-                     resume_call: str | None = None) -> str:
+                     resume_call: str | None = None, stop_at_maps: tuple = ()) -> str:
         """Travel to a named map ("Pewter City", "Route 1") or waypoint ("Pokemon
         Center", "Mart", "Gym"), auto-routing across map connections AND building/
         cave warps. Re-routes from the current map after each hop.
@@ -1223,7 +1232,11 @@ class NavMixin:
         call so the model plays the encounter and resumes; "flee" runs from wild battles (heal trips);
         `resume_call` names the tool that resumes the trip (a quest tool; default go_to). A trip also stops —
         resumably — when the lead's HP drops low after an auto-fought battle, or if a hop is blocked (e.g. a cave splits the map so the far edge isn't
-        walkable)."""
+        walkable).
+
+        `stop_at_maps`: maps at which the trip ENDS as soon as the player stands in one — for a caller whose trip is a trigger for a scripted scene that carries the player somewhere (quest('new_game')
+        walks north out of Pallet Town so that Oak stops the player and pulls them into his lab): without it the trip re-planned from the lab and tried to leave through the door Oak's script blocks,
+        13 attempts of about nine presses each."""
         from game.state import GameContext
         from knowledge.map_graph import route_to, node_for
         target_map, target_name = self._resolve_destination(destination)
@@ -1265,6 +1278,8 @@ class NavMixin:
                 if stop:
                     return self._stop(self._battle_stop_reason(stop), stop)
                 continue   # fled; resume travelling
+            if (msg := self._scene_stop(stop_at_maps)):
+                return msg
 
             cur = self.reader.read_current_map()
             from knowledge.mansion_data import FLOORS as _MANSION

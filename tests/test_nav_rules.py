@@ -78,7 +78,7 @@ def test_nested_travel_is_cut_off_at_the_depth_limit():
     c = client()
     depth_seen = []
 
-    def inner(dest, mode, auto, resume):
+    def inner(dest, mode, auto, resume, stop_at_maps=()):
         depth_seen.append(c._go_depth)
         return c._go_to(dest, mode, auto, resume)                              # a heal/first-visit loop back into travel
     c._go_to_inner = inner
@@ -161,3 +161,16 @@ def test_walk_to_checks_the_size_of_the_map_you_are_on_not_the_one_you_just_left
     c.tilemap.refresh = lambda: (setattr(c.tilemap, "_width", 108), setattr(c.tilemap, "_height", 40), True)[-1]
     c._walk_to = lambda x, y: "ok"
     assert c._walk_to_tool(11, 35) == "ok"
+
+
+def test_a_trip_ends_when_a_scripted_scene_carries_the_player_into_a_stop_map():
+    """quest('new_game') walks north out of Pallet Town so Oak pulls the player into his lab. The trip used to re-plan from the lab and walk at the door Oak's script blocks (13 attempts, ~112
+    presses); with stop_at_maps=(LAB,) it ends the moment the player stands there."""
+    from agent.skills.newgame import LAB
+    c = client(here=LAB)
+    assert c._scene_stop(()) == "" and c._scene_stop(((3, 0),)) == ""                      # nothing to stop for: not in a stop map
+    out = c._go_to("Route 1", stop_at_maps=(LAB,))
+    assert out.startswith("A scripted scene took you to") and "the trip ends there" in out
+    assert c._stop_reason == "scene" and c.last_trip_stop["reason"] == "scene"
+    c2 = client(here=(3, 0))
+    assert c2._scene_stop((LAB,)) == ""                                                   # still in Pallet Town: the trip carries on

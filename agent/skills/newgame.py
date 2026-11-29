@@ -241,7 +241,8 @@ class NewGameMixin:
         if not self._ng_party():                                      # no Pokémon yet: Oak's intercept at Route 1's door, then the lab
             if here != LAB:
                 for _ in range(6):
-                    out = self._go_to("Route 1")                      # walking north through (12..13, 1) fires Oak's "Hey! Wait!" scene, which carries us into the lab
+                    out = self._go_to("Route 1", stop_at_maps=(LAB,))  # walking north through (12..13, 1) fires Oak's "Hey! Wait!" scene, which carries us into the lab: the trip ENDS there (it
+                                                                      # used to re-plan out of the lab and walk at the door Oak's script blocks: 13 attempts, ~112 presses)
                     if tuple(self.reader.read_current_map()) == LAB:
                         break
                     if self.reader.detect_context() != GameContext.OVERWORLD:
