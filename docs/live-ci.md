@@ -19,9 +19,10 @@ Workflow for a PR that touches guarded code:
 python tools/live_suite.py --changed origin/main --post-status     # hours the first time; the status then covers the head commit
 ```
 
-**Not done on purpose:** `live-suite` is *not yet* a required status check (that is a branch-protection setting, so it needs the owner's say-so). Until it is, it is advisory: a
-pending `live-suite` on a PR means "run the live suite before merging". To make it enforce: Settings → Branches → `main` → add the `live-suite` context to required status checks
-(it is always posted by the gate, so unguarded PRs are never blocked). The merge helper used in this repo (`merge_green.sh`) should then also wait for it.
+**Enforced:** `live-suite` is a *required* status check on `main` (set 2026-11-28, #470), next to the four CI checks. A PR that touches guarded code cannot merge until `python tools/live_suite.py --changed origin/main --post-status`
+has posted `success` for its head commit; a PR that touches none gets `success` ("not needed") from the gate, so it is never blocked. A new push resets the status, so the run has to cover the final head. The branch is
+not `enforce_admins`, so the owner can still bypass the check in an emergency (a broken live run that is not the PR's fault); do that knowingly and say why in the PR. To change it: Settings → Branches → `main` →
+required status checks (or `gh api -X POST repos/<owner>/<repo>/branches/main/protection/required_status_checks/contexts --input -` with `["live-suite"]`).
 
 ## Options considered
 

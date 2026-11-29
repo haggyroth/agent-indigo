@@ -6,7 +6,7 @@ name: live-gate
 #   - the PR touches no guarded code  -> `live-suite` = success ("not needed")
 #   - the PR touches guarded code     -> `live-suite` = pending until a local run posts success for the head commit
 # A new push resets it to pending/success for the new head, so a stale attestation never covers new code.
-# Making `live-suite` a *required* status check is a repository setting (docs/live-ci.md); this workflow only maintains it.
+# `live-suite` is a *required* status check on main (a repository setting, docs/live-ci.md); this workflow only maintains it, so it must post a status for every PR head — never skip a run.
 
 on:
   pull_request:
