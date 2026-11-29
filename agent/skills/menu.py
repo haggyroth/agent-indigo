@@ -54,10 +54,7 @@ class MenuMixin:
         for _ in range(8):                   # 'Would you like to save?' YES, then 'overwrite the previous file?' YES
             if self.mgba.read32(Addr.SAVE_COUNTER) != before:
                 break
-            if self._menus.choice_live():
-                self._menus.answer_prompt("yes")
-            else:
-                self.mgba.tap("A")
+            self.mgba.tap("A")               # both prompts default to YES, and so does A on the text between them: no probe (Down + Up per prompt was 8 of the 24 presses)
             self.mgba.tick(120)
         self._advance_to_control(tries=24)   # 'X saved the game!' text and the fade back to the field
         after = self.mgba.read32(Addr.SAVE_COUNTER)
