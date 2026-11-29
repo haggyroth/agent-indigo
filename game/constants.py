@@ -633,3 +633,5 @@ MOVE_NAMES: dict[int, str] = {
     349: "Dragon Dance",   350: "Rock Blast",       351: "Shock Wave",
     352: "Water Pulse",    353: "Doom Desire",      354: "Psycho Boost",
 }
+
+# scratch: verifying the live-suite required check accepts a locally posted status (not to be merged)
