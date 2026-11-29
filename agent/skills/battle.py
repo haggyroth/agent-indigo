@@ -738,8 +738,8 @@ class BattleMixin:
             # So a long unbroken stretch at the menu with no catch means it broke free — stop waiting
             # (this used to sit through all 60/120 iterations pressing B at the menu).
             menu_seen = menu_seen + 1 if (at_menu and not caught) else 0
-            if menu_seen >= 20:
-                break
+            if menu_seen >= 10:                # (was 20) a catch only flickers through the menu for ≤ ~6 iterations. B is still pressed here: the controller value reads "menu" for a moment DURING the throw
+                break                        # text too, where B advances it — skipping those presses stalled five live catch tests
             if nickname and not at_menu and not named and self._battle_yesno_live():
                 named = self._give_nickname(nickname, species, taken)    # YES -> naming screen -> OK
                 continue
