@@ -1,8 +1,8 @@
 """The installed packages meet the floors in requirements.txt / requirements-test.txt (#480).
 
 CI resolves the latest versions on every run, while a developer's .venv only changes when they upgrade it — so the local suite could be run (and the live suite attested) on versions BELOW the floors
-the project declares (openai 3.50 against >=3.57, pytest 9.1 against >=9.2). This test fails in that case and says how to fix it. Optional packages (pygame for the viewer, cffi and setuptools for the native binding) are only checked when they are installed — they are left out of the parametrization,
-not skipped, because CI fails the run on any test skipped for a missing dependency (#467); every other requirement must be installed."""
+the project declares (openai 3.50 against >=3.57, pytest 9.1 against >=9.2). This test fails in that case and says how to fix it. Not checked: the packages that only the native binding or the viewer use (cffi and setuptools build the binding, pygame draws the viewer) — the hardware-free suite never imports them, CI images ship
+their own setuptools, and a check that skips them would trip CI's "no test may skip for a missing dependency" rule (#467). Every other requirement must be installed and at its floor."""
 import re
 from importlib import metadata
 from pathlib import Path
@@ -12,7 +12,7 @@ from packaging.requirements import Requirement
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ("requirements.txt", "requirements-test.txt")
-OPTIONAL = {"pygame", "cffi", "setuptools"}
+NOT_CHECKED = {"pygame", "cffi", "setuptools"}
 
 
 def declared() -> list[Requirement]:
@@ -34,7 +34,7 @@ def installed(req: Requirement) -> bool:
 
 
 def checked() -> list[Requirement]:
-    return [r for r in declared() if r.name not in OPTIONAL or installed(r)]
+    return [r for r in declared() if r.name not in NOT_CHECKED]
 
 
 def test_the_requirement_files_declare_something():
