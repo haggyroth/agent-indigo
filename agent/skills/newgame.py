@@ -146,11 +146,12 @@ class NewGameMixin:
                 self.mgba.tap("A")
                 self.mgba.tick(60)
                 continue
-            if cb2 == CB2_OAK_SPEECH and self._menus.choice_live():  # a cursor menu inside the speech
+            # Only the FIRST menu of the speech needs a decision (BOY / GIRL, and only when the call said `girl`); every later one wants its first row (NEW NAME / YES), which is what A does anyway.
+            # Probing each of the speech's ~60 text boxes with Down + Up cost 136 presses (10% of a new game) for nothing.
+            if cb2 == CB2_OAK_SPEECH and o["girl"] and not menus and self._menus.choice_live():
                 menus += 1
-                if menus == 1 and o["girl"]:                         # the first one is BOY / GIRL; every later one wants its first row (NEW NAME / YES)
-                    self.mgba.tap("Down")
-                    self.mgba.tick(12)
+                self.mgba.tap("Down")
+                self.mgba.tick(12)
                 self.mgba.tap("A")
                 self.mgba.tick(60)
                 continue
@@ -192,13 +193,14 @@ class NewGameMixin:
             for _ in range(60):
                 if self._ng_party() and self.reader.detect_context() == GameContext.OVERWORLD:
                     break
-                if self._menus.choice_live():
-                    if self._ng_party() and nickname_by_model(self._quest_opts):
+                # Before the starter joins the party, A is right for the text AND for 'So! You want the … POKéMON?' (YES is the first row): no probe. Once it has, a Yes/No box is the nickname
+                # question and needs a decision.
+                if self._ng_party() and self._menus.choice_live():
+                    if nickname_by_model(self._quest_opts):
                         return self._ng_nickname_handoff(o["starter"])         # the nickname question: the model's call
-                    if self._ng_party():                              # the nickname question: no
-                        self.mgba.tap("Down")
-                        self.mgba.tick(12)
-                    self.mgba.tap("A")                                # 'So! You want the … POKéMON?' → YES
+                    self.mgba.tap("Down")                             # the nickname question: no
+                    self.mgba.tick(12)
+                    self.mgba.tap("A")
                     self.mgba.tick(50)
                 else:
                     self.mgba.tap("A")
