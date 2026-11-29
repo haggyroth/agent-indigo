@@ -15,11 +15,9 @@ from pathlib import Path
 
 import pytest
 
-# Force a headless, text-only run BEFORE any project module (config reads .env at import — a developer's
-# SHOW_WINDOW=true would otherwise open a paced window and make these tests crawl).
-os.environ.update(USE_VISION="false", SHOW_WINDOW="false")
-os.environ.pop("START_FROM_STATE", None)
-os.environ.pop("RESUME", None)
+# A live run is headless, text-only and starts from the fixture, whatever the developer's .env says (SHOW_WINDOW=true would open a paced window and make these tests crawl). The `rt` fixture
+# applies these for the live session ONLY and undoes them at teardown: nothing is changed at import time, so a combined `pytest` run keeps the developer's settings for the unit tests.
+HEADLESS = {"USE_VISION": False, "SHOW_WINDOW": False, "START_FROM_STATE": "", "RESUME": ""}
 
 ROOT = Path(__file__).resolve().parents[2]
 LIVE_DIR = Path(os.environ.get("LIVE_DIR", ROOT / "saves" / "live"))
@@ -56,23 +54,32 @@ def rt(tmp_path_factory):
         import game.mgba_core as mgba_core   # needs the compiled cffi binding
     except Exception as e:      # ImportError / OSError when libmgba isn't built
         pytest.skip(f"native binding unavailable: {e}")
-    # tests/conftest.py imports config (→ .env) before this file runs, so a developer's SHOW_WINDOW=true
-    # is already baked in: override the module constants directly. A paced window makes tests crawl.
-    mgba_core.SHOW_WINDOW = False
     sys.path.insert(0, str(ROOT))
+    import config   # read the developer's .env NOW, so the undo below puts their values back
     import main
+    import knowledge.system_prompt as system_prompt
     tmp = tmp_path_factory.mktemp("live")
     # Boot from a COPY: the runtime's cartridge save is file-backed, so an in-game save (the Cable Club asks "Would you like to save?" before every link-up) would otherwise overwrite the
     # fixture and every later test would boot from it.
     boot_sav = tmp / "work.sav"
     shutil.copyfile(sav, boot_sav)
     (tmp / "saves").mkdir()
-    # save_state(slot) (challenge_leader, the League, the first look at a foe …) writes SAVE_DIR/slot_N.ss1: keep that off the developer's own saves/ (#466).
     mp = pytest.MonkeyPatch()
+    # Everything below is restored at teardown: it must not leak into whatever runs after the live session (the unit tests of a combined run, a later `importlib.reload(config)`).
+    for module in (config, main, mgba_core, system_prompt):     # `from config import X` copied the values, so each consumer is patched, not just config
+        for name, value in HEADLESS.items():
+            if hasattr(module, name):
+                mp.setattr(module, name, value)
+    for name, value in HEADLESS.items():                        # the subprocesses (fixture builders, the link partner) and any reload of config read the environment
+        if isinstance(value, bool):
+            mp.setenv(name, str(value).lower())
+        else:
+            mp.delenv(name, raising=False)
+    # save_state(slot) (challenge_leader, the League, the first look at a foe …) writes SAVE_DIR/slot_N.ss1: keep that off the developer's own saves/ (#466).
     mp.setattr(mgba_core, "SAVE_DIR", tmp / "saves")
-    mp.setenv("START_FROM_SAVE", str(boot_sav))                 # restored at teardown: it must not leak into whatever runs after the live session
+    mp.setenv("START_FROM_SAVE", str(boot_sav))
     try:
-        runtime = main.build_runtime(start_save=str(boot_sav), ltm_path=str(tmp / "ltm.json"), journal_path=str(tmp / "j.jsonl"),
+        runtime = main.build_runtime(start_save=str(boot_sav), start_state="", ltm_path=str(tmp / "ltm.json"), journal_path=str(tmp / "j.jsonl"),
                                      verbose=False)
     except main.StartPointError as e:
         mp.undo()
