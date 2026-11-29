@@ -84,7 +84,7 @@ Stop a run with `Ctrl+C` (or close the viewer window / press `Esc`); the journal
 
 ## 5. Watch what it is doing
 
-- The terminal shows the live **event stream**: tool calls, catches, level-ups, badges, battle results, heals. `LOG_LEVEL=quiet|events|debug` sets how much; `STATUS_EVERY=<ticks>` adds a one-line status.
+- The terminal shows the live **event stream**: tool calls, catches, level-ups, badges, battle results, heals, and `🏆 Achievement Unlocked - …` lines for the RetroAchievements the agent has earned (local tracking, always on). `LOG_LEVEL=quiet|events|debug` sets how much; `STATUS_EVERY=<ticks>` adds a one-line status.
 - Every run writes `logs/runs/<timestamp>/` with `run.jsonl` (each LLM call, tool call, event and observation), `meta.json`, and `checkpoints/`. This is the best place to look when a run misbehaves.
 - With `SHOW_WINDOW=true` the viewer renders the game; it holds the last frame while the model thinks (the game only advances when the agent runs frames).
 

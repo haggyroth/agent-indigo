@@ -188,3 +188,81 @@ def test_run_stats_summarise_the_run_by_real_outcome():
     assert "battles 4 (2 won, 1 fled, 1 caught)" in line and "level-ups 2" in line and "faints 1" in line
     events.configure(None, None)
     assert events.run_stats()["battles"] == {} and events.stats_line().startswith("badges 0 · battles 0")
+
+
+def test_a_frame_with_impossible_moves_is_ignored_and_does_not_invent_a_move_later():
+    """Watched runs logged `CHARMANDER learned move_4272`, `move_39052` … and then a false `learned Scratch`: a frame caught mid-update decodes garbage move ids. Such a frame is skipped like any
+    other garbage frame, so the next good one is compared with the last good one."""
+    good = mon(pid=7, species=4, name="CHARMANDER", level=9, moves=("Scratch", "Growl"))
+    good.move_ids = [10, 45, 0, 0]
+    half_updated = mon(pid=7, species=4, name="CHARMANDER", level=9, moves=("move_4272", "move_39052", "move_4238", "move_38985"))
+    half_updated.move_ids = [4272, 39052, 4238, 38985]
+    reader = FakeReader([good])
+    events.observe(reader)
+    reader.party = [half_updated]
+    events.observe(reader)
+    reader.party = [good]
+    events.observe(reader)
+    assert events.recent("learn_move") == []
+    learned = mon(pid=7, species=4, name="CHARMANDER", level=9, moves=("Scratch", "Growl", "Ember"))
+    learned.move_ids = [10, 45, 52, 0]
+    reader.party = [learned]
+    events.observe(reader)
+    assert [e["move"] for e in events.recent("learn_move")] == ["Ember"]                 # a real learn still shows
+
+
+def test_a_struct_that_failed_the_integrity_check_is_ignored():
+    bad = mon(pid=3, name="X", level=12)
+    bad.valid = False
+    reader = FakeReader([mon(pid=3, name="X", level=11)])
+    events.observe(reader)
+    reader.party = [bad]
+    events.observe(reader)
+    assert events.recent("level_up") == []
+
+
+def _earned(*ids):
+    from knowledge.ra_set import ACHIEVEMENTS
+    return {a[0]: ("yes" if a[0] in ids else "no") for a in ACHIEVEMENTS}
+
+
+HUMBLE, LUCKED, STONE_GRAY = 34776, 34777, 34785          # 1, 5 and 10 points
+
+
+def test_an_unlock_prints_the_trophy_line_with_its_description_points_and_running_total():
+    pytest.importorskip("rich")
+    from rich.console import Console
+    buf = io.StringIO()
+    events.configure(Console(file=buf, force_terminal=False, width=240), None, "events")
+    events.announce_achievements(_earned())                                              # the first look is the baseline: silent
+    assert buf.getvalue() == ""
+    events.announce_achievements(_earned(HUMBLE))
+    assert "🏆 Achievement Unlocked - 'Humble Beginnings' - Defeat your rival in Professor Oak's Lab. - 1 Point (1 Point Total)" in buf.getvalue()
+    events.announce_achievements(_earned(HUMBLE))                                        # never repeated
+    assert buf.getvalue().count("Humble Beginnings") == 1
+    events.announce_achievements(_earned(HUMBLE, STONE_GRAY))
+    assert "'A Stone Gray City'" in buf.getvalue() and "- 10 Points (11 Points Total)" in buf.getvalue()
+
+
+def test_several_unlocks_at_once_keep_a_running_total_and_a_loaded_save_does_not_replay_its_history():
+    events.announce_achievements(_earned(HUMBLE))                                        # baseline: a save that already had one
+    assert events.recent("achievement") == []
+    events.announce_achievements(_earned(HUMBLE, LUCKED, STONE_GRAY))
+    got = events.recent("achievement")
+    assert [(e["title"], e["points"], e["total"]) for e in got] == [("You Just Lucked Out!", 5, 6), ("A Stone Gray City", 10, 16)]
+
+
+def test_the_achievement_baseline_resets_with_the_run():
+    events.announce_achievements(_earned(HUMBLE))
+    events.reset()
+    events.announce_achievements(_earned())                                              # a new run: baseline again, no 'lost' lines and no crash
+    events.announce_achievements(_earned(HUMBLE))
+    assert [e["title"] for e in events.recent("achievement")] == ["Humble Beginnings"]
+
+
+def test_the_unlock_goes_to_the_run_log():
+    records = []
+    events.configure(None, NS(event=lambda *a, **k: records.append((a, k))), "quiet")
+    events.announce_achievements(_earned())
+    events.announce_achievements(_earned(HUMBLE))
+    assert records and records[0][1]["ev"] == "achievement" and records[0][1]["points"] == 1 and records[0][1]["total"] == 1

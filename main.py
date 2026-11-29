@@ -490,7 +490,7 @@ def _handle_battle_end(run: _RunState) -> None:
     run.current_enemy = ""
 
 
-ACHIEVEMENT_EVERY = 5          # decision ticks between reads of the RetroAchievements checklist (it reads a few hundred flags)
+ACHIEVEMENT_EVERY = 1          # decision ticks between reads of the RetroAchievements checklist (a few hundred flag reads, about 0.6 ms: nothing next to a model call), so an unlock prints on the tick it happens
 
 
 def _apply_progress(run: _RunState, state: GameState, diff: StateDiff,
@@ -535,8 +535,10 @@ def _apply_progress(run: _RunState, state: GameState, diff: StateDiff,
         try:                                                  # the RA checklist, read from the game's flags (a few hundred cheap reads): the eval goals and the scorecard read the journal
             from agent import ra
             from knowledge import ra_progress
-            totals = ra_progress.totals(ra.states(reader, ltm))
+            ach_states = ra.states(reader, ltm)
+            totals = ra_progress.totals(ach_states)
             ltm.data["achievements"], ltm.data["achievement_points"] = int(totals["yes"][0]), int(totals["yes"][1])
+            events.announce_achievements(ach_states)                    # the 🏆 line in the event stream and run.jsonl (the first read of a run is only the baseline)
         except Exception:
             log_once("main._apply_progress.achievements", "main._apply_progress: achievements unreadable (keeping the last count)")
 

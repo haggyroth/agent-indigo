@@ -30,27 +30,33 @@ def _reader(flags=()):
                            read_badges=lambda: (0, 0), read_dex_owned=lambda s: False, read_trainer_tower=lambda: [{"prize": False}] * 4)
 
 
-def test_apply_progress_refreshes_the_count_every_few_ticks_and_never_crashes(tmp_path):
+def test_apply_progress_refreshes_the_count_every_tick_announces_unlocks_and_never_crashes(tmp_path):
     pytest.importorskip("openai")                                            # main imports the LLM client; CI's unit jobs have no openai
     import main
+    from agent import events
+    events.reset()
     state = SimpleNamespace(badges=0, party_count=1, party=[], badge_bits=0)
     diff = SimpleNamespace(badges_changed=False)
     ltm = LongTermMemory(path=tmp_path / "p.json")
     run = main._RunState()
-    run.step_count = 0                                                       # a multiple of ACHIEVEMENT_EVERY: read now
+    run.step_count = 0
     main._apply_progress(run, state, diff, _reader({0x829}), ltm)            # FLAG_SYS_POKEDEX_GET: 'Now the Adventure Can Start' (1 pt)
     assert ltm.data["achievements"] >= 1 and ltm.data["achievement_points"] >= 1
+    assert events.recent("achievement") == []                                # the first read of a run is the baseline, not an unlock
     before = ltm.data["achievements"]
-    run.step_count = 1                                                       # off the beat: not read again
+    run.step_count = 1                                                       # the very next tick: a read every tick, so an unlock prints when it happens
     main._apply_progress(run, state, diff, _reader({0x829, 0x237, 0x238}), ltm)
-    assert ltm.data["achievements"] == before
+    assert ltm.data["achievements"] > before
+    assert events.recent("achievement"), "the new unlock was not announced"
     broken = SimpleNamespace(read_flag=lambda n: 1 / 0, read_key_item_count=lambda: 1 / 0, read_pokedex=lambda: 1 / 0)
     run.step_count = main.ACHIEVEMENT_EVERY
+    kept = ltm.data["achievements"]
     try:
         main._apply_progress(run, state, diff, broken, ltm)
     except ZeroDivisionError:
         pass                                                                 # the existing key-item read is not ours to guard; the achievements read must not add a crash
-    assert ltm.data["achievements"] == before
+    assert ltm.data["achievements"] == kept
+    events.reset()
 
 
 def test_the_scorecard_carries_the_achievement_counts():

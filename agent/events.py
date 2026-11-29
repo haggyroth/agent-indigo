@@ -30,10 +30,11 @@ STYLE = {
     "gym_leader": ("🏆", "yellow bold"), "key_item": ("🔑", "cyan bold"), "town": ("🗺", "cyan"),
     "blackout": ("☠", "red bold"), "hm_use": ("🌿", "green"), "trip": ("➜", "blue"), "party": ("👥", "dim"),
     "checkpoint": ("⚑", "dim"), "status": ("●", "dim"), "milestone": ("★", "green bold"), "note": ("·", "dim"),
+    "achievement": ("🏆", "yellow bold"),
 }
 
 _S: dict = {"console": None, "run_log": None, "level": 1, "t0": time.time(), "last": None, "party": None,
-            "badges": None, "battle": None, "hooks": []}
+            "badges": None, "battle": None, "hooks": [], "achv": None}
 _RECENT: deque = deque(maxlen=300)
 COUNTS: Counter = Counter()
 OUTCOMES: Counter = Counter()        # battle outcome label -> count, this run (won / lost / fled / caught / …)
@@ -43,7 +44,7 @@ TRAINER_WINS: Counter = Counter()    # {"n": trainer battles won this run}
 def configure(console=None, run_log=None, level: str = "events") -> None:
     """Turn printing on (console) and run-log recording on. Called once by main."""
     _S.update(console=console, run_log=run_log, level=LEVELS.get(str(level).lower(), 1), t0=time.time(),
-              party=None, badges=None, battle=None, hooks=[])
+              party=None, badges=None, battle=None, hooks=[], achv=None)
     COUNTS.clear()
     OUTCOMES.clear()
     TRAINER_WINS.clear()
@@ -169,8 +170,34 @@ def battle_outcome_label(code: int, all_fainted: bool = False) -> str:
 
 
 # ── the snapshot observer ─────────────────────────────────────────────────────────────────────────────
+MAX_MOVE_ID = 354                    # the last Gen III move (Psycho Boost); a larger id in a move slot is a half-updated frame, not a move
+
+
 def _plausible(p) -> bool:
-    return 1 <= getattr(p, "species_id", 0) <= 411 and 1 <= getattr(p, "level", 0) <= 100 and getattr(p, "max_hp", 0) > 0
+    """A readable Pokémon: a real species and level, HP, a struct that passed the game's own integrity check, and only real moves — a frame caught mid-update (a level-up, an evolution, a move-learn
+    screen) decodes to bursts of `learned move_4272` events, and then a false `learned Scratch`, otherwise."""
+    return (1 <= getattr(p, "species_id", 0) <= 411 and 1 <= getattr(p, "level", 0) <= 100 and getattr(p, "max_hp", 0) > 0 and getattr(p, "valid", True)
+            and all(0 <= m <= MAX_MOVE_ID for m in (getattr(p, "move_ids", None) or ())))
+
+
+def _points(n: int) -> str:
+    return f"{n} Point" + ("" if n == 1 else "s")
+
+
+def announce_achievements(states: dict) -> None:
+    """A line per RetroAchievement of the LeafGreen set the agent has just earned (local tracking, #358): `🏆 Achievement Unlocked - 'Humble Beginnings' - Defeat your rival in Professor Oak's Lab.
+    - 1 Point (1 Point Total)`. `states` is agent.ra.states(...). The first look of a run is only the baseline (a loaded save does not replay what it already had); the total is the points of the
+    achievements the agent's own checks say are earned, which is not necessarily what the real RetroAchievements account holds."""
+    from knowledge.ra_set import ACHIEVEMENTS
+    have = frozenset(aid for aid, st in states.items() if st == "yes")
+    seen, _S["achv"] = _S.get("achv"), have
+    if seen is None:
+        return
+    total = sum(pts for aid, _t, _d, pts, _k in ACHIEVEMENTS if aid in seen)
+    for aid, title, desc, pts, _k in ACHIEVEMENTS:
+        if aid in have and aid not in seen:
+            total += pts
+            emit("achievement", f"Achievement Unlocked - '{title}' - {desc} - {_points(pts)} ({_points(total)} Total)", title=title, points=pts, total=total)
 
 
 def _name(p) -> str:
