@@ -1937,7 +1937,7 @@ def test_new_game_quest_plays_the_intro_picks_the_starter_and_delivers_the_parce
         pytest.skip(f"native binding unavailable: {e}")
     import config
     import main
-    for k, v in ("STARTER", "squirtle"), ("PLAYER_NAME", "kyle"), ("RIVAL_NAME", "gary"):          # the choices come from .env (STARTER / PLAYER_NAME / RIVAL_NAME), not from the call
+    for k, v in ("STARTER", "squirtle"), ("PLAYER_NAME", ""), ("RIVAL_NAME", "gary"):               # .env chooses the starter and the rival; the model still picks its own name (and the nickname)
         monkeypatch.setattr(config, k, v)
     link = tmp_path / "blank.gba"
     link.symlink_to(ROM)                                           # a ROM path with no sibling .sav: the cartridge is blank, the title shows no Continue
@@ -1945,16 +1945,23 @@ def test_new_game_quest_plays_the_intro_picks_the_starter_and_delivers_the_parce
     assert rt is not None
     c, r, m = rt.client, rt.reader, rt.mgba
     assert m.read8(Addr.MAP_BANK) == 0 and not r.read_party()          # still at the title
+    asked = c._execute("quest", json.dumps({"name": "new_game"}))
+    assert "yours to make" in asked and "YOUR name" in asked and "STARTER" not in asked and "RIVAL's name" not in asked, asked      # only what .env left open
+    assert "name=<YOU>" in asked and "<starter>" not in asked and m.read8(Addr.MAP_BANK) == 0 and not r.read_party()                  # ... and no button was pressed
     out = ""
     for _ in range(40):
         if r.detect_context().name == "IN_BATTLE":
             c._auto_fight()
             continue
-        out = c._execute("quest", json.dumps({"name": "new_game"}))
+        out = c._execute("quest", json.dumps({"name": "new_game name=kyle"}))
+        if "give a nickname" in out:                                   # .env chose the starter and the names, but the nickname is still the model's (a watched run's .env Charmander stayed CHARMANDER)
+            c._execute("answer_prompt", json.dumps({"answer": "yes"}))
+            c._execute("enter_name", json.dumps({"name": "Torch"}))
+            continue
         if r.read_flag(0x829):
             break
     assert r.read_flag(0x829) and "delivered" in out, out                                          # FLAG_SYS_POKEDEX_GET
-    assert r.read_party()[0].species_name == "Squirtle" and 349 not in r.read_key_items()          # the parcel was handed over
+    assert r.read_party()[0].species_name == "Squirtle" and r.read_party()[0].nickname == "Torch" and 349 not in r.read_key_items()          # the parcel was handed over
     sb2 = m.read32(Addr.SAVEBLOCK2_PTR)
     assert "".join(GEN3_CHARSET.get(b, "?") for b in m.read_range(sb2, 8) if b != 0xFF) == "KYLE"
     assert c._story()["parcel"] == "done"
