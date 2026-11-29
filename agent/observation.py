@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from agent.lm_studio_client import AgentClient
 from agent.skills.base import log_once
-from agent.skills.newgame import env_configured, env_defaults
+from agent.skills.newgame import env_chosen, env_defaults
 from config import IV_PEEK_BEFORE_CATCH
 from game.constants import Addr  # noqa: F401  (kept for callers that patch it)
 from game.menu import MenuDriver
@@ -694,11 +694,15 @@ def _loop_signals(t: Tick) -> list[str]:
 
 
 def _env_choice_note() -> str:
-    """When .env sets STARTER / PLAYER_NAME / RIVAL_NAME (the human chose for the model): say what they are, so the model just calls quest('new_game')."""
-    if not env_configured():
+    """When .env sets any of STARTER / PLAYER_NAME / RIVAL_NAME (the human chose that part for the model): say what they are, and that the rest is still the model's — the starter's nickname always is."""
+    chosen = env_chosen()
+    if not chosen:
         return ""
     d = env_defaults()
-    return f". .env already chose: {d['starter']}, you are {d['name']}, the rival {d['rival']} — plain quest('new_game') uses them"
+    said = [text for key, text in (("starter", f"your starter is {d['starter']}"), ("name", f"you are {d['name']}"), ("rival", f"the rival is {d['rival']}")) if key in chosen]
+    left = [text for key, text in (("starter", "the starter"), ("name", "your name"), ("rival", "the rival's name")) if key not in chosen]
+    rest = f" — you still choose {' and '.join(left)}" if left else ""
+    return f". .env already chose: {', '.join(said)}{rest}; the game will still ask YOU to nickname the starter"
 
 
 def build_observation(*, state: "GameState", diff: "StateDiff", in_battle: bool, run, reader: "LeafGreenReader",

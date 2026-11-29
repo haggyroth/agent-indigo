@@ -17,12 +17,12 @@ def _blank_env(monkeypatch):
 
 def test_env_values_are_the_defaults_and_the_call_overrides_them(monkeypatch):
     import config
-    from agent.skills.newgame import env_configured
-    assert not env_configured()
+    from agent.skills.newgame import env_chosen
+    assert not env_chosen()
     monkeypatch.setattr(config, "STARTER", " Squirtle ")
     monkeypatch.setattr(config, "PLAYER_NAME", "kyleculp")
     monkeypatch.setattr(config, "RIVAL_NAME", "Gary")
-    assert env_configured()
+    assert env_chosen() == {"starter", "name", "rival"}
     assert parse_options([]) == {"starter": "squirtle", "name": "KYLECUL", "rival": "GARY", "girl": False}               # upper-cased, cut to 7 letters
     assert parse_options(["charmander", "name=ash"]) == {"starter": "charmander", "name": "ASH", "rival": "GARY", "girl": False}   # the call wins, the rest stays from .env
     monkeypatch.setattr(config, "STARTER", "pikachu")                                                                  # not a starter: ignored, not a crash
@@ -37,7 +37,10 @@ def test_the_new_game_hint_names_the_env_choices_only_when_set(monkeypatch):
     monkeypatch.setattr(config, "STARTER", "squirtle")
     monkeypatch.setattr(config, "RIVAL_NAME", "gary")
     note = _env_choice_note()
-    assert "squirtle" in note and "you are RED" in note and "rival GARY" in note and "plain quest('new_game')" in note
+    assert "your starter is squirtle" in note and "the rival is GARY" in note and "you are" not in note        # the name was not chosen: no default is shown as if it were
+    assert "you still choose your name" in note and "nickname the starter" in note                          # the rest, and the nickname, stay the model's
+    monkeypatch.setattr(config, "PLAYER_NAME", "tucker")
+    assert "you still choose" not in _env_choice_note() and "you are TUCKER" in _env_choice_note()
 
 
 def test_defaults_and_options():
@@ -71,14 +74,22 @@ def test_the_quest_tool_passes_the_words_after_the_name_to_the_driver():
     assert c._quest_tool("parcel") == "ran" and seen[-1] == []                                                # the plain beat name works too, with no options
 
 
-def test_the_model_chooses_unless_env_or_defaults_decide_for_it(monkeypatch):
+def test_the_model_makes_each_choice_that_env_and_the_call_leave_open_and_always_nicknames_unless_told_not_to(monkeypatch):
     import config
-    from agent.skills.newgame import given_choices, model_chooses, nickname_by_model
-    assert model_chooses([]) and model_chooses(["squirtle", "name=ASH"])
-    assert nickname_by_model(["squirtle"]) and not nickname_by_model(["squirtle", "nonick"])          # `nonick`: choose everything, decline the nickname box
-    assert not model_chooses(["defaults"]) and not nickname_by_model(["defaults"])                    # scripted runs and tests
-    monkeypatch.setattr(config, "RIVAL_NAME", "gary")                                                  # a human fixed one choice: the model is not asked
-    assert not model_chooses([]) and not nickname_by_model([])
+    from agent.skills.newgame import given_choices, model_choices, nickname_by_model
+    assert model_choices([]) == ["starter", "name", "rival"]                                           # nothing chosen: the model chooses everything
+    assert model_choices(["squirtle", "name=ASH"]) == ["rival"]                                        # what the call spelled out is done
+    assert model_choices(["defaults"]) == [] and not nickname_by_model(["defaults"])                   # scripted runs and tests
+    assert nickname_by_model(["squirtle"]) and not nickname_by_model(["squirtle", "nonick"])           # `nonick`: choose everything, decline the nickname box
+    monkeypatch.setattr(config, "STARTER", "charmander")                                               # a human fixed the starter (watched run 2026-11-29) ...
+    assert model_choices([]) == ["name", "rival"]                                                      # ... and the model still picks both names ...
+    assert nickname_by_model([])                                                                       # ... and the starter's nickname
+    monkeypatch.setattr(config, "RIVAL_NAME", "blue")
+    assert model_choices([]) == ["name"] and model_choices(["name=ASH"]) == []
+    monkeypatch.setattr(config, "PLAYER_NAME", "tucker")
+    assert model_choices([]) == []                                                                     # the human chose all three: nothing to ask
+    monkeypatch.setattr(config, "STARTER", "pikachu")                                                  # not a starter: not a choice, the model is asked
+    assert model_choices([]) == ["starter"]
     assert given_choices(["squirtle", "name=ASH", "rival=", "girl"]) == {"starter", "name"}           # an empty value is not a choice
 
 
@@ -89,4 +100,6 @@ def test_the_choices_reply_asks_for_exactly_what_is_missing_and_gives_the_call()
     assert "quest('new_game <starter> name=<YOU> rival=<RIVAL>')" in full and "name your starter" in full
     only = choices_message(["starter"])
     assert "STARTER" in only and "YOUR name" not in only and "RIVAL's name" not in only
+    names = choices_message(["name", "rival"])                                                         # .env chose the starter: the example call asks only for the names
+    assert "quest('new_game name=<YOU> rival=<RIVAL>')" in names and "<starter>" not in names
     assert "RED" not in full and "BLUE" not in full                                                    # no default is suggested: the model picks

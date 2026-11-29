@@ -1,11 +1,11 @@
 """quest('new_game') — start the game from the title screen: the intro, the names, Oak's lab, the starter, the rival, Oak's parcel (#260, the one beat that had no driver).
 
     quest('new_game squirtle name=KYLE rival=GARY girl')     the MODEL chooses its starter (bulbasaur | charmander | squirtle) and the two names
-    quest('new_game')                        with nothing chosen (and no STARTER / PLAYER_NAME / RIVAL_NAME in .env) the call only asks the model to choose
+    quest('new_game')                        asks the model for every choice the call and .env leave open — each of STARTER / PLAYER_NAME / RIVAL_NAME set in .env is the human's, the rest the model's
     quest('new_game defaults')               scripted runs and tests: Bulbasaur, you are RED, the rival BLUE, no nicknames (.env values replace those defaults)
     quest('new_game … nonick')               choose everything but decline the starter's nickname prompt
 
-The starter's nickname is the model's too: when the game asks, the call hands the box back ("answer_prompt('yes'), then enter_name('<name>')" or 'no') and quest('new_game') resumes.
+The starter's nickname is the model's too — whoever chose the starter: when the game asks, the call hands the box back ("answer_prompt('yes'), then enter_name('<name>')" or 'no') and quest('new_game') resumes.
 
 Boot the runtime to the title with START_NEW_GAME=true (no save loaded). Every phase is resumable — the driver reads what is on screen / in memory, never counts presses — so a call
 that is interrupted (a battle, a long dialogue) is simply called again:
@@ -33,21 +33,35 @@ def env_defaults() -> dict:
     return {"starter": starter if starter in STARTERS else "bulbasaur", "name": name or "RED", "rival": rival or "BLUE"}
 
 
-def env_configured() -> bool:
-    return any(str(v or "").strip() for v in (config.STARTER, config.PLAYER_NAME, config.RIVAL_NAME))
+def env_chosen() -> set:
+    """Which of 'starter' / 'name' / 'rival' .env decides (a valid STARTER, a non-empty PLAYER_NAME / RIVAL_NAME): the human's choices. Whatever is left is the model's."""
+    out = set()
+    if str(config.STARTER or "").strip().lower() in STARTERS:
+        out.add("starter")
+    if str(config.PLAYER_NAME or "").strip():
+        out.add("name")
+    if str(config.RIVAL_NAME or "").strip():
+        out.add("rival")
+    return out
 
 
 _CHOICES = ("starter", "name", "rival")
 
 
-def model_chooses(words) -> bool:
-    """True when the MODEL picks the starter and the names: nothing in .env chose them for it and the call did not say `defaults` (scripted runs and tests)."""
-    return not env_configured() and "defaults" not in [str(w).strip().lower() for w in words]
+def model_choices(words) -> list:
+    """The choices the MODEL still has to make: the ones neither the call (`squirtle`, `name=ASH`, `rival=GARY`) nor .env spelled out, in the order starter, name, rival. Each is decided on its
+    own — a human who fixes STARTER=charmander in .env leaves the two names to the model. None for `defaults` (scripted runs and tests)."""
+    if "defaults" in [str(w).strip().lower() for w in words]:
+        return []
+    have = given_choices(words) | env_chosen()
+    return [c for c in _CHOICES if c not in have]
 
 
 def nickname_by_model(words) -> bool:
-    """True when a nickname box (the starter's, Lapras's) is handed to the model instead of declined: the model chooses, and the call did not say `nonick`."""
-    return model_chooses(words) and "nonick" not in [str(w).strip().lower() for w in words]
+    """True when a nickname box (the starter's, Lapras's) is handed to the model instead of declined: the call did not say `defaults` (scripted runs and tests) or `nonick`. Whether .env chose the
+    starter and the names has no say here — a human picking Charmander and 'TUCKER' does not mean the human also wants to name the Charmander (watched run 2026-11-29: `CHARMANDER` all game)."""
+    given = [str(w).strip().lower() for w in words]
+    return "defaults" not in given and "nonick" not in given
 
 
 def given_choices(words) -> set:
@@ -74,8 +88,9 @@ def choices_message(missing) -> str:
         asks.append("YOUR name (up to 7 letters)")
     if "rival" in missing:
         asks.append("your RIVAL's name (up to 7 letters)")
+    call = " ".join(w for c, w in (("starter", "<starter>"), ("name", "name=<YOU>"), ("rival", "rival=<RIVAL>")) if c in missing)
     return ("NEW GAME — these choices are yours to make: " + "; ".join(asks) + ". Pick what you like, then call "
-            "quest('new_game <starter> name=<YOU> rival=<RIVAL>') — add `girl` if you want to be the girl. "
+            f"quest('new_game {call}') — add `girl` if you want to be the girl. "
             "You will also be asked to name your starter (and later your Lapras).")
 
 
@@ -163,7 +178,7 @@ class NewGameMixin:
 
     def _ng_choose_starter(self, o: dict):
         """In Oak's lab, party empty: walk to the ball, face it, A, YES to 'so you want X?', then the nickname box — handed to the model, or declined when the call said `defaults`
-        / `nonick` or .env chose. None once the starter is in the party."""
+        / `nonick`. None once the starter is in the party."""
         ball_x = {"bulbasaur": 8, "squirtle": 9, "charmander": 10}[o["starter"]]      # the balls stand on the table at (8..10, 4)
         for _ in range(4):
             if self._ng_party():
@@ -212,16 +227,13 @@ class NewGameMixin:
             msg = self._ng_battle("You're in the rival's battle in Oak's lab.")          # resumed in the middle of the tutorial fight: play it out
             if self.reader.detect_context() == GameContext.IN_BATTLE:
                 return msg
-        if model_chooses(self._quest_opts):                           # the starter and the names are the MODEL's to choose: ask before the first button
-            have = given_choices(self._quest_opts)
-            if self._ng_party():
-                need = []
-            elif self._in_world():                                    # the names are already typed: only the starter is left to choose
-                need = [] if "starter" in have else ["starter"]
-            else:
-                need = [c for c in _CHOICES if c not in have]
-            if need:
-                return choices_message(need)
+        need = model_choices(self._quest_opts)                        # what the MODEL still has to choose (not .env, not the call): ask before the first button
+        if self._ng_party():
+            need = []
+        elif self._in_world():                                        # the names are already typed: only the starter is left to choose
+            need = [c for c in need if c == "starter"]
+        if need:
+            return choices_message(need)
         if not self._in_world():
             if (msg := self._ng_intro(o)):
                 return msg

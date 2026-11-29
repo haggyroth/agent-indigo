@@ -15,7 +15,7 @@ Booleans accept `true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off` (any case). A va
 | `SAVE_DIR` | `saves/` | Where `save_state(slot)` writes `slot_N.ss1`. Point it elsewhere to isolate a run from your own slots (the live suite does). |
 | `START_FROM_STATE` | — | An emulator state (`.ss*`) to load directly: instant, no title screen, no quest-log recap. Takes precedence over `START_FROM_SAVE`. |
 | `RESUME` | — | `latest` (the newest checkpoint under `logs/runs/*/checkpoints/`) or a checkpoint `.ss1` path. Loaded as `START_FROM_STATE`, with the journal snapshot saved beside it. |
-| `STARTER`, `PLAYER_NAME`, `RIVAL_NAME` | — (**the model chooses**) | New game only. **Leave these blank and the model picks its own starter (`bulbasaur`, `charmander` or `squirtle`), its own name and its rival's name (up to 7 letters), and nicknames its starter and its Lapras.** Set any one and you decide for the model: the unset ones fall back to `bulbasaur` / `RED` / `BLUE` and no nicknames are asked for. |
+| `STARTER`, `PLAYER_NAME`, `RIVAL_NAME` | — (**the model chooses**) | New game only, **each on its own**. Every one you leave blank is the model's to choose — its starter (`bulbasaur`, `charmander` or `squirtle`), its own name, its rival's name (up to 7 letters); every one you set is yours (set only `STARTER=charmander` and the model still picks both names). The nicknames — the starter's, and later Lapras's — are the model's either way; the call's `nonick` declines them, and `quest('new_game defaults')` (scripted runs and tests) fills the blanks with `bulbasaur` / `RED` / `BLUE`. |
 
 ## Run control
 
