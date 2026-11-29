@@ -1945,6 +1945,14 @@ def test_new_game_quest_plays_the_intro_picks_the_starter_and_delivers_the_parce
     assert rt is not None
     c, r, m = rt.client, rt.reader, rt.mgba
     assert m.read8(Addr.MAP_BANK) == 0 and not r.read_party()          # still at the title
+    walks = []                                                         # every walk_to made in Oak's lab: leaving it before the starter is chosen used to cost 13 attempts (~112 presses)
+    real_walk = c._walk_to
+
+    def counting_walk(tx, ty):
+        if tuple(r.read_current_map()) == (4, 3) and not r.read_party():
+            walks.append((tx, ty))
+        return real_walk(tx, ty)
+    c._walk_to = counting_walk
     asked = c._execute("quest", json.dumps({"name": "new_game"}))
     assert "yours to make" in asked and "YOUR name" in asked and "STARTER" not in asked and "RIVAL's name" not in asked, asked      # only what .env left open
     assert "name=<YOU>" in asked and "<starter>" not in asked and m.read8(Addr.MAP_BANK) == 0 and not r.read_party()                  # ... and no button was pressed
@@ -1962,6 +1970,7 @@ def test_new_game_quest_plays_the_intro_picks_the_starter_and_delivers_the_parce
             break
     assert r.read_flag(0x829) and "delivered" in out, out                                          # FLAG_SYS_POKEDEX_GET
     assert r.read_party()[0].species_name == "Squirtle" and r.read_party()[0].nickname == "Torch" and 349 not in r.read_key_items()          # the parcel was handed over
+    assert len(walks) <= 3 and all(y <= 6 for _x, y in walks), walks                               # only the walk to the starter's ball: nobody tried the door Oak's script blocks
     sb2 = m.read32(Addr.SAVEBLOCK2_PTR)
     assert "".join(GEN3_CHARSET.get(b, "?") for b in m.read_range(sb2, 8) if b != 0xFF) == "KYLE"
     assert c._story()["parcel"] == "done"
