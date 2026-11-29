@@ -144,6 +144,16 @@ class TwoCoreLink:
     def maps(self) -> list[tuple]:
         return [tuple(r.read_current_map()) for r in self.readers]
 
+    def positions(self) -> list[tuple | None]:
+        """Each core's player tile (x, y), or None while it cannot be read (a map still loading)."""
+        out = []
+        for r in self.readers:
+            try:
+                out.append(tuple(r.read_player_pos()))
+            except Exception:
+                out.append(None)
+        return out
+
     def parties(self) -> list[list[tuple]]:
         """[(species, level), …] for each core's party."""
         return [[(m.species_name, m.level) for m in r.read_party()] for r in self.readers]
@@ -204,6 +214,28 @@ def _poll_callbacks(pair: TwoCoreLink) -> list[int]:
     return [c.read32(0x030030F4) for c in pair.clients]
 
 
+SEATS = ((4, 5), (7, 5))                         # the Trade Center's two seats: master, slave. Stepping onto a seat starts the trade link
+APPROACH_ROW = 6                                 # the row below them: the way in is up the entrance column, along this row, then up onto the seat
+
+
+def _seat_key(pos, seat) -> int:
+    """The one key that takes a core one tile toward its seat from where it REALLY is (0 = on it, or its position is unreadable). Not a fixed script: the tile each core starts on after the walk
+    into the room is not always the same, and the old script left the slave one tile past its seat ((8,5), not (7,5)) — the link never started and the trade screen never came up."""
+    if pos is None or tuple(pos) == tuple(seat):
+        return 0
+    x, y = pos
+    sx, sy = seat
+    if y > APPROACH_ROW:
+        return UP                                # out of the entrance column first
+    if y < sy:
+        return DOWN                              # overshot past the seat row
+    if y == sy:                                  # on the seat row but not on the seat: slide along it
+        return RIGHT if x < sx else LEFT
+    if x != sx:                                  # on the approach row: along it to the seat's column
+        return RIGHT if x < sx else LEFT
+    return UP                                    # under the seat: step onto it
+
+
 def enter_trade_room(pair: TwoCoreLink, max_presses: int = 300) -> None:
     """Both players stand at the Pokémon Center 2F counter (the `cable_club_counter` fixture): talk to the attendant, mash A through "Trade Center", the save prompt and the link-up until both are
     in the Trade Center room, walk to the two seats — (4,5) for the master, (7,5) for the slave; stepping onto a seat starts the trade link — and wait for the trade screen. Ends on it."""
@@ -214,16 +246,16 @@ def enter_trade_room(pair: TwoCoreLink, max_presses: int = 300) -> None:
     else:
         raise _failure(pair, f"never reached the Trade Center (maps {pair.maps()})")
     pair.run(60)
-    for _ in range(3):
-        pair.press(UP, UP, hold=16, rest=4)
-    pair.press(LEFT, RIGHT, hold=16, rest=4)
-    pair.press(UP, UP, hold=16, rest=4)
-    for _ in range(40):                                                          # "Communication standby…" until the trade screen is up on both
-        pair.run(30)
+    for _ in range(80):                                                          # walk each core to ITS seat, one step per press, from where it really is; then "Communication standby…"
         if all(cb == CB2_TRADE_SCREEN for cb in _poll_callbacks(pair)):
             break
+        keys = [_seat_key(p, s) for p, s in zip(pair.positions(), SEATS)]
+        if any(keys):
+            pair.press(*keys, hold=16, rest=4)
+        else:
+            pair.run(30)                                                         # both on their seats: the link and the trade screen take a moment
     else:
-        raise _failure(pair, "the trade screen never came up")
+        raise _failure(pair, f"the trade screen never came up (positions {pair.positions()}, seats {SEATS})")
     pair.run(600)                                                                # let the screen finish fading in and both sides settle before any input
 
 
