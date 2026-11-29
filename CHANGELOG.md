@@ -5,6 +5,10 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-11-28
+
+The first tagged release since 0.31.2 (2026-07-13), about 570 commits later: the whole story as `quest(...)` beats — a new game to the Hall of Fame, the side quests, the Sevii Islands and the post-game — the two-core Cable Club trade partner, PC / party / team-building skills, per-save journals and checkpoints, local RetroAchievements tracking, the live suite as a required merge check, and the 2026-11 code-review fixes (#464–#481: boot-from-a-copy saves, strict environment parsing, unreadable-save fallbacks, honest live attestations, a state-driven link cleanup, the map graph split into generated data and hand-written routing, and the history purge of `logs/scripted/`). The notes below were written as each change landed.
+
 ### Added
 - **`tools/ra_sync.py` reads the account's real RetroAchievements unlocks and compares them with the local evaluation (#358).** Read-only: `python tools/ra_sync.py` prints what the account has earned (count, points, hardcore) and what is still locked; `--state x.ss1` also evaluates that emulator state with the agent's own checks and lists where the two differ — earned on the account but not here (a different save, or a wrong check), here but locked there, earned with no check yet, and the partial ('probably') checks that held. The credentials are those of `gen_ra_set.py` (environment or the Keychain item `retroachievements`); the key is never printed, logged or written, errors show the HTTP status only, and nothing of the account's progress is saved to a file (a test pins that). A consistency guard warns when the response's own award count disagrees with the dates parsed, so a changed field name cannot pass as 'nothing earned'. First real read: the account has 0 of 128 (the response says `NumAwardedToUser: 0`).
 - **Six more RetroAchievements get checks (#358): 124 of 128 are mapped now.** New readers — `read_game_stat` (gSaveBlock1.gameStats, XOR'd with the encryption key; verified on fixtures: Hall-of-Fame entries 0 before the League, 1 after) and the national dex (`read_dex_owned_national`, `read_dex_owned_count_national`; Johto's Raikou / Entei / Suicune are national 243-245) — back four new check kinds: a game stat reaching a value (the second Champion title = two Hall-of-Fame entries), any of a set of species caught (the roaming beasts), at least n national dex numbers caught ("all 171" — marked *probably*: trades count towards the Pokédex but not towards the achievement), and the Fame Checker holding all 96 entries / every VS Seeker ladder at its top (the readers already existed). Selphy's rescue is `FLAG_HIDE_LOST_CAVE_SELPHY`, set by the 'take me home' scene (read from the decomp's script). Still manual, each with its reason: Selphy's wish (no persistent flag), the Trainer Card machine, triple 7s, Berry Forest's berries.
@@ -60,7 +64,8 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 - **The README is rewritten, with the new banner.** It now covers what the project does today — 43 tools, 54 quest beats, the side quests / area sweeps / post-game / RetroAchievements tracking, the trade partner (`trade_evolve`, `link_trade`), and testing without a model (1,366 unit tests, the 224-test live suite that gates merges, the scripted end-to-end run) — with the quickstart, the tool table, the documentation index and the project layout brought up to date. The banner is the new wordmark, with a transparent background so it reads on GitHub's light and dark themes.
 
 ### Fixed
-- **A stale local environment is caught (#480).** `requirements.txt` asked for `openai>=3.57.0`, `requirements-test.txt` for `pytest>=9.2.0` / `ruff>=0.17.6`, but the project `.venv` had 3.50.0 / 9.1.1 / 0.17.5, while CI resolves the latest versions on every run — so local runs, and the live suite's attestations, were made on versions the project does not declare. `tests/test_dependency_floors.py` now fails when an installed package is below a declared floor (optional ones such as pygame and cffi are skipped) and prints the upgrade command; the `.venv` was upgraded (openai 3.60.0, pytest 9.2.0, ruff 0.17.6), the unit suite passes on it, and the full live suite passed 228 of 229 — the one failure is an intermittent Cable Club trade (`swap`) that reproduces in isolation about once in eight runs and is fixed separately. No lockfile: Dependabot already bumps the floors weekly, and a lockfile would be a second source of truth.
+- **A stale local environment is caught (#480).** `requirements.txt` asked for `openai>=3.57.0`, `requirements-test.txt` for `pytest>=9.2.0` / `ruff>=0.17.6`, but the project `.venv` had 3.50.0 / 9.1.1 / 0.17.5, while CI resolves the latest versions on every run — so local runs, and the live suite's attestations, were made on versions the project does not declare. `tests/test_dependency_floors.py` now fails when an installed package is below a declared floor (optional ones such as pygame and cffi are skipped) and prints the upgrade command; the `.venv` was upgraded (openai 3.60.0, pytest 9.2.0, ruff 0.17.6), the unit suite passes on it, and the full live suite passed 228 of 229 — the one failure is an intermittent Cable Club trade (`swap`) that reproduces in isolation about once in eight runs and is being fixed on its own branch. No lockfile: Dependabot already bumps the floors weekly, and a lockfile would be a second source of truth.
+- **The README is rewritten and its numbers are checked (#480).** It now opens with what a run looks like (an excerpt of a real event stream), states the design rules (the model plays every battle; information, never a wall), and carries the current facts: 43 tools, 54 quest beats (22 on the main path, 32 optional), about 1,500 unit tests on Python 3.11–3.14, a 229-test live suite that is a required merge check, the decomp-regeneration CI job, `SAVE_IN_PLACE`, the link-failure evidence and `tools/prune_logs.py`; the stale `224` / `1,366` / `3.11–3.13` / `~5k tokens` figures are gone. `tests/test_release_facts.py` fails when the README's tool and beat counts or Python versions drift from the code and CI matrix, when `pyproject.toml` is not at the newest released CHANGELOG section (it said 0.31.2 through four months of unreleased work), or when a CHANGELOG link leaves this repository. The CHANGELOG's 33 links to release tags that never existed (and the old `pokemon-agent` name) are dropped; compare links replace them.
 - **The live conftest no longer rewrites the process environment at import time (#476).** `tests/live/conftest.py` forced `USE_VISION=false`, `SHOW_WINDOW=false` and dropped `RESUME` / `START_FROM_STATE` the moment pytest collected it, so a combined `pytest` run collected every unit test under those settings and a later `importlib.reload(config)` re-read them instead of the developer's `.env`. The `rt` fixture now applies them for the live session only, through one `MonkeyPatch` — the environment *and* every module that copied the constant with `from config import` (`config`, `main`, `game.mgba_core`, `knowledge.system_prompt`) — and undoes them at teardown; `build_runtime` is given `start_state=""` explicitly. A new live test pins it (the session is text-only, headless and ignores `RESUME`), and was run with `SHOW_WINDOW=true USE_VISION=true RESUME=latest START_FROM_STATE=…` in the environment; a throwaway plugin confirmed that every setting was back to the developer's value after the session.
 - **The 60 ROM-derived save states (and the rest of `logs/scripted/`) are gone from the public history (#471).** `main` was rewritten from the first commit that added them (`335e98b`) onward: 504 commits got new SHAs, the 367 before it and the three release tags (`v0.3.6`, `v0.3.9`, `v0.30.0`) did not, and the tree at `main` is byte-identical to before. The 214 rewritten commits that were GPG-signed (mostly GitHub's merge commits) are now unsigned, because a rewritten commit cannot keep its signature. Old commits stay reachable through GitHub's `refs/pull/*/head` refs (only GitHub support can drop those), so this is hygiene, not a guarantee that no copy exists. Anyone with an older clone should re-clone, or `git fetch && git reset --hard origin/main`.
 - **`live-suite` is a required status check on `main` (#470).** A PR that touches guarded code now cannot merge until a local `python tools/live_suite.py --changed origin/main --post-status` has attested to its head commit (all tests passed, none skipped); a PR that touches none gets `success` ("not needed") from the live-gate workflow, so it is never blocked. The branch does not enforce admins, so the owner keeps an explicit bypass for a broken live run. `docs/live-ci.md` says so.
@@ -2484,39 +2489,9 @@ A run from the title screen took the parcel from the Viridian Mart clerk and the
 - fix: removed unused imports and a duplicate move-type key that silently dropped an entry
 - fix(build): disabled setuptools auto-discovery so the cffi extension builds in CI
 
-[0.12.0]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.12.0
-[0.11.1]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.11.1
-[0.11.0]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.11.0
-[0.10.0]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.10.0
-[0.9.0]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.9.0
-[0.8.0]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.8.0
-[0.7.4]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.7.4
-[0.7.3]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.7.3
-[0.7.2]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.7.2
-[0.7.1]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.7.1
-[0.7.0]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.7.0
-[0.6.3]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.6.3
-[0.6.2]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.6.2
-[0.6.1]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.6.1
-[0.6.0]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.6.0
-[0.5.5]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.5.5
-[0.5.4]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.5.4
-[0.5.3]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.5.3
-[0.5.2]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.5.2
-[0.5.1]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.5.1
-[0.5.0]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.5.0
-[0.4.0]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.4.0
-[0.3.10]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.3.10
-[0.3.9]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.3.9
-[0.3.8]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.3.8
-[0.3.7]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.3.7
-[0.3.6]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.3.6
-[0.3.5]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.3.5
-[0.3.4]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.3.4
-[0.3.3]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.3.3
-[0.3.2]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.3.2
-[0.3.1]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.3.1
-[0.3.0]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.3.0
-[0.2.2]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.2.2
-[0.2.1]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.2.1
-[0.2.0]: https://github.com/haggyroth/pokemon-agent/releases/tag/v0.2.0
+[Unreleased]: https://github.com/haggyroth/agent-indigo/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/haggyroth/agent-indigo/compare/v0.31.2...v0.32.0
+[0.31.2]: https://github.com/haggyroth/agent-indigo/compare/v0.30.0...v0.31.2
+[0.30.0]: https://github.com/haggyroth/agent-indigo/releases/tag/v0.30.0
+[0.3.9]: https://github.com/haggyroth/agent-indigo/releases/tag/v0.3.9
+[0.3.6]: https://github.com/haggyroth/agent-indigo/releases/tag/v0.3.6
