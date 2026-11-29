@@ -25,6 +25,8 @@ CB2_TRADE_SCREEN = 0x0804D639                    # gMain.callback2 while the "Ch
 TRADE_MENU_PTR = 0x02031DA8
 TRADE_CURSOR_OFFSET, TRADE_CALLBACK_OFFSET = 0x35, 0x6F
 CB_MAIN_MENU, CB_SELECTED_MON, CB_SHOW_MON_SUMMARY, CB_CONFIRM_TRADE_PROMPT, CB_CANCEL_TRADE_PROMPT, CB_HANDLE_TRADE_CANCELED = 0, 1, 2, 3, 4, 8
+CB_IDLE = 100                                    # the answer to "Is this trade okay?" is given (YES, or NO / cancel): the core waits for its partner
+CB2_SUMMARY_SCREEN = 0x08137EC1                  # gMain.callback2 on a Pokémon's SUMMARY screen (opened from the trade screen's SUMMARY / TRADE menu, or by selecting the partner's Pokémon)
 
 
 class LinkError(RuntimeError):
@@ -161,11 +163,6 @@ class TwoCoreLink:
         self.close()
 
 
-def _cursor_moves(slot: int) -> list[int]:
-    """The trade screen's party is a two-column grid: the keys that take the cursor from slot 0 to `slot`."""
-    return [RIGHT] * (slot % 2) + [DOWN] * (slot // 2)
-
-
 # The trade screen's cursor (decomp src/trade.c sCursorMoveDestinations): positions 0-5 are the player's party (two columns, row-major), 6-11 the partner's, 12 is Cancel. Per position, the
 # destination lists for UP, DOWN, LEFT, RIGHT: the first one that holds a Pokémon (or Cancel) is taken, and none means position 0.
 _CURSOR_MOVES = (
@@ -230,28 +227,132 @@ def enter_trade_room(pair: TwoCoreLink, max_presses: int = 300) -> None:
     pair.run(600)                                                                # let the screen finish fading in and both sides settle before any input
 
 
-def swap(pair: TwoCoreLink, give0: int, give1: int) -> None:
+def on_summary_screen(core) -> bool:
+    """True while `core` shows a Pokémon's SUMMARY screen."""
+    return core.read32(0x030030F4) == CB2_SUMMARY_SCREEN
+
+
+def _normalize_key(state: tuple[int, int] | None, summary: bool) -> int:
+    """The one key that takes a core back to the trade screen's main menu, from what it shows NOW (0 = it is there, or in a transition: wait)."""
+    if summary:
+        return B
+    if state is None:
+        return 0
+    callback, _ = state
+    if callback in (CB_SELECTED_MON, CB_SHOW_MON_SUMMARY, CB_CONFIRM_TRADE_PROMPT, CB_CANCEL_TRADE_PROMPT):
+        return B
+    if callback == CB_HANDLE_TRADE_CANCELED:
+        return A
+    return 0
+
+
+def _settle_main_menu(pair: TwoCoreLink, max_steps: int = 60) -> None:
+    """Both cores on the trade screen's main menu ("Choose a POKéMON."), seen twice in a row, with no menu, summary or prompt left open by an earlier press (#487): every swap starts from a known
+    place, not from wherever the last one left a stray key."""
+    calm = 0
+    for _ in range(max_steps):
+        states = [trade_menu_state(c) for c in pair.clients]
+        keys = [_normalize_key(st, on_summary_screen(c)) for st, c in zip(states, pair.clients)]
+        if any(keys):
+            calm = 0
+            pair.press(*keys, hold=6, rest=40)
+        elif all(st is not None and st[0] == CB_MAIN_MENU for st in states):
+            calm += 1
+            if calm >= 2:
+                return
+            pair.run(20)
+        else:
+            calm = 0
+            pair.run(40)
+    raise _failure(pair, f"the trade screen never settled on its main menu (menus {[trade_menu_state(c) for c in pair.clients]})")
+
+
+def _pick_key(state: tuple[int, int] | None, summary: bool, target: int, own: int, other: int, downs: int) -> tuple[int, int]:
+    """(key, DOWN presses so far in this SUMMARY / TRADE menu) for one core that wants to trade its party slot `target`, from what its screen shows NOW — never from a script: a key sent from the wrong
+    place opens a SUMMARY on one core while the other commits to a trade nobody answers (#487). 0 = wait (the partner, a fade, the link exchange)."""
+    if summary:
+        return B, 0                                                           # a SUMMARY opened by mistake: back to the trade screen
+    if state is None:
+        return 0, downs
+    callback, cursor = state
+    if callback == CB_MAIN_MENU:
+        if cursor == target:
+            return A, 0                                                       # opens the SUMMARY / TRADE menu for the Pokémon under the cursor
+        try:
+            return _cursor_path(cursor, target, own, other)[0], 0
+        except LinkError:
+            return B, 0
+    if callback == CB_SELECTED_MON:
+        # SUMMARY is the first entry and TRADE the second, and the menu does not wrap round: two DOWNs reach TRADE even if one is lost, then A.
+        return (DOWN, downs + 1) if downs < 2 else (A, downs)
+    if callback == CB_CONFIRM_TRADE_PROMPT:
+        return A, downs                                                       # "Is this trade okay?": YES is the first entry
+    return 0, downs                                                           # waiting: our own choice sent, the partner's, the prompt not drawn yet, the answer given (CB_IDLE)
+
+
+def _identities(pair: TwoCoreLink) -> list[list[int]]:
+    """Each core's party as the Pokémon's personality values: they survive an evolution and a level-up, so they tell WHICH Pokémon is in a slot."""
+    return [[m.personality for m in r.read_party()] for r in pair.readers]
+
+
+def swap(pair: TwoCoreLink, give0: int, give1: int, attempts: int = 3) -> None:
     """On the trade screen: trade party slot `give0` (0-based) of core 0 for `give1` of core 1 and sit through the animation and any evolution scene. The game then offers another trade, so the
-    pair is left on the trade screen again. (Each side's received Pokémon takes the slot its own gave from.)"""
-    # Pick: move the cursor, A (menu: SUMMARY / TRADE), Down, A (TRADE), A ("Is this trade okay?"), A on YES.
-    moves0, moves1 = _cursor_moves(give0), _cursor_moves(give1)
-    for i in range(max(len(moves0), len(moves1))):
-        pair.press(moves0[i] if i < len(moves0) else 0, moves1[i] if i < len(moves1) else 0, hold=6, rest=40)
-    pair.press(A, A, hold=6, rest=60)
-    pair.press(DOWN, DOWN, hold=6, rest=30)
-    pair.press(A, A, hold=6, rest=120)                                           # TRADE
-    pair.press(A, A, hold=6, rest=120)                                           # "Is this trade okay?"
-    pair.run(300)                                                                # …the YES / NO box only comes up after both players have asked
-    pair.press(A, A, hold=6, rest=60)                                            # YES
-    # The trade animation and the evolution scene (A advances their text), until both are back on the "Choose a POKéMON." screen.
-    left = False
-    for _ in range(120):
-        pair.press(A, A, hold=6, rest=114)
-        cbs = _poll_callbacks(pair)
-        left = left or any(cb != CB2_TRADE_SCREEN for cb in cbs)
-        if left and all(cb == CB2_TRADE_SCREEN for cb in cbs):
+    pair is left on the trade screen again. (Each side's received Pokémon takes the slot its own gave from.)
+
+    Driven by what each core's screen shows, and CHECKED: after the trade the two Pokémon must really have changed places. A swap that came back to the trade screen without trading (a stray key had
+    opened a SUMMARY, #487) is tried again from the main menu, and if it still does not happen it fails with evidence instead of reporting a trade that never was."""
+    for attempt in range(attempts):
+        _settle_main_menu(pair)
+        before = _identities(pair)
+        counts = [len(p) for p in before]
+        _commit_to_trade(pair, (give0, give1), counts)
+        _sit_through_trade(pair)
+        after = _identities(pair)
+        if after[0][give0] == before[1][give1] and after[1][give1] == before[0][give0]:
             return
-    raise _failure(pair, f"the trade never finished (callbacks {[hex(cb) for cb in _poll_callbacks(pair)]})")
+    raise _failure(pair, f"the trade of slots {give0}/{give1} never happened after {attempts} tries (party identities before {before}, after {after})")
+
+
+def _commit_to_trade(pair: TwoCoreLink, gives: tuple[int, int], counts: list[int], max_steps: int = 160) -> None:
+    """Steer each core to its slot, into the TRADE entry and through "Is this trade okay?" YES, one key at a time from its own screen; returns when both have answered (or the screen already left
+    the menu for the trade animation)."""
+    downs = [0, 0]
+    answered = [False, False]
+    for _ in range(max_steps):
+        states = [trade_menu_state(c) for c in pair.clients]
+        for i, st in enumerate(states):
+            if st is not None and st[0] == CB_IDLE:
+                answered[i] = True
+            elif st is None and not on_summary_screen(pair.clients[i]) and pair.clients[i].read32(0x030030F4) != CB2_TRADE_SCREEN:
+                answered[i] = True                                            # already past the menus: the trade animation / evolution scene
+        if all(answered):
+            return
+        picks = [(0, downs[i]) if answered[i] else _pick_key(states[i], on_summary_screen(pair.clients[i]), gives[i], counts[i], counts[1 - i], downs[i]) for i in (0, 1)]
+        downs = [p[1] for p in picks]
+        keys = [p[0] for p in picks]
+        if any(keys):
+            pair.press(*keys, hold=6, rest=40)
+        else:
+            pair.run(40)                                                      # both waiting: time, not keys
+    raise _failure(pair, f"never reached the end of the trade menus (menus {[trade_menu_state(c) for c in pair.clients]}, picks {gives})")
+
+
+def _sit_through_trade(pair: TwoCoreLink, max_steps: int = 120) -> None:
+    """The trade animation and the evolution scene: A advances their text. Only a core that is NOT on the trade screen gets an A — one that is already back on it (the other takes a step longer) would
+    have its A open a Pokémon's menu and start the next swap from a wrong place (#487) — until both are back on its main menu."""
+    left = False
+    for _ in range(max_steps):
+        on_screen = [c.read32(0x030030F4) == CB2_TRADE_SCREEN for c in pair.clients]
+        left = left or not all(on_screen)
+        states = [trade_menu_state(c) for c in pair.clients]
+        if left and all(st is not None and st[0] == CB_MAIN_MENU for st in states):
+            return
+        keys = [0 if on_screen[i] else A for i in (0, 1)]
+        if any(keys):
+            pair.press(*keys, hold=6, rest=114)
+        else:
+            pair.run(60)
+    raise _failure(pair, f"the trade never finished (callbacks {[hex(cb) for cb in _poll_callbacks(pair)]}, menus {[trade_menu_state(c) for c in pair.clients]})")
 
 
 def trade_menu_state(core) -> tuple[int, int] | None:
