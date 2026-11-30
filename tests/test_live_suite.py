@@ -20,7 +20,7 @@ def test_runtime_code_is_guarded(path):
 
 @pytest.mark.parametrize("path", [
     "docs/testing.md", "README.md", "CHANGELOG.md", "LICENSE", ".gitignore", ".github/workflows/ci.yml", "pyproject.toml", "requirements-test.txt",
-    "tests/test_boot_save.py", "tests/conftest.py", "tools/live_suite.py", "tools/gen_tutors.py",
+    "tests/test_boot_save.py", "tests/conftest.py", "tests/live/durations.json", "tools/live_suite.py", "tools/gen_tutors.py",
 ])
 def test_paths_that_cannot_change_a_live_test_are_exempt(path):
     assert ls.guarded([path]) == []
@@ -69,3 +69,40 @@ def test_summarize_keeps_the_skip_reason(tmp_path):
     res = ls.summarize(xml)
     assert res["passed"] == 1 and res["skipped"] == 1
     assert "fixture saves/live/foo.ss1 missing" in res["skips"][0]
+
+
+def _weights():
+    import json
+    return json.loads((ROOT / "tests" / "live" / "durations.json").read_text())
+
+
+def test_shards_cover_every_test_exactly_once_in_collection_order():
+    tests = [f"tests/live/test_x.py::t{i}" for i in range(23)]
+    weights = {t: (i % 5) + 0.1 for i, t in enumerate(tests)}
+    groups = ls.shard(tests, weights, 4)
+    assert len(groups) == 4
+    assert sorted(t for g in groups for t in g) == sorted(tests)
+    for g in groups:
+        assert g == sorted(g, key=tests.index)
+
+
+def test_shards_balance_by_weight_not_by_count():
+    w = {"a": 100, "b": 30, "c": 30, "d": 30, "e": 10}
+    totals = sorted(sum(w[t] for t in g) for g in ls.shard(list(w), w, 2))
+    assert totals == [100, 100]          # the heavy test alone against the other four
+
+
+def test_more_jobs_than_tests_makes_no_empty_shard():
+    assert ls.shard(["a", "b"], {}, 6) == [["a"], ["b"]]
+
+
+def test_an_unweighed_test_still_lands_somewhere():
+    groups = ls.shard(["a", "new"], {"a": 50}, 2)
+    assert sorted(t for g in groups for t in g) == ["a", "new"]
+
+
+def test_recorded_durations_only_name_real_live_tests():
+    tests = set(ls.collect_tests())
+    if not tests:
+        pytest.skip("live tests cannot be collected here")
+    assert set(_weights()) <= tests, "tests/live/durations.json names a test that no longer exists: regenerate it (docs/testing.md)"

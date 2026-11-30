@@ -15,6 +15,7 @@ considered in [docs/live-ci.md](../../docs/live-ci.md)):
 ```bash
 python tools/live_suite.py                                          # everything
 python tools/live_suite.py -k articuno                              # a subset (never attested)
+python tools/live_suite.py --jobs 1                                 # one process (default: min(6, cores - 2), split by test, see durations.json)
 python tools/live_suite.py --changed origin/main --post-status      # only if the diff touches guarded code; then publish the `live-suite` status for HEAD
 ```
 

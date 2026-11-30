@@ -6,6 +6,7 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 ## [Unreleased]
 
 ### Changed
+- `tools/live_suite.py` runs the live suite in parallel: `--jobs N` (default `min(6, cores - 2)`) splits the tests across N pytest processes, each with its own emulator, balanced by the per-test seconds in `tests/live/durations.json`. A full run drops from about 25 minutes to 8 on a 10-core Mac (233/233 either way); attestation rules are unchanged (the merged result must be complete, green and skip-free). `--jobs 1` is the old single process.
 - Docs: the README's scripted-run time ("about 40 minutes") is now the measured 40–55 minutes, and `docs/live-ci.md` records the 2026-11-29 re-run — v0.32.0 reproduced the 2026-11-28 reference run's step and level-up counts exactly, and v0.33.0 also reaches the Hall of Fame.
 
 ## [0.33.0] - 2026-11-29

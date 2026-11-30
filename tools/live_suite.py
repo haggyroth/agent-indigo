@@ -2,6 +2,7 @@
 
     python tools/live_suite.py                         # run everything, print a summary
     python tools/live_suite.py -k articuno             # a subset (pytest -k)
+    python tools/live_suite.py --jobs 6                # six pytest processes, each with its own emulator (default: min(6, cores - 2); 1 = one process)
     python tools/live_suite.py --changed origin/main   # run only if the diff touches guarded code (else exit 0, "not needed")
     python tools/live_suite.py --changed origin/main --post-status   # ...and publish the `live-suite` commit status for HEAD
     python tools/live_suite.py --guard-needed origin/main            # no emulator needed: prints yes/no (what the CI gate runs)
@@ -20,6 +21,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -31,9 +33,35 @@ CONTEXT = "live-suite"
 EXEMPT = (
     "docs/*", "*.md", "LICENSE", ".gitignore", ".env.example", ".github/*", ".claude/*",
     "pyproject.toml", "requirements-test.txt",
-    "tests/test_*.py", "tests/conftest.py",
+    "tests/test_*.py", "tests/conftest.py", "tests/live/durations.json",
     "tools/live_suite.py", "tools/gen_*.py", "tools/analyze_run.py", "tools/trace_presses.py", "tools/bench_reads.py", "tools/prune_logs.py", "tools/ra_sync.py", "tools/reset_journal.py",
 )
+
+
+DURATIONS = ROOT / "tests" / "live" / "durations.json"    # seconds per test (node id) from a reference run; only used to balance the shards. A test missing from it weighs DEFAULT_WEIGHT.
+DEFAULT_WEIGHT = 0.3
+
+
+def collect_tests(keyword: str = "") -> list[str]:
+    """Every live test's node id, in collection order (`pytest --collect-only`; it imports the test modules but boots no emulator)."""
+    cmd = [sys.executable, "-m", "pytest", "tests/live", "--collect-only", "-q", "-p", "no:cacheprovider", "-o", "addopts="] + (["-k", keyword] if keyword else [])
+    out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True).stdout
+    return [line.strip() for line in out.splitlines() if line.startswith("tests/") and "::" in line]
+
+
+def shard(tests: list[str], weights: dict[str, float], jobs: int) -> list[list[str]]:
+    """Split the tests into at most `jobs` groups of about equal total weight (heaviest first onto the lightest group); each group keeps the collection order. The tests are independent
+    (each loads its own fixture state and nothing but the emulator is shared), so a file may be split across groups."""
+    groups: list[tuple[float, list[str]]] = [(0.0, []) for _ in range(max(1, min(jobs, len(tests))))]
+    for t in sorted(tests, key=lambda t: (-weights.get(t, DEFAULT_WEIGHT), t)):
+        i = min(range(len(groups)), key=lambda k: groups[k][0])
+        groups[i] = (groups[i][0] + weights.get(t, DEFAULT_WEIGHT), groups[i][1] + [t])
+    order = {t: i for i, t in enumerate(tests)}
+    return [sorted(g, key=order.__getitem__) for _, g in groups if g]
+
+
+def default_jobs() -> int:
+    return max(1, min(6, (os.cpu_count() or 2) - 2))
 
 
 def changed_files(base: str, refresh: bool = False) -> list[str]:
@@ -120,9 +148,53 @@ def post_status(sha: str, state: str, description: str) -> None:
     print(f"posted {CONTEXT}={state} on {sha[:8]}: {description}")
 
 
+def merge(parts: list[dict]) -> dict:
+    out = {"passed": 0, "failed": 0, "skipped": 0, "seconds": 0.0, "failures": [], "skips": []}
+    for r in parts:
+        for k in ("passed", "failed", "skipped", "seconds"):
+            out[k] += r[k]
+        out["failures"] += r["failures"]
+        out["skips"] += r["skips"]
+    return out
+
+
+def run_shards(tmp: Path, keyword: str, jobs: int) -> tuple[dict, int]:
+    """Run tests/live as `jobs` pytest processes in parallel and return (merged summary, worst exit code). Each process builds its own runtime (its own emulator, temp save dir and journal,
+    see tests/live/conftest.py), so they share nothing but the read-only ROM and fixtures. A shard that dies without writing its report counts as a failure."""
+    weights = json.loads(DURATIONS.read_text()) if DURATIONS.exists() else {}
+    tests = collect_tests(keyword)
+    if not tests:
+        return {"passed": 0, "failed": 1, "skipped": 0, "seconds": 0.0, "failures": ["no live test was collected"], "skips": []}, 1
+    groups = shard(tests, weights, jobs)
+    procs = []
+    for i, files in enumerate(groups):
+        xml, log = tmp / f"live{i}.xml", tmp / f"live{i}.log"
+        cmd = [sys.executable, "-m", "pytest", *files, "-q", "-p", "no:cacheprovider", f"--junitxml={xml}"]
+        print(f"shard {i + 1}/{len(groups)}: {len(files)} tests" + (f"  ({' '.join(cmd)})" if len(groups) == 1 else ""), flush=True)
+        procs.append((i, files, xml, log, subprocess.Popen(cmd, cwd=ROOT, stdout=open(log, "w"), stderr=subprocess.STDOUT)))
+    parts, code = [], 0
+    pending = list(procs)
+    while pending:
+        for item in list(pending):
+            i, files, xml, log, proc = item
+            if proc.poll() is None:
+                continue
+            pending.remove(item)
+            part = summarize(xml) if xml.exists() else {"passed": 0, "failed": 1, "skipped": 0, "seconds": 0.0, "failures": [f"shard {i + 1} produced no report"], "skips": []}
+            parts.append(part)
+            rc = 0 if proc.returncode == 5 else proc.returncode or 0      # 5 = nothing collected
+            code = max(code, rc)
+            print(f"shard {i + 1} done: {part['passed']} passed, {part['failed']} failed, {part['skipped']} skipped", flush=True)
+            if part["failed"] or rc:
+                print("".join(log.read_text().splitlines(keepends=True)[-60:]), flush=True)
+        time.sleep(2)
+    return merge(parts), code
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("-k", dest="keyword", default="", help="pytest -k expression")
+    ap.add_argument("--jobs", type=int, default=default_jobs(), help="pytest processes to run side by side, each with its own emulator (default %(default)s)")
     ap.add_argument("--changed", metavar="BASE", help="run only if `git diff BASE...HEAD` touches guarded code")
     ap.add_argument("--guard-needed", metavar="BASE", help="print yes/no (does the diff touch guarded code?) and exit; needs no ROM")
     ap.add_argument("--post-status", action="store_true", help=f"publish the `{CONTEXT}` commit status for HEAD (success / failure)")
@@ -154,17 +226,13 @@ def main(argv=None) -> int:
         print("The live suite cannot run here:\n  - " + "\n  - ".join(problems))
         return 2
 
+    started = time.time()
     with tempfile.TemporaryDirectory() as tmp:
-        xml = Path(tmp) / "live.xml"
-        cmd = [sys.executable, "-m", "pytest", "tests/live", "-q", "-p", "no:cacheprovider", f"--junitxml={xml}"]
-        if args.keyword:
-            cmd += ["-k", args.keyword]
-        print("running:", " ".join(cmd))
-        code = subprocess.run(cmd, cwd=ROOT).returncode
-        res = summarize(xml) if xml.exists() else {"passed": 0, "failed": 0, "skipped": 0, "seconds": 0.0, "failures": [], "skips": []}
+        res, code = run_shards(Path(tmp), args.keyword, max(1, args.jobs))
+    wall = time.time() - started
 
     total = res["passed"] + res["failed"] + res["skipped"]
-    line = f"{res['passed']} passed, {res['failed']} failed, {res['skipped']} skipped of {total} in {res['seconds'] / 60:.1f} min"
+    line = f"{res['passed']} passed, {res['failed']} failed, {res['skipped']} skipped of {total} in {wall / 60:.1f} min"
     print("\n" + line)
     if res["failures"]:
         print("FAILED:\n  " + "\n  ".join(res["failures"]))
