@@ -222,3 +222,23 @@ def test_chain_policy_stops_grinding_when_there_is_no_grass_and_goes_on_with_the
     q.stall, q._pending, q._fails, q._skip_heal, q._no_grass_left, q._prepped, q.history = "", "", [], 0, 0, False, ["quest({})"]
     q.on_result("Not ready for quest('elite_four'): your best Pokémon is L53. grind() with no level lifts the weaker members.")
     assert q._pending == "grind"                                           # with grass available the advisory still means: train
+
+
+def _chain():
+    from agent.scripted_policy import ChainPolicy
+    p = ChainPolicy.__new__(ChainPolicy)
+    p.stall, p._pending, p._fails, p._skip_heal, p.history, p._last_result = "", "", [], 0, [], ""
+    return p
+
+
+def test_a_short_best_pokemon_trains_the_ace_to_the_recommended_level():
+    p = _chain()
+    p.on_result("Not ready for quest('elite_four') — and this one cannot be skipped: your best Pokémon is L63 (L66 recommended); only 2 of your team are L58+ (5 recommended). "
+                "Train first: grind() with no level lifts the weaker members, grind(66) the ace")
+    assert p._pending == "grind" and p._grind_args() == {"level": 66}
+
+
+def test_a_shallow_team_alone_balances_without_a_level():
+    p = _chain()
+    p.on_result("Not ready for quest('elite_four') — and this one cannot be skipped: only 2 of your team are L58+ (5 recommended). Train first: grind() with no level lifts the weaker members")
+    assert p._pending == "grind" and p._grind_args() == {}
