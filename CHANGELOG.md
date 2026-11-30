@@ -6,6 +6,9 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 ## [Unreleased]
 
 ### Fixed
+- `grind()` with no level balances to the League's depth floor once all eight badges are won, so it no longer says "Party is balanced" while `quest('elite_four')` says "only 2 of your team are L58+". It used top − 7 (and the next gym's level), which sat below the wall's floor once `LEAGUE_LOSS_RULE=wall` raised it — a chain run alternated the two calls until the stall detector ended it. The scripted chain policy also trains the ace to the level a refusal names ("your best Pokémon is L63 (L66 recommended)" → `grind(66)`) instead of a plain `grind()`, which keeps the ace out.
+
+### Fixed
 - `quest('elite_four')` no longer refuses once you are INSIDE a League room. The level wall, the loss advice and the readiness warning guard the door; with `LEAGUE_LOSS_RULE=wall` the raised bar was also applied after Lorelei fell, in a room that has sealed behind you, so a chain run stood there looping `grind` / `quest` until the stall detector ended it.
 
 ### Changed

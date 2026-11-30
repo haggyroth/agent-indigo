@@ -1192,7 +1192,21 @@ class OverworldMixin:
         if target_level > 0:
             return grind_floor(target_level, balance=False)
         tgt = next_gym_target(self.ltm.data.get("gyms_beaten", []))
-        return grind_floor(max(p.level for p in party), tgt[1] if tgt else None)
+        floor = grind_floor(max(p.level for p in party), tgt[1] if tgt else None)
+        return max(floor, self._league_floor())
+
+    def _league_floor(self) -> int:
+        """With every badge and the League still ahead, the depth floor its level wall asks of five Pokémon (0 otherwise). Balancing only to top - 7 left a team "balanced" at L56 while the wall
+        (raised by LEAGUE_LOSS_RULE=wall) wanted five at L58: grind() said balanced, quest() said not ready, and a chain run alternated the two until the stall detector ended it."""
+        try:
+            if bin(int(self.reader.read_badges()[1])).count("1") < 8 or self.reader.read_flag(0x4BC):         # FLAG_DEFEATED_CHAMP
+                return 0
+            from config import LEAGUE_LOSS_BUMP, LEAGUE_LOSS_RULE
+            from knowledge.beat_readiness import NEEDS, league_need
+            losses = int(self.ltm.data.get("league_losses", 0))
+            return (league_need(losses, LEAGUE_LOSS_BUMP) if LEAGUE_LOSS_RULE == "wall" else NEEDS["elite_four"]).floor
+        except Exception:
+            return 0
 
     def _grind_summary(self, run, party) -> str:
         gains = [f"{p.species_name} L{run['start'][p.species_id]}→L{p.level}" for p in party

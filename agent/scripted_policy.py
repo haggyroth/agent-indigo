@@ -12,6 +12,7 @@ Use it to find where the skill chain stalls (item 5 of #185) without spending a 
 from __future__ import annotations
 
 import json
+import re
 from types import SimpleNamespace
 
 # Lead level wanted before each gym, and the town to head for once that badge is in hand.
@@ -157,6 +158,7 @@ class ChainPolicy(ScriptedPolicy):
     def __init__(self, rt):
         super().__init__(rt)
         self.stall: str = ""
+        self._last_result = ""
         self._pending = ""             # what the last result asked for: "grind" | "heal" | "shop" | ""
         self._fails: list[str] = []
         self._fly_taught = False       # HM02 Fly was offered to a Pokémon (once: a refusal must not loop)
@@ -170,6 +172,7 @@ class ChainPolicy(ScriptedPolicy):
 
     def on_result(self, result: str) -> None:
         low = result
+        self._last_result = result
         self._pending = ""
         if self.history and self.history[-1].startswith("heal(") and low.startswith(("Victory Road has no", "On the way to a Pokémon Center to heal", "No Pokémon Center is reachable", "The Elite Four's rooms are sealed")) and "healed from the Bag" not in low:
             self._skip_heal = 6
@@ -192,6 +195,12 @@ class ChainPolicy(ScriptedPolicy):
         self._fails = (self._fails + [low[:160]] if failed else [])[-self.STALL_REPEATS:]
         if len(self._fails) >= self.STALL_REPEATS and len(set(self._fails)) == 1 and not self.stall:
             self.stall = f"{self._beat_key() or '?'}: {self._fails[-1]}"
+
+    def _grind_args(self) -> dict:
+        """What the last 'Not ready' asked for: when the BEST Pokémon is short ("your best Pokémon is L63 (L66 recommended)") train the ace to that level — a plain grind() balances the weaker
+        members and keeps the ace out; otherwise balance the team."""
+        m = re.search(r"your best Pokémon is L\d+ \(L(\d+) recommended\)", self._last_result)
+        return {"level": int(m.group(1))} if m else {}
 
     def _status(self):
         from agent.story import story_status
@@ -264,7 +273,7 @@ class ChainPolicy(ScriptedPolicy):
             return "shop", {}
         if self._pending == "grind":
             self._pending = ""
-            return "grind", {}
+            return "grind", self._grind_args()
         if (teach := self._teach_fly()):
             return teach
         if not key:
