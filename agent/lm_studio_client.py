@@ -255,13 +255,15 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                 # matching tool responses). Instead, turn any failure into a tool
                 # response the model can see and recover from.
                 _t0 = time.time()
+                _cost0 = self._cost()
                 try:
                     result = self._execute(tc.function.name, tc.function.arguments)
                 except Exception as e:
                     log_once("client.step", "client.step: tolerated failure (continuing with a default)")
                     result = self._failure_text(tc.function.name, tc.function.arguments, e)
+                _cost1 = self._cost()
                 self._log_tool(tc.function.name, tc.function.arguments, result,
-                               time.time() - _t0)
+                               time.time() - _t0, cost=(_cost1[0] - _cost0[0], _cost1[1] - _cost0[1]))
                 events.tool(tc.function.name, tc.function.arguments, result, time.time() - _t0)
                 events.observe(getattr(self, "reader", None))
                 self.messages.append({
@@ -378,8 +380,14 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
             return f"Tool {name} failed: missing argument {error} — {signature(name, tool_schema(name) or {})}"
         return f"Tool {name} failed: {error}"
 
-    def _log_tool(self, name: str, args_json: str, result, secs: float) -> None:
-        """Run-log one tool execution with a cheap post-call state snapshot."""
+    def _cost(self) -> tuple[int, int]:
+        """(button presses, frames) the emulator has run so far — 0, 0 where the client does not count them."""
+        m = getattr(self, "mgba", None)
+        p, f = getattr(m, "press_count", 0), getattr(m, "frame_count", 0)
+        return (p if isinstance(p, int) else 0, f if isinstance(f, int) else 0)
+
+    def _log_tool(self, name: str, args_json: str, result, secs: float, cost: tuple[int, int] | None = None) -> None:
+        """Run-log one tool execution with a cheap post-call state snapshot. `cost` = (presses, frames) the call spent: tools/analyze_run.py reports which tools cost the most."""
         snap = {}
         try:
             st = self.reader.read_state()
@@ -392,7 +400,8 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
         shot = self._failure_shot(name, result)
         stall = self._stall_snapshot(name, result)
         self.run_log.event("tool", name=name, args=args_json, secs=round(secs, 2),
-                           result=str(result)[:800], **({"shot": shot} if shot else {}), **({"stall": stall} if stall else {}), **snap)
+                           result=str(result)[:800], **({"presses": cost[0], "frames": cost[1]} if cost else {}),
+                           **({"shot": shot} if shot else {}), **({"stall": stall} if stall else {}), **snap)
 
     def _stall_snapshot(self, name: str, result) -> str:
         """On the 5th identical failing result in a row, save the emulator state under `<run dir>/stalls/` (loadable as a live-test fixture) and return its path relative to the run dir."""

@@ -117,7 +117,11 @@ class NativeMGBAClient:
             self.map_loads += 1
         self._last_cb = cb
 
+    press_count = 0      # button presses made through tap / run_step / hold, and frames run: the run log records the difference per tool call (what each tool COST)
+    frame_count = 0
+
     def run_frames(self, n: int) -> None:
+        self.frame_count += n
         wd = self.watchdog
         if wd is not None:
             wd.advance(n)
@@ -154,6 +158,7 @@ class NativeMGBAClient:
             if wd is not None and i % 30 == 0:
                 wd.advance(30)
             lib.pycore_run_frame(self._h)
+            self.frame_count += 1
             self._count_map_load()
             buf = ffi.buffer(self._video, self._video_bytes)
             if v is not None:
@@ -184,6 +189,7 @@ class NativeMGBAClient:
     # ── Buttons ──────────────────────────────────────────────────────────────
 
     def _press(self, mask: int) -> None:
+        self.press_count += 1
         lib.pycore_set_keys(self._h, mask)
         try:
             self.run_frames(TAP_HOLD_FRAMES)
@@ -196,6 +202,7 @@ class NativeMGBAClient:
 
     def run_step(self, button: str) -> None:
         """One step with the Running Shoes (B held with the direction): half the frames of tap()."""
+        self.press_count += 1
         lib.pycore_set_keys(self._h, _mask([button, "B"]))
         try:
             self.run_frames(RUN_HOLD_FRAMES)
@@ -204,6 +211,7 @@ class NativeMGBAClient:
         self.run_frames(RUN_RELEASE_FRAMES)
 
     def hold(self, button: str, duration_frames: int) -> None:
+        self.press_count += 1
         lib.pycore_set_keys(self._h, _mask([button]))
         try:
             self.run_frames(max(1, duration_frames))
