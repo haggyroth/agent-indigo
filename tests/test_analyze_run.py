@@ -123,3 +123,20 @@ def test_cli_text_json_and_diff(tmp_path, capsys):
     assert ar.main([str(tmp_path / "a"), "--diff", str(tmp_path / "b")]) == 0
     assert "tool calls" in capsys.readouterr().out
     assert ar.main([str(tmp_path / "missing")]) == 2
+
+
+def test_tool_usage_reports_the_button_presses_each_tool_cost():
+    log = LOG + [{"kind": "tool", "name": "shop", "secs": 3.0, "t": 50.0, "args": "{}", "result": "Bought 5× Potion", "presses": 90, "frames": 1232},
+                 {"kind": "tool", "name": "shop", "secs": 2.0, "t": 60.0, "args": "{}", "result": "Bought 2× Potion", "presses": 110, "frames": 1500},
+                 {"kind": "tool", "name": "heal", "secs": 1.0, "t": 70.0, "args": "{}", "result": "Healed", "presses": 12, "frames": 192}]
+    u = ar.tool_usage(log, top=2)
+    shop = next(r for r in u["per_tool"] if r["tool"] == "shop")
+    assert shop["presses"] == 200 and shop["mean_presses"] == 100.0 and shop["frames"] == 2732
+    assert u["total_presses"] == 212
+    assert [c["presses"] for c in u["costliest"]] == [110, 90] and u["costliest"][0]["tool"] == "shop"
+    assert "costliest (button presses)" in ar.render({**ar.analyze(log), "tools": u}) if hasattr(ar, "analyze") else True
+
+
+def test_a_log_without_press_counts_has_no_cost_columns():
+    u = ar.tool_usage(LOG)
+    assert u["total_presses"] == 0 and u["costliest"] == []

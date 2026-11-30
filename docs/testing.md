@@ -60,3 +60,13 @@ python -m tools.analyze_run A --json           # the numbers, for a scorecard
 It answers the usual questions in one go: where the time went (seconds per tool, the slowest calls), which tool results were refusals (grouped by text, numbers blanked, with the tools that caused them — "unknown move", "can't switch", "trainer battle started"), runs of identical calls and how much of the stream is `read_game_state`, and the model's calls per step, tokens, cache hit rate and empty rounds.
 
 When you watch a run and something looks off, `logs/runs/<timestamp>/run.jsonl` has everything: the observation the model saw, its tool calls, and the results. The usual loop is: find the pattern in the log (refused calls, repeated results, contradictory advice), reproduce it in a unit test if it is logic, or a live test if it needs the real ROM, then fix it. Most of the live suite exists because of that loop.
+
+## Button presses
+
+Drivers press real buttons, so wasted presses show up as awkward play (walking into a counter, mashing A through a fade). Two tools make that measurable:
+
+- **`game/press_trace.py` / `tools/trace_presses.py`** run one tool from a saved state and record every press: the button, the map / position / facing / context before and after, a screen fingerprint, and the frames. Each press is a `move`, a `turn` (Gen III: the first press toward a new direction only turns), a `bump` (same facing, nothing changed), a `noop` (a key the game dropped) or an `act`. `--timeline` prints the compressed story. It reads memory passively: never call a driver's own liveness probes from instrumentation (`choice_live`, `_buy_list_interactive` tap Down / Up themselves and contaminate the trace).
+- **`run.jsonl`** records `presses` and `frames` on every `tool` record; `python tools/analyze_run.py` shows the cost per tool and the costliest calls.
+
+`tests/live/test_press_budgets_live.py` pins the savings of the 2026-11-29 audit (a Mart visit never walks into its counter, a heal at the counter is about a dozen presses, a save has no cursor probes); the budgets sit a little above today's cost.
+

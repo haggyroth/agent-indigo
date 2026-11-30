@@ -97,14 +97,23 @@ def timeline(recs: list[dict]) -> dict:
 def tool_usage(recs: list[dict], top: int = 5) -> dict:
     tools = [r for r in recs if r.get("kind") == "tool"]
     per: dict[str, list[float]] = defaultdict(list)
+    presses: dict[str, int] = defaultdict(int)
+    frames: dict[str, int] = defaultdict(int)
     for r in tools:
         per[r.get("name", "?")].append(float(r.get("secs") or 0))
-    rows = sorted(({"tool": n, "calls": len(s), "seconds": round(sum(s), 1), "mean": round(sum(s) / len(s), 2)} for n, s in per.items()),
+        presses[r.get("name", "?")] += int(r.get("presses") or 0)
+        frames[r.get("name", "?")] += int(r.get("frames") or 0)
+    rows = sorted(({"tool": n, "calls": len(s), "seconds": round(sum(s), 1), "mean": round(sum(s) / len(s), 2),
+                    "presses": presses[n], "mean_presses": round(presses[n] / len(s), 1), "frames": frames[n]} for n, s in per.items()),
                   key=lambda x: -x["seconds"])
     slow = sorted(tools, key=lambda r: -float(r.get("secs") or 0))[:top]
-    return {"total_calls": len(tools), "per_tool": rows,
+    # the calls that cost the most button presses (the press-waste audit's measure): older runs have no `presses` field
+    costly = sorted((r for r in tools if r.get("presses")), key=lambda r: -int(r.get("presses") or 0))[:top]
+    return {"total_calls": len(tools), "per_tool": rows, "total_presses": sum(presses.values()),
             "slowest": [{"tool": r.get("name"), "args": (r.get("args") or "")[:80], "secs": round(float(r.get("secs") or 0), 1), "t": r.get("t"),
-                         "result": (r.get("result") or "")[:100]} for r in slow]}
+                         "result": (r.get("result") or "")[:100]} for r in slow],
+            "costliest": [{"tool": r.get("name"), "args": (r.get("args") or "")[:80], "presses": int(r.get("presses") or 0), "frames": int(r.get("frames") or 0), "t": r.get("t"),
+                           "result": (r.get("result") or "")[:100]} for r in costly]}
 
 
 def refusals(recs: list[dict], top: int = 10) -> dict:
@@ -188,9 +197,13 @@ def render(report: dict, title: str = "") -> str:
     out.append(f"Timeline: {t['steps']} steps in {t['seconds']} s · ended: {t['end_reason'] or 'no end record (crashed / still running)'} · badges {t['start_badges']} -> {t['end_badges']}")
     out.append(f"  battles {t['battle_starts']} started, outcomes {t['battles'] or '—'} · catches {t['catches']} · level-ups {t['level_ups']} · new towns {t['new_towns']}"
                f" · blackouts {t['blackouts']} · checkpoints {t['checkpoints']} · watchdog stops {t['watchdog_stops']} · stuck ratio {t['stuck_ratio']}")
-    out.append(f"\nTools: {tools['total_calls']} calls")
+    out.append(f"\nTools: {tools['total_calls']} calls" + (f", {tools['total_presses']} button presses" if tools.get("total_presses") else ""))
     for r in tools["per_tool"][:12]:
-        out.append(f"  {r['tool']:<20} {r['calls']:>5} calls  {r['seconds']:>8} s  (mean {r['mean']} s)")
+        out.append(f"  {r['tool']:<20} {r['calls']:>5} calls  {r['seconds']:>8} s  (mean {r['mean']} s)" + (f"  {r['presses']:>6} presses (mean {r['mean_presses']})" if r.get("presses") else ""))
+    if tools.get("costliest"):
+        out.append("  costliest (button presses):")
+        for s in tools["costliest"]:
+            out.append(f"    {s['presses']:>6} presses {s['frames']:>7} f  {s['tool']}({s['args']}) at t={s['t']}  -> {s['result']}")
     if tools["slowest"]:
         out.append("  slowest:")
         for s in tools["slowest"]:

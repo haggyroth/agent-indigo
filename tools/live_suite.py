@@ -32,7 +32,7 @@ EXEMPT = (
     "docs/*", "*.md", "LICENSE", ".gitignore", ".env.example", ".github/*", ".claude/*",
     "pyproject.toml", "requirements-test.txt",
     "tests/test_*.py", "tests/conftest.py",
-    "tools/live_suite.py", "tools/gen_*.py", "tools/analyze_run.py", "tools/bench_reads.py", "tools/prune_logs.py", "tools/ra_sync.py", "tools/reset_journal.py",
+    "tools/live_suite.py", "tools/gen_*.py", "tools/analyze_run.py", "tools/trace_presses.py", "tools/bench_reads.py", "tools/prune_logs.py", "tools/ra_sync.py", "tools/reset_journal.py",
 )
 
 
