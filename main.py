@@ -577,7 +577,7 @@ def _handle_blackout(run: _RunState, state: GameState, mgba, reader: LeafGreenRe
     # Announce ONCE per blackout, not every tick while the party stays fainted.
     if not run.blackout_active:
         run.blackout_active = True
-        events.emit("blackout", "BLACKOUT — all party fainted")
+        events.blackout("BLACKOUT — all party fainted")
         try:                                  # a loss INSIDE a gym is remembered: challenge_leader won't be re-tried until the team grows
             from knowledge.map_graph import MAP_KIND
             here = reader.read_current_map()

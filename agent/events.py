@@ -34,7 +34,7 @@ STYLE = {
 }
 
 _S: dict = {"console": None, "run_log": None, "level": 1, "t0": time.time(), "last": None, "party": None,
-            "badges": None, "battle": None, "hooks": [], "achv": None}
+            "badges": None, "battle": None, "hooks": [], "achv": None, "blackout": False}
 _RECENT: deque = deque(maxlen=300)
 COUNTS: Counter = Counter()
 OUTCOMES: Counter = Counter()        # battle outcome label -> count, this run (won / lost / fled / caught / …)
@@ -44,7 +44,7 @@ TRAINER_WINS: Counter = Counter()    # {"n": trainer battles won this run}
 def configure(console=None, run_log=None, level: str = "events") -> None:
     """Turn printing on (console) and run-log recording on. Called once by main."""
     _S.update(console=console, run_log=run_log, level=LEVELS.get(str(level).lower(), 1), t0=time.time(),
-              party=None, badges=None, battle=None, hooks=[], achv=None)
+              party=None, badges=None, battle=None, hooks=[], achv=None, blackout=False)
     COUNTS.clear()
     OUTCOMES.clear()
     TRAINER_WINS.clear()
@@ -81,6 +81,16 @@ def stats_line(stats: dict | None = None) -> str:
 
 def recent(kind: str | None = None) -> list[dict]:
     return [e for e in _RECENT if kind is None or e["kind"] == kind]
+
+
+def blackout(text: str = "BLACKOUT — all party fainted") -> bool:
+    """Announce a whiteout ONCE. Two observers can see the same one — main's per-tick check (a poison faint on the field, a loss between tools) and the battle observer (a loss INSIDE a skill
+    call such as quest / grind, which main's check never sees: a chain run reported 7 blackouts for 57 lost League battles) — so it is armed until the party is next seen alive."""
+    if _S["blackout"]:
+        return False
+    _S["blackout"] = True
+    emit("blackout", text)
+    return True
 
 
 def on_battle_end(fn) -> None:
@@ -221,6 +231,8 @@ def _observe_party(reader) -> None:
     party = list(reader.read_party())
     if not party or not all(_plausible(p) for p in party):       # a battle-load / transition frame can read as garbage
         return
+    if any(p.current_hp > 0 for p in party):
+        _S["blackout"] = False                                   # somebody is standing: the next wipe is a new whiteout
     new = {p.personality: p for p in party if getattr(p, "personality", 0)}
     old = _S["party"]
     _S["party"] = new
@@ -323,6 +335,8 @@ def _observe_battle(reader) -> None:
         OUTCOMES[outcome] += 1
         if cur["trainer"] and outcome == "won":
             TRAINER_WINS["n"] += 1
+        if wiped:
+            blackout(f"BLACKOUT — lost to {cur['foe'] or 'the foe'}")
         if cur["announced"]:
             emit("battle_end", f"{outcome} vs {cur['foe']}", outcome=outcome, trainer=cur["trainer"], foe=cur["foe"])
         else:                                        # never saw the menu (fled / ended inside one call)

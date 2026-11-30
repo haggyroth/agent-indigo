@@ -6,6 +6,9 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 ## [Unreleased]
 
 ### Fixed
+- The run stats' `blackouts` count is real: a whiteout is now announced by the battle observer too (a battle that ends with the whole party fainted), not only by main's per-tick check, which never saw a loss INSIDE a skill call (`quest`, `grind`). A scripted chain run reported 7 blackouts for 57 lost League battles. One whiteout seen by both observers still counts once (`events.blackout`, re-armed when the party is next seen standing).
+
+### Fixed
 - `grind()` with no level balances to the League's depth floor once all eight badges are won, so it no longer says "Party is balanced" while `quest('elite_four')` says "only 2 of your team are L58+". It used top − 7 (and the next gym's level), which sat below the wall's floor once `LEAGUE_LOSS_RULE=wall` raised it — a chain run alternated the two calls until the stall detector ended it. The scripted chain policy also trains the ace to the level a refusal names ("your best Pokémon is L63 (L66 recommended)" → `grind(66)`) instead of a plain `grind()`, which keeps the ace out.
 
 ### Fixed
