@@ -5,6 +5,9 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Fixed
+- An LLM endpoint that answers HTTP 200 with no completion in it no longer crashes the loop with `'NoneType' object is not subscriptable` once per tick. The classic case is an `LLM_BASE_URL` without `/v1` (LM Studio answers `{"error": "Unexpected endpoint or method"}`): the run now stops at once and says the URL is probably missing `/v1`. Any other empty answer (a proxy whose upstream failed) is retried with the usual backoff. `config.py` also warns at startup when the base URL has no path.
+
 ## [0.34.0] - 2026-11-30
 
 The live suite runs in parallel (25 → 8 minutes), and chasing why the scripted chain loses the League 44–57 times turned up three real bugs: the League's level wall could strand the player inside a sealed room, `grind()` could call a team "balanced" while the wall said "not ready", and the run stats undercounted blackouts. Measured and left alone: heal trips are 3% of a chain run's time, the League's presses show no waste, and `LEAGUE_LOSS_RULE=wall` does not help the model-free chain (the default `advise` stays).

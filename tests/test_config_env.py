@@ -70,3 +70,18 @@ def test_everything_else_is_not_local(url):
 def test_only_the_host_is_ever_shown():
     assert config.endpoint_host("https://user:s3cret@api.vendor.com:8443/v1?api-key=abc123") == "api.vendor.com"
     assert "s3cret" not in config.endpoint_host("https://user:s3cret@api.vendor.com/v1") and config.endpoint_host("???") == ""
+
+
+@pytest.mark.parametrize("url,bare", [("http://127.0.0.1:1234", True), ("http://localhost:11434/", True), ("https://api.openai.com", True),
+                                      ("http://127.0.0.1:1234/v1", False), ("https://openrouter.ai/api/v1", False), ("", False)])
+def test_a_base_url_without_a_path_is_flagged(url, bare):
+    import config
+    assert config.lacks_api_path(url) is bare
+
+
+def test_a_bare_base_url_warns_at_startup_without_printing_credentials(reload_config, capsys):
+    reload_config(LLM_BASE_URL="http://user:secret@127.0.0.1:1234")
+    err = capsys.readouterr().err
+    assert "/v1" in err and "127.0.0.1" in err and "secret" not in err
+    reload_config(LLM_BASE_URL="http://127.0.0.1:1234/v1")
+    assert "has no path" not in capsys.readouterr().err
