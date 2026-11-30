@@ -5,6 +5,10 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-11-29
+
+A button-press audit of the drivers on the real ROM and what came out of it: the Mart stops walking into its counter, `shop()` stops skipping items, a new game stops trying to leave Oak's lab thirteen times, `heal()`, `catch()` and `save_game` stop pressing keys the game drops (a Vermilion shop 160 → 90 presses, a whole new game 1,314 → 1,106, a heal at the counter 28 → 12); achievements print in the event stream; the model nicknames its starter and chooses each `.env` blank one at a time; two more Cable Club flakes are fixed; and the audit's tracer (`tools/trace_presses.py`) and per-tool press counts in `run.jsonl` ship so it can be repeated.
+
 ### Added
 - **A press tracer, and every tool call's cost in the run log.** The press-waste audit (see Fixed) was done with a throwaway tracer; it is now `game/press_trace.py` (`PressTracer`: wraps `tap` / `run_step` / `hold`, records the button, map / position / facing / context and a screen fingerprint before and after each press, and classifies it `move` / `turn` / `bump` / `noop` / `act`; passive reads only, because the drivers' own liveness probes tap keys and contaminate a trace) with a CLI, `python tools/trace_presses.py --fixture vermilion --tool shop --timeline`. `NativeMGBAClient` counts presses and frames (`press_count`, `frame_count`); each `tool` record in `run.jsonl` now carries `presses` and `frames`, and `python tools/analyze_run.py` reports presses per tool and the costliest calls (older logs simply have no cost columns). `tests/live/test_press_budgets_live.py` pins the audit's savings on the real ROM (a Vermilion shop ≤ 115 presses and no bump run over 3, a heal at the counter ≤ 18, `save_game` ≤ 22 with no Up) and checks the client's counters against the independent trace; `tests/test_press_trace.py` covers the classification, the counting and the run-log record. The README's live-suite count is 233.
 - **Achievements print in the event stream.** Local RetroAchievements tracking only reached the model's observation, the journal and the run's `end` record, so nothing showed in the terminal. An unlock is now a line of its own — `🏆 Achievement Unlocked - 'Humble Beginnings' - Defeat your rival in Professor Oak's Lab. - 1 Point (1 Point Total)` — in the terminal (even at `LOG_LEVEL=quiet`) and as an `achievement` record in `run.jsonl` (`title`, `points`, `total`). Several unlocks at once keep a running total; the first read of a run is only the baseline, so a loaded save does not replay what it already had; the total is the points of the achievements the agent's own checks say are earned, which need not match your real RetroAchievements account. The checklist is now read on every decision tick instead of every fifth (about 0.6 ms on a real state), so a line appears on the tick the unlock happens — the model's `★ Achievement unlocked` observation line follows on the next one. Checked on real fixtures: `route23_stuck` → `vr1f_wedged` prints `'Sharing Is Caring' … 5 Points (189 Points Total)`, matching `ra_progress.totals` (184 → 189).
@@ -2505,7 +2509,8 @@ A run from the title screen took the parcel from the Viridian Mart clerk and the
 - fix: removed unused imports and a duplicate move-type key that silently dropped an entry
 - fix(build): disabled setuptools auto-discovery so the cffi extension builds in CI
 
-[Unreleased]: https://github.com/haggyroth/agent-indigo/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/haggyroth/agent-indigo/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/haggyroth/agent-indigo/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/haggyroth/agent-indigo/compare/v0.31.2...v0.32.0
 [0.31.2]: https://github.com/haggyroth/agent-indigo/compare/v0.30.0...v0.31.2
 [0.30.0]: https://github.com/haggyroth/agent-indigo/releases/tag/v0.30.0
