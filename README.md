@@ -66,7 +66,7 @@ That makes runs fast (~50× real time, headless), reproducible (deterministic fr
 | **Knowledge** | Maps, warps, shops, encounters, learnsets, gym teams, trainer flags and puzzle routes *generated from the [pokefirered](https://github.com/pret/pokefirered) decompilation* by the scripts in `tools/`, not remembered from another game version — and CI regenerates every table to prove the checked-in files still match |
 | **Models** | Anything OpenAI-compatible **with tool calling** — LM Studio, Ollama or a cloud endpoint ([models](docs/models.md)) |
 | **Memory** | Per-save long-term journal and battle journal; emulator checkpoints you can resume ([details](docs/memory-and-logs.md)) |
-| **Quality** | About 1,500 hardware-free unit tests on Python 3.11–3.14, a 233-test live suite against the real ROM that is a required check on every merge, a model-free end-to-end run, and a goal-based eval harness ([testing](docs/testing.md)) |
+| **Quality** | About 1,500 hardware-free unit tests on Python 3.11–3.14, a 234-test live suite against the real ROM that is a required check on every merge, a model-free end-to-end run, and a goal-based eval harness ([testing](docs/testing.md)) |
 
 ## Quickstart
 
@@ -140,7 +140,7 @@ Some Pokémon only exist through trading: the four trade evolutions, and the ver
 Nothing in the test pipeline calls an LLM.
 
 - **Unit tests** (about 1,500, hardware-free) run in CI on Python 3.11, 3.12, 3.13 and 3.14, and fail if any test skips for a missing dependency. Alongside them: a macOS job that compiles the native binding and imports libmgba, and a job that regenerates every decomp-derived table from `pret/pokefirered` and fails on any difference.
-- **The live suite** (233 tests) replays real bugs against the real ROM from saved emulator states. It needs the ROM and local fixtures, so it cannot run in CI: `python tools/live_suite.py --changed origin/main --post-status` runs it (about 8 minutes on a 10-core Mac; about 25 with `--jobs 1`) and posts a `live-suite` commit status for the exact commit. `live-suite` is a **required check** on `main` — a PR that touches guarded code cannot merge until the status is posted, and the status refuses to post if anything was skipped or the tree is dirty. Fixtures are rebuilt from a starting save by `tools/make_live_fixtures.py` ([live CI](docs/live-ci.md)).
+- **The live suite** (234 tests) replays real bugs against the real ROM from saved emulator states. It needs the ROM and local fixtures, so it cannot run in CI: `python tools/live_suite.py --changed origin/main --post-status` runs it (about 8 minutes on a 10-core Mac; about 25 with `--jobs 1`) and posts a `live-suite` commit status for the exact commit. `live-suite` is a **required check** on `main` — a PR that touches guarded code cannot merge until the status is posted, and the status refuses to post if anything was skipped or the tree is dirty. Fixtures are rebuilt from a starting save by `tools/make_live_fixtures.py` ([live CI](docs/live-ci.md)).
 - **An end-to-end run without a model.** `python tools/scripted_run.py --goal clear --chain --state saves/live/route23_stuck.ss1` drives the real skills with a rule-based policy through the whole story chain. It reaches the Hall of Fame in 40–55 minutes of wall time, depending on machine load and on how many League fights it loses on the way (re-measured on v0.33.0, 2026-11-29). Where it stalls is where a model would too.
 - **Evals** (`python -m evals`) run the real decision loop against goals when you do want to measure a model.
 
