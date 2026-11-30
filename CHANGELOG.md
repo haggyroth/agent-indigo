@@ -5,6 +5,9 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Changed
+- Docs: the README's scripted-run time ("about 40 minutes") is now the measured 40–55 minutes, and `docs/live-ci.md` records the 2026-11-29 re-run — v0.32.0 reproduced the 2026-11-28 reference run's step and level-up counts exactly, and v0.33.0 also reaches the Hall of Fame.
+
 ## [0.33.0] - 2026-11-29
 
 A button-press audit of the drivers on the real ROM and what came out of it: the Mart stops walking into its counter, `shop()` stops skipping items, a new game stops trying to leave Oak's lab thirteen times, `heal()`, `catch()` and `save_game` stop pressing keys the game drops (a Vermilion shop 160 → 90 presses, a whole new game 1,314 → 1,106, a heal at the counter 28 → 12); achievements print in the event stream; the model nicknames its starter and chooses each `.env` blank one at a time; two more Cable Club flakes are fixed; and the audit's tracer (`tools/trace_presses.py`) and per-tool press counts in `run.jsonl` ship so it can be repeated.
