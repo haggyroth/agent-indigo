@@ -266,3 +266,47 @@ def test_the_unlock_goes_to_the_run_log():
     events.announce_achievements(_earned())
     events.announce_achievements(_earned(HUMBLE))
     assert records and records[0][1]["ev"] == "achievement" and records[0][1]["points"] == 1 and records[0][1]["total"] == 1
+
+
+# ── blackouts: counted wherever the whiteout is seen, once ───────────────────────────────────────────
+def test_a_lost_battle_is_a_blackout_even_when_main_loop_never_sees_the_wiped_party():
+    """A loss inside a skill call (quest / grind): only the battle observer sees it. A chain run reported 7 blackouts for 57 lost League battles."""
+    foe = NS(species_id=19, species_name="LORELEI", level=54, current_hp=100, max_hp=100)
+    r = FakeReader([mon(hp=20)], ctx=GameContext.IN_BATTLE, foe=foe, trainer=True)
+    events.observe(r)                                           # the fight starts
+    r.party = [mon(hp=0)]
+    r.ctx, r.outcome = GameContext.OVERWORLD, Addr.B_OUTCOME_LOST
+    events.observe(r)
+    assert texts("blackout") == ["BLACKOUT — lost to LORELEI L54"]
+    assert events.run_stats()["blackouts"] == 1 and events.run_stats()["battles"] == {"lost": 1}
+
+
+def test_one_whiteout_seen_by_both_observers_is_counted_once():
+    events.blackout("BLACKOUT — all party fainted")             # main's per-tick check
+    foe = NS(species_id=19, species_name="RATTATA", level=4, current_hp=14, max_hp=14)
+    r = FakeReader([mon(hp=0)], ctx=GameContext.IN_BATTLE, foe=foe)
+    events.observe(r)
+    r.ctx, r.outcome = GameContext.OVERWORLD, Addr.B_OUTCOME_LOST
+    events.observe(r)                                           # the battle observer sees the same whiteout
+    assert events.run_stats()["blackouts"] == 1
+
+
+def test_a_second_whiteout_after_the_party_was_healed_counts_again():
+    foe = NS(species_id=19, species_name="RATTATA", level=4, current_hp=14, max_hp=14)
+    for _ in range(3):
+        r = FakeReader([mon(hp=20)], ctx=GameContext.IN_BATTLE, foe=foe)
+        events.observe(r)                                       # a healthy party is seen: re-armed
+        r.party = [mon(hp=0)]
+        r.ctx, r.outcome = GameContext.OVERWORLD, Addr.B_OUTCOME_LOST
+        events.observe(r)
+    assert events.run_stats()["blackouts"] == 3
+
+
+def test_a_won_or_fled_battle_is_never_a_blackout():
+    foe = NS(species_id=19, species_name="RATTATA", level=4, current_hp=14, max_hp=14)
+    for code in (Addr.B_OUTCOME_WON, Addr.B_OUTCOME_RAN):
+        r = FakeReader([mon(hp=3)], ctx=GameContext.IN_BATTLE, foe=foe, outcome=code)
+        events.observe(r)
+        r.ctx = GameContext.OVERWORLD
+        events.observe(r)
+    assert events.run_stats()["blackouts"] == 0
