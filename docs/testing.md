@@ -22,11 +22,12 @@ CI runs the suite on Python 3.11–3.14 (and fails if any test skips for a missi
 
 ## Live tests (`tests/live/`)
 
-Each live test replays a bug found in a watched run against the **real ROM** through the in-process binding: load a fixture state, call the skill, assert on the game's memory. A bare `python -m pytest` does not collect them (`norecursedirs` in `pyproject.toml`); run them with `tools/live_suite.py` or an explicit `pytest tests/live`. They skip automatically when the binding, ROM or fixtures are missing, and a run with any skip is never attested.
+Each live test replays a bug found in a watched run against the **real ROM** through the in-process binding: load a fixture state, call the skill, assert on the game's memory. A bare `python -m pytest` does not collect them (`norecursedirs` in `pyproject.toml`); run them with `tools/live_suite.py` or an explicit `pytest tests/live`. They skip automatically when the binding, ROM or fixtures are missing, and a run with any skip is never attested. The suite is split by test across parallel pytest processes (`--jobs`), each with its own emulator, balanced by `tests/live/durations.json` (seconds per test from a reference run; a test missing from it is treated as quick). Regenerate it after the suite changes a lot: run `python -m pytest tests/live --junitxml=/tmp/live.xml`, then keep every test of 0.5 s or more, keyed `tests/live/<file>.py::<name>`.
 
 ```sh
 python tools/live_suite.py                                       # everything, with a preflight and a summary
 python tools/live_suite.py -k articuno                           # a subset (never attested)
+python tools/live_suite.py --jobs 1                              # one process, as before (default: min(6, cores - 2) processes in parallel)
 python tools/live_suite.py --changed origin/main --post-status   # only if the diff touches guarded code; then post the `live-suite` status for HEAD
 ```
 
