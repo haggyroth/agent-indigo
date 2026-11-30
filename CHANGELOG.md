@@ -5,18 +5,18 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
-### Fixed
-- The run stats' `blackouts` count is real: a whiteout is now announced by the battle observer too (a battle that ends with the whole party fainted), not only by main's per-tick check, which never saw a loss INSIDE a skill call (`quest`, `grind`). A scripted chain run reported 7 blackouts for 57 lost League battles. One whiteout seen by both observers still counts once (`events.blackout`, re-armed when the party is next seen standing).
+## [0.34.0] - 2026-11-30
 
-### Fixed
-- `grind()` with no level balances to the League's depth floor once all eight badges are won, so it no longer says "Party is balanced" while `quest('elite_four')` says "only 2 of your team are L58+". It used top − 7 (and the next gym's level), which sat below the wall's floor once `LEAGUE_LOSS_RULE=wall` raised it — a chain run alternated the two calls until the stall detector ended it. The scripted chain policy also trains the ace to the level a refusal names ("your best Pokémon is L63 (L66 recommended)" → `grind(66)`) instead of a plain `grind()`, which keeps the ace out.
-
-### Fixed
-- `quest('elite_four')` no longer refuses once you are INSIDE a League room. The level wall, the loss advice and the readiness warning guard the door; with `LEAGUE_LOSS_RULE=wall` the raised bar was also applied after Lorelei fell, in a room that has sealed behind you, so a chain run stood there looping `grind` / `quest` until the stall detector ended it.
+The live suite runs in parallel (25 → 8 minutes), and chasing why the scripted chain loses the League 44–57 times turned up three real bugs: the League's level wall could strand the player inside a sealed room, `grind()` could call a team "balanced" while the wall said "not ready", and the run stats undercounted blackouts. Measured and left alone: heal trips are 3% of a chain run's time, the League's presses show no waste, and `LEAGUE_LOSS_RULE=wall` does not help the model-free chain (the default `advise` stays).
 
 ### Changed
 - `tools/live_suite.py` runs the live suite in parallel: `--jobs N` (default `min(6, cores - 2)`) splits the tests across N pytest processes, each with its own emulator, balanced by the per-test seconds in `tests/live/durations.json`. A full run drops from about 25 minutes to 8 on a 10-core Mac (233/233 either way); attestation rules are unchanged (the merged result must be complete, green and skip-free). `--jobs 1` is the old single process.
 - Docs: the README's scripted-run time ("about 40 minutes") is now the measured 40–55 minutes, and `docs/live-ci.md` records the 2026-11-29 re-run — v0.32.0 reproduced the 2026-11-28 reference run's step and level-up counts exactly, and v0.33.0 also reaches the Hall of Fame.
+
+### Fixed
+- `quest('elite_four')` no longer refuses once you are INSIDE a League room. The level wall, the loss advice and the readiness warning guard the door; with `LEAGUE_LOSS_RULE=wall` the raised bar was also applied after Lorelei fell, in a room that has sealed behind you, so a chain run stood there looping `grind` / `quest` until the stall detector ended it.
+- `grind()` with no level balances to the League's depth floor once all eight badges are won, so it no longer says "Party is balanced" while `quest('elite_four')` says "only 2 of your team are L58+". It used top − 7 (and the next gym's level), which sat below the wall's floor once `LEAGUE_LOSS_RULE=wall` raised it — a chain run alternated the two calls until the stall detector ended it. The scripted chain policy also trains the ace to the level a refusal names ("your best Pokémon is L63 (L66 recommended)" → `grind(66)`) instead of a plain `grind()`, which keeps the ace out.
+- The run stats' `blackouts` count is real: a whiteout is now announced by the battle observer too (a battle that ends with the whole party fainted), not only by main's per-tick check, which never saw a loss INSIDE a skill call (`quest`, `grind`). A scripted chain run reported 7 blackouts for 57 lost League battles. One whiteout seen by both observers still counts once (`events.blackout`, re-armed when the party is next seen standing).
 
 ## [0.33.0] - 2026-11-29
 
@@ -2522,7 +2522,8 @@ A run from the title screen took the parcel from the Viridian Mart clerk and the
 - fix: removed unused imports and a duplicate move-type key that silently dropped an entry
 - fix(build): disabled setuptools auto-discovery so the cffi extension builds in CI
 
-[Unreleased]: https://github.com/haggyroth/agent-indigo/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/haggyroth/agent-indigo/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/haggyroth/agent-indigo/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/haggyroth/agent-indigo/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/haggyroth/agent-indigo/compare/v0.31.2...v0.32.0
 [0.31.2]: https://github.com/haggyroth/agent-indigo/compare/v0.30.0...v0.31.2
