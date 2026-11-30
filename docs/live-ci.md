@@ -68,7 +68,7 @@ decision with the real skills (`quest()` for each open beat, `grind` / `heal` / 
     python tools/scripted_run.py --goal clear --chain --state saves/live/route23_stuck.ss1 --max-steps 6000 --max-wall 10800
 
 It boots from a COPY of the battery save (an in-game save must never overwrite the real one), writes a normal run log under `logs/scripted/` and ends with the scorecard. A clean run ends
-`reason='goal', passed=True` on the Hall of Fame map (1, 80). Reference run, 2026-11-28, from `route23_stuck`: **passed — 1,937 steps, 74 level-ups, 5 blackouts, 41 min**. A run that ends
+`reason='goal', passed=True` on the Hall of Fame map (1, 80). Reference run, 2026-11-28, from `route23_stuck`: **passed — 1,937 steps, 74 level-ups, 5 blackouts, 41 min**; v0.32.0 reproduced those step and level-up counts exactly on 2026-11-29 (48 min, two runs sharing the machine), and v0.33.0 passed too — 1,442 steps, 96 level-ups, 7 blackouts, 54 min. A run that ends
 `reason='stalled'` names the beat and the last result: that is where a model would stall too. The three things it found and fixed on 2026-11-28, after the Level wall made the League un-skippable:
 
 - its progress check counted only badges / maps / levels, so a grind toward the L46 bar (experience long before a level) tripped the 40-call stall → the party's total experience, in 1,000-point steps, counts (`read_party_exp`);
