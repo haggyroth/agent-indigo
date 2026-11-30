@@ -218,19 +218,24 @@ class QuestMixin:
             return f"Not yet — Fly first. {_FLY_HINT}"              # a gate, not a warning: the cave has no way home without it
         from config import LEAGUE_LOSS_BUMP, LEAGUE_LOSS_RULE
         from knowledge.beat_readiness import hard_wall, loss_advice, readiness
+        from knowledge.league_rooms import LEAGUE_ROOM_MAPS
+        # The level wall and the readiness advice guard the League's DOOR. Once inside a room there is nothing to be ready for: the rooms are sealed, the only ways on are to win or to
+        # lose, and refusing there strands the player (a chain run under LEAGUE_LOSS_RULE=wall beat Lorelei, stood in her room under the raised bar and looped grind / quest until the stall detector ended it).
+        inside_league = beat.key == "elite_four" and tuple(self.reader.read_current_map()) in LEAGUE_ROOM_MAPS
         losses = int(self.ltm.data.get("league_losses", 0)) if beat.key == "elite_four" and not rematch else 0
-        if (wall := "" if rematch else hard_wall(beat.key, self.reader.read_party(), losses, LEAGUE_LOSS_BUMP, LEAGUE_LOSS_RULE)):
-            return wall                                          # the League's level wall: every call, no "go anyway" (a run threw itself at it eleven times)
-        if beat.key == "elite_four" and (advice := loss_advice(self.reader.read_party(), losses, LEAGUE_LOSS_BUMP, LEAGUE_LOSS_RULE)):
-            if LEAGUE_LOSS_RULE == "wall":
-                return advice
-            if f"elite_four:loss{losses}" not in self._ready_warned:
-                self._ready_warned.add(f"elite_four:loss{losses}")      # once per loss count: encouraged, never forced — the next call goes ahead
-                return advice
-        rkey = "elite_four_rematch" if rematch else beat.key
-        if rkey not in self._ready_warned and (warn := readiness(rkey, self.reader.read_party(), self._bag_or_none())):
-            self._ready_warned.add(rkey)                # once per beat: a second call (or a resumed one) goes ahead
-            return warn
+        if not inside_league:
+            if (wall := "" if rematch else hard_wall(beat.key, self.reader.read_party(), losses, LEAGUE_LOSS_BUMP, LEAGUE_LOSS_RULE)):
+                return wall                                      # the League's level wall: every call, no "go anyway" (a run threw itself at it eleven times)
+            if beat.key == "elite_four" and (advice := loss_advice(self.reader.read_party(), losses, LEAGUE_LOSS_BUMP, LEAGUE_LOSS_RULE)):
+                if LEAGUE_LOSS_RULE == "wall":
+                    return advice
+                if f"elite_four:loss{losses}" not in self._ready_warned:
+                    self._ready_warned.add(f"elite_four:loss{losses}")      # once per loss count: encouraged, never forced — the next call goes ahead
+                    return advice
+            rkey = "elite_four_rematch" if rematch else beat.key
+            if rkey not in self._ready_warned and (warn := readiness(rkey, self.reader.read_party(), self._bag_or_none())):
+                self._ready_warned.add(rkey)                # once per beat: a second call (or a resumed one) goes ahead
+                return warn
         return {"ss_ticket": self._get_ss_ticket, "cut": self._get_cut, "surf": self._get_surf,
                 "strength": self._get_strength, "coin_case": self._get_coin_case,
                 "rocket_hideout": self._get_silph_scope, "tea": self._get_tea, "pokemon_tower": self._get_pokemon_tower,
