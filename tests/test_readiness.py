@@ -24,8 +24,8 @@ def test_a_lone_ace_is_not_ready_for_victory_road_but_a_deep_team_is():
 
 
 def test_a_low_ace_is_reported_with_the_recommended_level():
-    out = readiness("silph_co", team(30, 29, 29, 28))
-    assert "best Pokémon is L30 (L38 recommended)" in out and "only" not in out
+    out = readiness("silph_co", team(30, 29, 29, 28, 27))
+    assert "best Pokémon is L30 (L40 recommended)" in out and "only 0 of your team are L32+ (4 recommended)" in out
 
 
 def test_beats_without_a_requirement_and_empty_parties_never_warn():

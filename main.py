@@ -462,6 +462,11 @@ def _record_battle(s: dict, run: "_RunState", reader: LeafGreenReader,
             owned = None
         if owned is not None:
             run.prev_dex_owned = owned
+    if s["outcome"] == "lost" and s.get("map"):
+        from knowledge.beat_readiness import beat_for_map
+        if (beat := beat_for_map(s["map"])):
+            n = ltm.add_beat_loss(beat)
+            events.emit("note", f"lost in {beat} (#{n}) — a second loss raises its level bar", log=False)
     foe = (s.get("foe_name") or "").upper().strip()
     bits = [f"{'trainer' if s['trainer'] else 'wild'} {s.get('foe_name') or '?'}", s["outcome"]]
     if s.get("wiped"):

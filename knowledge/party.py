@@ -172,6 +172,33 @@ def boss_lead(party) -> int | None:
     return max(able, key=lambda ip: (ip[1].level, -ip[0]))[0] if able else None
 
 
+def story_boss_lead(party, boss: str, player_starter: str = "") -> int | None:
+    """Slot of the Pokémon that should lead a STORY boss that is not a Gym Leader (the rival at Silph Co., Giovanni: knowledge.story_bosses): the healthy attacker whose moves hit its party hardest
+    and who takes least from its types (the foes' own types stand in for their moves), among the Pokémon within 10 levels of the top — the L26 Beedrill `travel_lead` had in front must not
+    meet an L37 Pidgeot. Falls back to `boss_lead` for an unknown boss."""
+    from game.constants import SPECIES_NAMES
+    from knowledge.story_bosses import boss_team
+    from knowledge.team import _attack_mult, _damaging_move_types, _types
+    ids = {name: sid for sid, name in SPECIES_NAMES.items()}
+    foes = [ids[n] for n, _l in boss_team(boss, player_starter) if n in ids]
+    able = [(i, p) for i, p in enumerate(party) if _can_lead(p)]
+    if not able:
+        return None
+    if not foes:
+        return boss_lead(party)
+    top = max(p.level for _i, p in able)
+    near = [(i, p) for i, p in able if p.level >= top - 10] or able
+    theirs = [t for sid in foes for t in _types(sid)]
+
+    def score(item):
+        i, p = item
+        mine = _damaging_move_types(p)
+        off = sum(min(4.0, max((_attack_mult(a, _types(sid)) for a in mine), default=0.5)) for sid in foes) / len(foes)
+        taken = sum(_attack_mult(t, _types(p.species_id)) for t in theirs) / len(theirs) if theirs else 1.0
+        return (2.0 * off - 1.5 * taken + 0.05 * p.level, p.level, -i)
+    return max(near, key=score)[0]
+
+
 def boss_lead_vs(party, trainer: str) -> int | None:
     """Slot of the Pokémon that should lead against `trainer` (a gym leader, an Elite Four member, "Gary"): the healthy attacker whose moves hit the trainer's team hardest and who takes the least from
     the trainer's attack types, the level a small tiebreak — not simply the highest level. A Charizard leading Lorelei's Water / Ice team eats a super-effective hit on turn one; a Pikachu hits

@@ -17,6 +17,7 @@ DEFAULTS = {
     "total_battles": 0,   "battles_won": 0,
     "battles_lost": 0,
     "battles_fled": 0,    "battles_caught": 0,
+    "beat_losses": {},    # story beat -> whiteouts inside it (Silph Co., the Hideout, the Tower…): a 2nd loss raises its level bar and removes "call again to go anyway"
     "league_losses": 0,   # whiteouts in the Elite Four's rooms (the optional LEAGUE_LOSS_RULE raises the recommended levels per loss)
     "saved_badges": None, "saved_battles": 0,    # badges / battles when the game was last saved to the cartridge (save_game)
     "gym_losses": {},     # {"bank/id": party level total} — a blackout inside a gym blocks challenge_leader until the team grows (main._handle_blackout)
@@ -151,6 +152,16 @@ class LongTermMemory:
         if dropped:
             self.save()
         return dropped
+
+    def add_beat_loss(self, key: str) -> int:
+        """One more whiteout inside story beat `key`'s area; returns the running count."""
+        losses = self.data.setdefault("beat_losses", {})
+        losses[key] = int(losses.get(key, 0)) + 1
+        self.save()
+        return losses[key]
+
+    def beat_losses(self, key: str) -> int:
+        return int((self.data.get("beat_losses") or {}).get(key, 0))
 
     def add_league_loss(self) -> int:
         """One more whiteout in the Elite Four's rooms; returns the running count."""

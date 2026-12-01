@@ -86,6 +86,7 @@ class SilphMixin:
         if not self.reader.read_flag(FLAG_RESCUED_FUJI):
             return "A Rocket guard blocks Silph Co.'s door until Mr. Fuji is rescued from Pokémon Tower 7F: quest('pokemon_tower')."
         stuck, last = 0, None
+        led: set = set()                                                      # the bosses whose lead is already set this call
         for _ in range(120):
             if (b := self._hideout_fight(call, "Silph Co.", auto_trainers)):
                 return b
@@ -100,6 +101,12 @@ class SilphMixin:
                 if (msg := self._hideout_travel("Silph Co. 1F", route.SILPH_1F, call, auto_trainers)):
                     return msg
                 continue
+            if stage == "the Lapras" and here == route.SILPH_7F and "rival" not in led:
+                led.add("rival")
+                self._set_story_boss_lead("rival_silph")                      # the rival's trigger tiles sit beside the Lapras worker: the best matchup meets him, not the XP-share laggard
+            elif stage == "Giovanni" and here == route.SILPH_11F and "giovanni" not in led:
+                led.add("giovanni")
+                self._set_story_boss_lead("giovanni_silph")
             pos = tuple(self.reader.read_player_pos())
             opened = self._silph_open_flags()
             actions = route.plan(here, pos, opened, route.reach(goal), has_key)

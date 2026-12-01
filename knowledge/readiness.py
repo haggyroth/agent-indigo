@@ -14,6 +14,7 @@ HURT_FRACTION = 0.5        # any member below this → heal
 LEAD_FRACTION = 0.6        # the lead matters more
 MIN_TEAM = 4               # below this, keep catching
 MIN_BALLS, MIN_POTIONS = 5, 3
+TRAINER_FIRST_LEVEL = 28   # from this top level the grass near the towns pays almost nothing: the train advice names the roads' trainers (knowledge.trainer_xp)
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,7 @@ FLAG_POKEDEX = 0x829            # FLAG_SYS_POKEDEX_GET: Oak has the parcel — t
 
 
 def assess(party, balls: int = 0, potions: int = 0, money: int = 0, gyms_beaten=(), dex=None, tms=None,
-           boxes=None, save_due: str = "", pokedex: bool = True) -> list[Need]:
+           boxes=None, save_due: str = "", pokedex: bool = True, trainer_hint: str = "") -> list[Need]:
     """What to sort out before travelling on. `pokedex=False` is the opening (before Oak's Pokédex): the Viridian Mart sells nothing, Oak hands out the first Poké Balls, Brock is far away and
     the road north is shut — so the only advice is to heal. (A watched new-game run read "shop(), catch more, grind(13) first" at the Mart, shopped fruitlessly a dozen times and then
     grinded on Route 22 instead of taking the parcel to Oak.)"""
@@ -97,14 +98,15 @@ def assess(party, balls: int = 0, potions: int = 0, money: int = 0, gyms_beaten=
     if lag:
         top = max(p.level for p in party)
         names = ", ".join(f"{p.nickname or p.species_name} L{p.level}" for _, p in lag)
-        needs.append(Need("should", "train", f"{names} trail the top L{top} by more than 7 levels — grind() with no level trains them"))
+        fix = "grind() with no level trains them" + (f" — but at L{top} " + trainer_hint if trainer_hint and top >= TRAINER_FIRST_LEVEL else "")
+        needs.append(Need("should", "train", f"{names} trail the top L{top} by more than 7 levels — {fix}"))
 
     tgt = next_gym_target(gyms_beaten)
     top_level = max((p.level for p in party), default=0)
     if tgt and top_level < tgt[1]:
         how = (f"grind({tgt[1]}) first" if top_level < 30 else
                "wild grass gives an ace this strong almost no XP: balance the weaker members with grind() (no level) and level the "
-               "ace on trainers / dungeons (grind(N) is refused when no open grass reaches that level)")
+               "ace on trainers / dungeons (grind(N) is refused when no open grass reaches that level)" + (f" — {trainer_hint}" if trainer_hint else ""))
         needs.append(Need("should", "level", f"{tgt[0]}'s gym is next (ace L{GYM_ACE_LEVEL.get(tgt[0], '?')}): "
                                              f"your best is L{top_level} — {how}"))
     if not blocking(needs):

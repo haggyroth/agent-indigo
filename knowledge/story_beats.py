@@ -342,14 +342,28 @@ def missing_needs(beat: Beat, status: dict) -> list:
     return [BY_KEY[n] for n in beat.needs if status.get(n) != "done"]
 
 
-def story_line(status: dict) -> str:
-    """One line for the observation: the next required beat (and how), or '' when the chain is finished."""
+# Open from the chain's point of view, but a harder fight than the road the story points at: Silph Co. (the rival's L35-40 team, then Giovanni) before the Soul Badge sent a watched run into the
+# same rival fight six times while Koga's road (50 trainers on Routes 12-15) went untouched.
+PREFER_AFTER: dict[str, str] = {"silph_co": "koga"}
+
+
+def story_line(status: dict, party=None) -> str:
+    """One line for the observation: the next required beat (and how), or '' when the chain is finished. The beats that are also open are named with what holds them back
+    (`party` given: the level shortfall for that beat), and a beat in PREFER_AFTER stays off the list until its earlier beat is done."""
     ready = next_beats(status)
     if not ready:
         return ""
     b = ready[0]
     how = f"quest('{b.driver}')" if b.driver else f"quest('{b.key}') for the plan"
-    more = f" (also open: {', '.join(x.key for x in ready[1:3])})" if len(ready) > 1 else ""
+    others = [x for x in ready[1:] if status.get(PREFER_AFTER.get(x.key, ""), "done") == "done"]
+    notes = []
+    for x in others[:2]:
+        short = ""
+        if party:
+            from knowledge.beat_readiness import level_shortfall
+            short = "; ".join(level_shortfall(x.key, party))
+        notes.append(f"{x.key} — not ready: {short}" if short else x.key)
+    more = f" (also open: {', '.join(notes)})" if notes else ""
     return f"STORY NEXT: {b.title} — {b.where}. {how}{more}"
 
 

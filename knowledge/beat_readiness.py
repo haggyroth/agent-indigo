@@ -26,7 +26,7 @@ NEEDS: dict[str, Need] = {
     "rocket_hideout": Need(26, 20, 3, "about a dozen Rocket trainers (L20-29) and Giovanni", 5, 1),
     "pokemon_tower": Need(26, 20, 3, "your rival (~L25) and Gastly / Haunter / Cubone (L18-28)", 5, 2),
     "snorlax": Need(30, 22, 2, "a L30 Snorlax with a huge HP bar", 3, 0),
-    "silph_co": Need(38, 28, 3, "Rocket trainers L25-37, your rival, and Giovanni (L35-41)", 8, 2),
+    "silph_co": Need(40, 32, 4, "Rocket trainers L25-37, your rival (five Pokémon, L35-40, no heal between) and Giovanni (L35-41)", 8, 2),
     "pokemon_mansion": Need(34, 26, 3, "wild and trainer Pokémon L30-37 and the Fire-types that guard the Key", 6, 1),
     "victory_road": Need(42, 34, 4, "trainers and wild Pokémon L36-45", 10, 3),
     "elite_four": Need(54, 46, 5, "five back-to-back fights (Lorelei L51-56 … Lance L56-62, the Champion L53-65) with no healing between them", 12, 4),
@@ -150,6 +150,39 @@ def readiness(key: str, party, bag=None) -> str:
         parts.append(f"only {'; '.join(stock)} — shop() for Potions and Revives — Hyper Potions (¥1,200, +200 HP) and Revives are the best value; Hyper Potions are sold only in Saffron and Cinnabar, not at the Plateau (its clerk has Max Potions ¥2,500 and Full Restores ¥3,000), so shop() flies you to Saffron for them from the Plateau when you have the money (shop(sell=true) turns spare treasure into money)")
     quest = "elite_four" if key == REMATCH_KEY else key
     return f"Not ready for quest('{quest}'): " + "; and ".join(parts) + f". Call quest('{quest}') again to go anyway."
+
+
+BEAT_LOSS_BUMP = 2          # levels more per whiteout inside a story beat…
+BEAT_LOSS_CAP = 8           # …up to this many (the bar must stay reachable)
+
+
+def beat_for_map(map_key) -> str:
+    """The story beat whose area `map_key` belongs to ('' when it is none of the beats that have a Need): a whiteout there counts as a loss AT that beat."""
+    from knowledge.area_guide import area_for
+    area = area_for(map_key)
+    return area.key if area is not None and area.key in NEEDS and area.key not in HARD_LEVELS else ""
+
+
+def beat_need(key: str, losses: int) -> Need:
+    """`key`'s Need with the bar raised BEAT_LOSS_BUMP levels per whiteout inside it (best Pokémon and the depth floor), capped at BEAT_LOSS_CAP."""
+    base = NEEDS[key]
+    extra = min(BEAT_LOSS_CAP, max(0, int(losses)) * BEAT_LOSS_BUMP)
+    return Need(base.top + extra, base.floor + extra, base.depth, base.why, base.potions, base.revives)
+
+
+def loss_wall(key: str, party, losses: int, rule: str = "advise", trainer_hint: str = "") -> str:
+    """'' unless the party was beaten inside beat `key` (`losses` whiteouts) and still falls short of the RAISED bar: then the refusal, which no second call overrides — a watched run lost to
+    the Silph Co. rival six times in two runs, calling quest('silph_co') "again to go anyway" after every whiteout. LEAGUE_LOSS_RULE=off turns it off."""
+    if rule == "off" or losses <= 0 or key not in NEEDS or key in HARD_LEVELS:
+        return ""
+    need = beat_need(key, losses)
+    short = _shortfall(need, party)
+    if not short:
+        return ""
+    plural = "whiteout" if losses == 1 else "whiteouts"
+    return (f"Not ready for quest('{key}') — you have been beaten inside it {losses} {plural}, so the bar is up to L{need.top} for the best Pokémon and {need.depth} at L{need.floor}+: "
+            f"{'; '.join(short)}. Walking back in with the same team only repeats the fight. Train first: grind() with no level lifts the weaker members, grind({need.top}) the ace"
+            + (f"; {trainer_hint}" if trainer_hint else "") + f"; then call quest('{key}') again.")
 
 
 def recommendation(key: str) -> str:

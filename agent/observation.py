@@ -284,13 +284,14 @@ def _readiness_and_bag(t: Tick) -> list[str]:
             money = 0                              # (money only feeds the shop() need in readiness)
     due = save_note(d.get("badges_earned", 0), battles_total(d), d.get("saved_badges"), d.get("saved_battles", 0))
     opening = not _safe("pokedex_flag", lambda: r.read_flag(FLAG_POKEDEX), True)      # before Oak's Pokédex: the starter / rival / parcel phase
+    xp = _safe("trainer_xp", lambda: _trainer_xp_hint(r, party, d), "")
     block = readiness_render(readiness_assess(party, balls, pots, money, d.get("gyms_beaten", []),
-                                              dex=dex, tms=tms, boxes=boxes, save_due=due, pokedex=not opening))
+                                              dex=dex, tms=tms, boxes=boxes, save_due=due, pokedex=not opening, trainer_hint=xp))
     if block:
         out.append(block)
     if opening:
         out.append(_opening_line(t))
-    story = _safe("story", lambda: story_line(_story_status_for(t)), "")        # what the main story wants next (after Brock)
+    story = _safe("story", lambda: story_line(_story_status_for(t), party), "")        # what the main story wants next (after Brock)
     if story and (d.get("badges_earned", 0) >= 1 or opening):
         out.append(story)
         nxt = _safe("money", lambda: _next_beat_money(t, items), "")
@@ -682,6 +683,8 @@ def _loop_signals(t: Tick) -> list[str]:
     if visits >= 4 and t.overworld:
         out.append(f"REVISIT #{visits}: you have been at ({state.player_x},{state.player_y}) {visits} times — choose a "
                    "direction you have NOT tried recently")
+    if state.context.name == "TRANSITIONING":
+        out.append("TRANSITIONING: a fade, a warp, or the trainer is sending out its next Pokémon — advance_dialog() carries you through it; read_game_state / wait_frames only repeat the screen")
     if stm.stuck:
         ctx = state.context.name
         if ctx == "IN_BATTLE":
@@ -706,6 +709,14 @@ def _env_choice_note() -> str:
     left = [text for key, text in (("starter", "the starter"), ("name", "your name"), ("rival", "the rival's name")) if key not in chosen]
     rest = f" — you still choose {' and '.join(left)}" if left else ""
     return f". .env already chose: {', '.join(said)}{rest}; the game will still ask YOU to nickname the starter"
+
+
+def _trainer_xp_hint(reader, party, d) -> str:
+    """Where the trainers still worth fighting are (knowledge.trainer_xp), read from the game's own defeat flags."""
+    from knowledge.trainer_xp import hint
+    if not party:
+        return ""
+    return hint(max(p.level for p in party), int(d.get("badges_earned", 0)), reader.read_flag)
 
 
 def _new_game_hint() -> str:

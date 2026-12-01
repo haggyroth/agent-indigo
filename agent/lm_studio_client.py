@@ -639,9 +639,10 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                 # Clamp defensively — a model can ignore the schema's maximum and
                 # a huge/negative frame count would freeze the run (HTTP) or fast-
                 # forward the game thousands of steps (native).
-                frames = max(0, min(int(args.get("frames", 30)), 120))
+                asked = int(args.get("frames", 30))
+                frames = max(0, min(asked, 120))
                 self.mgba.tick(frames)
-                return f"Waited {frames} frames."
+                return f"Waited {frames} frames." + (f" (120 is the most per call — you asked for {asked}; call it again, or advance_dialog() / the tool you are waiting on.)" if asked > 120 else "")
             case "record_milestone":
                 ms_name = args.get("name", "")
                 if ms_name not in MILESTONES:
