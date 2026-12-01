@@ -280,11 +280,25 @@ def battle_idle_nudge(action_history: list[str], best_move: str | None, limit: i
             f"switch_pokemon). Do not press A or wait_frames.")
 
 
-def xp_share_hint(party, active_species: int, foe_level: int = 0) -> str:
+def xp_share_hint(party, active_species: int, foe_level: int = 0, grind_target: int = 0) -> str:
     """One line for model-driven battles: how to get XP into a lagging teammate. Gen III splits a kill's XP
     between every Pokémon that was on the field while the foe was out, so a weak mon that STARTS the fight and is
-    switched out on turn one still shares the XP — without taking a hit. '' when the team is balanced."""
-    from knowledge.party import lagging_mons, pick_finisher
+    switched out on turn one still shares the XP — without taking a hit. '' when the team is balanced.
+
+    `grind_target` > 0 means a grind(<level>) session is live: its goal is the BEST Pokémon at that level, so the line says to feed
+    the ace instead of pointing at the laggard. Both at once sent a watched run's model back and forth for 6,000 s (Zubat L8→L18,
+    the ace L17→L19, grind(20) never finished, Zubat fainted 12 times as the lead)."""
+    from knowledge.party import ace_index, lagging_mons, pick_finisher
+    if grind_target > 0:
+        ace = ace_index(party)
+        if ace is None or party[ace].level >= grind_target:
+            return ""
+        best = party[ace]
+        if best.species_id == active_species:
+            return (f"GRIND: grind({grind_target}) is raising {best.species_name} (L{best.level}, your best) — keep it fighting; "
+                    "a weaker lead takes the XP away from the goal.")
+        return (f"GRIND: grind({grind_target}) is raising {best.species_name} (L{best.level}, your best) — switch_pokemon('{best.species_name}') "
+                "so it earns this fight's XP.")
     lag = [(i, p) for i, p in lagging_mons(party) if p.current_hp > 0 and p.max_hp]
     if not lag:
         return ""
