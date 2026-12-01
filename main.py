@@ -599,6 +599,18 @@ def _handle_blackout(run: _RunState, state: GameState, mgba, reader: LeafGreenRe
     return True
 
 
+def _save_final_state(ckpt, reason: str, step: int, res: "EpisodeResult", llm_calls: int):
+    """Every way a run ends — the goal, a cap (MAX_STEPS / MAX_LLM_CALLS / TOKEN_BUDGET / wall clock), a stall, an error budget, an LLM refusal, Ctrl-C / SIGTERM — leaves
+    an emulator state behind: `final_<reason>_<step>.ss1` beside the checkpoints (with the journal snapshot), which `latest.json` points at, so `RESUME=latest` continues exactly
+    where the run stopped. Best effort: a failed save never changes how the run ends. The path, or None."""
+    if ckpt is None:
+        return None
+    try:
+        return ckpt.save(f"final_{reason}_{step:05d}", step, {"map": list(res.final_map), "badges": res.badges, "reason": reason, "llm_calls": llm_calls}, permanent=True)
+    except Exception:
+        return None
+
+
 def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str = "",
                 max_steps: int = 0, max_wall_s: float = MAX_WALL_SECONDS,
                 verbose: bool = True, run_log=None,
@@ -628,7 +640,7 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
     events.configure(console if verbose else None, rlog, LOG_LEVEL)
     events.on_battle_end(lambda s: _record_battle(s, run, reader, ltm, journal))
     ckpt = None
-    if getattr(rlog, "dir", None) and CHECKPOINT_EVERY > 0 and hasattr(mgba, "save_state_file"):
+    if getattr(rlog, "dir", None) and hasattr(mgba, "save_state_file"):      # (also with CHECKPOINT_EVERY=0: the run's final state below is always saved)
         from memory.checkpoints import CheckpointManager
         from memory import journals as _journals
         ckpt = CheckpointManager(rlog.dir / "checkpoints", mgba.save_state_file, CHECKPOINT_EVERY,
@@ -639,8 +651,11 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
 
     def _result(reason: str, passed: bool, s: Optional[GameState] = None) -> EpisodeResult:
         res = _result_inner(reason, passed, s)
-        rlog.event("end", **res.to_dict())
-        rlog.write_meta(result=res.to_dict())
+        final = _save_final_state(ckpt, reason, run.step_count, res, client.llm_calls)
+        if final and verbose:
+            console.print(f"[cyan]Final state saved: {final} — RESUME=latest continues from here.[/]")
+        rlog.event("end", **res.to_dict(), **({"final_state": str(final)} if final else {}))
+        rlog.write_meta(result=res.to_dict(), **({"final_state": str(final)} if final else {}))
         return res
 
     def _result_inner(reason: str, passed: bool, s: Optional[GameState] = None) -> EpisodeResult:
@@ -859,7 +874,7 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
                        llm_calls=client.llm_calls, tokens=client.total_tokens)
             if STATUS_EVERY and run.step_count and run.step_count % STATUS_EVERY == 0:
                 events.emit("status", _status_line(state, ltm, client, reader, run.step_count, t_start), major=False)
-            if ckpt:
+            if ckpt and CHECKPOINT_EVERY > 0:
                 saved = ckpt.maybe(run.step_count, state.badges, state.context.name,
                                    meta={"map": [state.map_bank, state.map_id], "badges": state.badges,
                                          "party": _party_brief(state), "llm_calls": client.llm_calls})
@@ -970,6 +985,14 @@ def main():
                     start_from_save=START_FROM_SAVE, use_vision=USE_VISION,
                     temperature=TEMPERATURE, started=time.strftime("%Y-%m-%d %H:%M:%S"))
     console.print(f"[cyan]Run log: {rlog.dir}[/]")
+    import signal
+
+    def _terminated(signum, frame):                                  # a kill / the app's Stop button: end like Ctrl-C does (progress saved, a final state written) instead of dying mid-frame
+        raise KeyboardInterrupt
+    try:
+        signal.signal(signal.SIGTERM, _terminated)
+    except (ValueError, OSError):                                    # not the main thread / no such signal: Ctrl-C still works
+        pass
     try:
         if RUN_GOAL == "completion":
             goal, desc = _completion_goal(rt), "Completion: the Hall of Fame, the Kanto Pokédex (151) and every side quest"

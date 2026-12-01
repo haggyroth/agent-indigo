@@ -717,7 +717,7 @@ class BattleMixin:
         OUTCOME = Addr.BATTLE_OUTCOME
         caught = False
         named = ""
-        menu_seen = 0
+        menu_seen = wobble_seen = 0
         for _ in range(60 if not nickname else 120):
             self._wait_idle()
             self.mgba.tick(10)
@@ -731,15 +731,17 @@ class BattleMixin:
             # which at the battle ACTION menu moves its cursor (BAG <-> RUN): after a broken-free ball
             # that bounced the cursor between Bag and Run for ~120 iterations. So skip it whenever the
             # action/move menu is actually up (a broken-free ball returns there).
-            at_menu = self.mgba.read32(Addr.BATTLE_CTRL_FUNC) in (
-                Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE, *Addr.SAFARI_MENU)
-            # A ball that broke free drops back to the action menu and stays there; a successful catch
-            # only FLICKERS through that menu value (≤ ~6 iterations, live-traced) before the Yes/No.
-            # So a long unbroken stretch at the menu with no catch means it broke free — stop waiting
-            # (this used to sit through all 60/120 iterations pressing B at the menu).
-            menu_seen = menu_seen + 1 if (at_menu and not caught) else 0
-            if menu_seen >= 10:                # (was 20) a catch only flickers through the menu for ≤ ~6 iterations. B is still pressed here: the controller value reads "menu" for a moment DURING the throw
-                break                        # text too, where B advances it — skipping those presses stalled five live catch tests
+            ctrl = self.mgba.read32(Addr.BATTLE_CTRL_FUNC)
+            at_menu = ctrl in (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE, *Addr.SAFARI_MENU)
+            # A ball that broke free drops back to the REAL action menu (0x0802E439 / the move menu / the Safari menu) and stays there. A successful catch parks the controller on
+            # the turn-1 action value (0x08030611) while the ball wobbles — 7 iterations at the usual pace, 9+ when an iteration is a little shorter (live-traced: the watched Gastly catch
+            # was judged "broke free" at the 10th, the game went on to ask 'Give a nickname?', and the next tool's A presses typed AAAAAAAA). So a verdict needs a long run at the
+            # real menu; the turn-1 value alone only counts when it lasts far longer than any wobble.
+            real_menu = ctrl in (Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE, *Addr.SAFARI_MENU)
+            menu_seen = menu_seen + 1 if (real_menu and not caught) else 0
+            wobble_seen = wobble_seen + 1 if (ctrl == Addr.CTRL_CHOOSE_ACTION and not caught) else 0
+            if menu_seen >= 10 or wobble_seen >= 30:      # B is still pressed up to here: the value reads "menu" for a moment DURING the throw text too, where B advances it — skipping those presses stalled five live catch tests
+                break
             if nickname and not at_menu and not named and self._battle_yesno_live():
                 named = self._give_nickname(nickname, species, taken)    # YES -> naming screen -> OK
                 continue
@@ -767,6 +769,10 @@ class BattleMixin:
                 return ("Gotcha! Caught the wild Pokémon — your party was full, so it was sent to the PC "
                         f"box — see pc('list'), and pc('swap') / pc('withdraw') to bring it into the team.{extra}")
             return f"Gotcha! Caught the wild Pokémon — it's on your team now.{extra}"
+        if (self.reader.detect_context() == GameContext.IN_BATTLE and not self.mgba.read8(OUTCOME)
+                and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE, *Addr.SAFARI_MENU)):
+            return ("The ball's result is still playing out — the game is not back at the action menu yet, so it did NOT break free (so far). Call advance_dialog() until it finishes "
+                    "(if it asks 'Give a nickname?', answer_prompt('yes') then enter_name('<name>'); or answer_prompt('no')). Do NOT use_move yet: its A presses would type into the prompt.")
         return ("It broke free! Weaken it more with use_move (bring its HP low, or "
                 "inflict a status like sleep), then catch() again.")
 

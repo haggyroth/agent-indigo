@@ -35,6 +35,8 @@ The reset backs the old files up next to them first.
 
 Every `CHECKPOINT_EVERY` ticks (default 20), and on every new badge, the agent saves an emulator state under `logs/runs/<timestamp>/checkpoints/` — rolling (the newest few are kept) plus a permanent one per badge. Each state has its journal snapshot beside it (`<state>.ss1.ltm.json`, and the battle journal when it is small). `latest.json` records the newest one, which is what `RESUME=latest` loads.
 
+Every way a run ends also leaves a **final state**, whatever `CHECKPOINT_EVERY` is: `final_<reason>_<step>.ss1` (the goal, `max_steps`, `max_llm_calls`, `token_budget`, `max_wall`, `stalled`, `error_budget`, `llm_error`, or `interrupted` for Ctrl-C and a plain kill). It is permanent, `latest.json` points at it, and the run's `meta.json` records its path as `final_state` — so `RESUME=latest` continues exactly where the run stopped.
+
 This is not the cartridge save. A checkpoint is an emulator state (exact frame, RAM and all); the in-game save (`save_game`) writes the battery save the game itself would load. Both can be used to start a run.
 
 ## Run logs
