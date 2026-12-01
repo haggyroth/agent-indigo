@@ -293,3 +293,37 @@ def test_run_episode_stops_with_llm_error_instead_of_spending_the_error_budget(m
     res = main.run_episode(rt, verbose=False, max_wall_s=0)
     assert res.reason == "llm_error" and not res.passed and res.steps == 0
     assert saved                                                    # progress was written before stopping
+
+
+# ── an HTTP-200 answer with no completion in it ───────────────────────────────────────────────────
+
+def _completion(**kw):
+    from openai.types.chat import ChatCompletion
+    return ChatCompletion.model_construct(**kw)
+
+
+def test_a_completion_with_choices_passes_through():
+    from agent.llm_retry import check_completion
+    ok = _completion(choices=[types.SimpleNamespace(message=None)])
+    assert check_completion(ok) is ok
+
+
+def test_lm_studios_unexpected_endpoint_body_is_fatal_and_names_the_missing_v1():
+    from agent.llm_retry import EmptyCompletion, check_completion
+    resp = _completion(choices=None, error="Unexpected endpoint or method. (POST /chat/completions)")
+    with pytest.raises(EmptyCompletion) as e:
+        check_completion(resp)
+    assert "Unexpected endpoint" in str(e.value)
+    assert "/v1" in fatal_reason(e.value) and not is_transient(e.value)
+
+
+def test_any_other_empty_completion_is_transient_and_backs_off():
+    from agent.llm_retry import EmptyCompletion, check_completion
+    for bad in (_completion(choices=None), _completion(choices=[])):
+        with pytest.raises(EmptyCompletion) as e:
+            check_completion(bad)
+        assert fatal_reason(e.value) is None and is_transient(e.value)
+    waits = []
+    calls = iter([_completion(choices=[]), _completion(choices=[1])])
+    got = call_with_retry(lambda: check_completion(next(calls)), tries=3, sleep=waits.append)
+    assert got.choices == [1] and waits == [2.0]

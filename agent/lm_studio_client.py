@@ -4,7 +4,7 @@ import json
 import time
 from openai import OpenAI
 from agent.usage import cached_prompt_tokens
-from agent.llm_retry import call_with_retry, fatal_reason, is_context_overflow, LLMFatalError
+from agent.llm_retry import call_with_retry, check_completion, fatal_reason, is_context_overflow, LLMFatalError
 from agent.tool_args import repair_args, signature
 from agent.tools import SAFARI_CONTEXT, tool_schema, tools_for, normalize_button
 from agent.history import (trim_messages, strip_control_tokens, split_think, estimate_tokens, strip_images, last_user_group, fit_to_budget)
@@ -302,11 +302,11 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
             raw_est = estimate_tokens(self.messages) + tool_tokens
             try:
                 resp = call_with_retry(
-                    lambda: self.llm.chat.completions.create(
+                    lambda: check_completion(self.llm.chat.completions.create(
                         model=MODEL_NAME, messages=self.messages, tools=tools, tool_choice="auto",
                         temperature=TEMPERATURE, max_tokens=MAX_TOKENS,
                         timeout=LLM_TIMEOUT or None,   # bound a single call (see config)
-                    ),
+                    )),
                     tries=LLM_RETRIES,
                     on_retry=lambda e, n, wait: events.emit("note", f"LLM call failed ({type(e).__name__}) — retry {n}/{LLM_RETRIES} in {wait:.0f}s", log=False),
                 )

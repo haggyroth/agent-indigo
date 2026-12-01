@@ -5,7 +5,7 @@ retries at one second apiece, so ~30 s of network trouble ended an hours-long ru
 backoff instead (2, 4, 8 … capped at 60 s); anything else — a 400, a bad key — still fails at once."""
 import time
 
-_TRANSIENT = ("APIConnectionError", "APITimeoutError", "RateLimitError", "InternalServerError")
+_TRANSIENT = ("APIConnectionError", "APITimeoutError", "RateLimitError", "InternalServerError", "EmptyCompletion")
 
 
 class LLMFatalError(Exception):
@@ -15,6 +15,24 @@ class LLMFatalError(Exception):
     def __init__(self, reason: str, cause: BaseException | None = None):
         super().__init__(reason)
         self.reason, self.cause = reason, cause
+
+
+class EmptyCompletion(Exception):
+    """The endpoint answered HTTP 200 but with no completion in it (`choices` missing or empty). LM Studio does this for a path it does not serve (`{"error": "Unexpected endpoint or method"}`
+    — an LLM_BASE_URL without /v1), and a proxy does it when its upstream failed. The SDK parses the error body into a ChatCompletion whose choices is None, which the loop then
+    crashed on (`'NoneType' object is not subscriptable`, once per tick, forever)."""
+
+
+def check_completion(resp):
+    """`resp` if it carries at least one choice; otherwise EmptyCompletion naming what the server said instead."""
+    if getattr(resp, "choices", None):
+        return resp
+    body = resp.model_dump() if hasattr(resp, "model_dump") else resp
+    said = ""
+    if isinstance(body, dict):
+        err = body.get("error") or (body.get("model_extra") or {}).get("error")
+        said = err.get("message", err) if isinstance(err, dict) else (err or "")
+    raise EmptyCompletion(f"the endpoint answered without a completion (no 'choices'){': ' + str(said)[:200] if said else ''}")
 
 
 _QUOTA_WORDS = ("insufficient_quota", "exceeded your current quota", "billing", "out of credits", "insufficient credits", "payment required")
@@ -45,6 +63,8 @@ def fatal_reason(exc: BaseException) -> str | None:
         return f"the endpoint refused the credentials (HTTP {code}) — check LLM_API_KEY"
     if code == 402 or (code == 429 and any(w in t for w in _QUOTA_WORDS)) or (code is None and "insufficient_quota" in t):
         return "the account's quota / billing is exhausted — retrying cannot help"
+    if isinstance(exc, EmptyCompletion) and "unexpected endpoint" in t:
+        return "the server does not serve this path — LLM_BASE_URL is probably missing its /v1 suffix (OpenAI-compatible servers answer under /v1, e.g. http://127.0.0.1:1234/v1)"
     if code == 404:
         return "the endpoint says the model or URL does not exist (HTTP 404) — check MODEL_NAME and LLM_BASE_URL"
     return None

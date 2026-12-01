@@ -186,6 +186,20 @@ else:
 LLM_API_KEY       = os.getenv("LLM_API_KEY", _api_key_default)
 
 
+def lacks_api_path(url: str) -> bool:
+    """A base URL with no path at all (`http://127.0.0.1:1234`): OpenAI-compatible servers (LM Studio, Ollama, OpenAI, OpenRouter …) answer under /v1 or similar, and LM Studio answers a bare
+    `/chat/completions` with HTTP 200 and an error body — so the run used to crash on every tick instead of saying what was wrong."""
+    try:
+        return bool(urlsplit(url or "").netloc) and urlsplit(url).path in ("", "/")
+    except ValueError:
+        return False
+
+
+if lacks_api_path(LLM_BASE_URL):
+    print(f"WARNING: LLM_BASE_URL (host {urlsplit(LLM_BASE_URL).hostname}) has no path — OpenAI-compatible servers answer under /v1 "
+          "(e.g. http://127.0.0.1:1234/v1); without it every request fails.", file=sys.stderr)
+
+
 def endpoint_host(url: str) -> str:
     """Just the host of an endpoint URL — what is safe to print (a URL may carry credentials: user:pass@host, ?api-key=…)."""
     try:
