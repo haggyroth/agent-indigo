@@ -106,6 +106,41 @@ def test_catch_vets_the_nickname_then_names_the_catch(live):
     assert any(p.nickname == "Mr. Zap!" for p in live.r.read_party())
 
 
+def _catch_at(live, monkeypatch, offset, settle=None, nickname="Smokey J"):
+    """Throw ONE ball at a 1-HP foe `offset` frames into the battle (the RNG moves with the frame, so each offset is a fixed outcome: 188 is a catch, 180 a ball that breaks free). `settle` = frames
+    the catch loop waits per iteration after the throw instead of its usual idle wait: a quicker loop sees the wobble phase in more iterations."""
+    live.load("threemon")
+    assert live.wild_battle()
+    live.set_foe_hp(1)
+    live.m.tick(offset)
+    if settle:
+        real, calls = live.c._wait_idle, {"n": 0}
+
+        def quick():
+            calls["n"] += 1
+            if calls["n"] <= 6:                                  # the bag + the throw: as usual
+                return real()
+            live.m.tick(settle)
+        monkeypatch.setattr(live.c, "_wait_idle", quick)
+    return live.c._catch(nickname)
+
+
+def test_a_catch_that_wobbles_for_many_iterations_is_not_called_broke_free(live, monkeypatch):
+    """The watched Gastly catch (2026-12-01): the loop gave up at 10 iterations on the turn-1 action value the controller shows WHILE the ball wobbles (7 at the usual pace, 9-10 a little
+    quicker), returned 'It broke free!', and the next tool's A presses answered 'Give a nickname?' Yes and typed AAAAAAAA. Only a long run at the real menu is a verdict now."""
+    out = _catch_at(live, monkeypatch, 188, settle=1)
+    assert "Gotcha" in out and "Smokey J" in out, out
+    assert any(p.nickname == "Smokey J" for p in live.r.read_party())
+
+
+def test_a_ball_that_really_broke_free_still_says_so_and_leaves_the_battle_usable(live, monkeypatch):
+    from game.constants import Addr
+    out = _catch_at(live, monkeypatch, 180, settle=1)
+    assert out.startswith("It broke free"), out
+    assert live.r.detect_context() == GameContext.IN_BATTLE and live.m.read8(Addr.BATTLE_OUTCOME) == 0
+    assert live.m.read32(Addr.BATTLE_CTRL_FUNC) in (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT)       # back at the menu: use_move works
+
+
 def test_naming_screen_page_comes_from_the_game_and_a_mixed_case_name_types(live, monkeypatch):
     """The keyboard page is read from the game's own struct (NAMING_PAGE), not counted: a mixed-case, spaced nickname crosses UPPER <-> lower
     pages and must land exactly; the page values the RAM read returned include both letter pages."""

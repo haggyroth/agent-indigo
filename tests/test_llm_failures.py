@@ -1,5 +1,6 @@
 """LLM failures are told apart (#372): fatal ones stop the run, a context overflow shrinks and resends, history is fitted to a token budget."""
 import types
+from pathlib import Path
 
 import pytest
 
@@ -327,3 +328,63 @@ def test_any_other_empty_completion_is_transient_and_backs_off():
     calls = iter([_completion(choices=[]), _completion(choices=[1])])
     got = call_with_retry(lambda: check_completion(next(calls)), tries=3, sleep=waits.append)
     assert got.choices == [1] and waits == [2.0]
+
+
+# ── every end of a run leaves a final emulator state ─────────────────────────────────────────────
+
+def _episode_rt(monkeypatch, tmp_path, step):
+    import main
+    from game.state import GameContext, GameState
+    from memory.short_term import ShortTermMemory
+    state = GameState(context=GameContext.OVERWORLD, badges=2, badge_bits=3, party=[], party_count=0, map_bank=3, map_id=0,
+                      player_x=1, player_y=1, screen_fading=False)
+    ltm = types.SimpleNamespace(data={"badges_earned": 2, "milestones": []}, save=lambda: None, add_town=lambda n: False, path=tmp_path / "ltm.json")
+    client = types.SimpleNamespace(
+        _in_evolution_scene=lambda: False, llm_calls=3, total_tokens=10, total_prompt_tokens=8, total_completion_tokens=2,
+        total_cached_tokens=0, run_log=None, _current_opponent="", step=step, set_system=lambda p: None,
+        capture_screenshot=lambda: None, _maintain_exp_share=lambda: None)
+    reader = types.SimpleNamespace(read_state=lambda: state, diff=lambda a, b: None, read_enemy_lead=lambda: None)
+    mgba = types.SimpleNamespace(tick=lambda *a: None, read32=lambda a: 0, save_state_file=lambda path: (open(path, "wb").write(b"STATE"), True)[1])
+    rt = main.AgentRuntime(mgba=mgba, reader=reader, client=client, ltm=ltm, stm=ShortTermMemory(),
+                           journal=types.SimpleNamespace(path=tmp_path / "journal.json"), tilemap=types.SimpleNamespace(refresh=lambda: None))
+    monkeypatch.setattr(main, "ERRORS_LOG", tmp_path / "errors.log")
+    monkeypatch.setattr(main, "apply_battle_style", lambda *a: False)
+    monkeypatch.setattr(main.events, "observe", lambda *a, **k: None)
+    monkeypatch.setattr(main, "_apply_progress", lambda *a, **k: None)
+    monkeypatch.setattr(main, "build_observation", lambda **k: "obs")
+    monkeypatch.setattr(main, "build_system_prompt", lambda *a, **k: "sys")
+    monkeypatch.setattr(main, "_handle_blackout", lambda *a, **k: False)
+    monkeypatch.setattr(main, "USE_VISION", False)
+    monkeypatch.setattr(main.time, "sleep", lambda s: None)
+    return main, rt
+
+
+@pytest.mark.parametrize("how, reason", [("interrupt", "interrupted"), ("refused", "llm_error"), ("max_steps", "max_steps")])
+def test_a_run_that_ends_or_is_cancelled_leaves_a_final_state_that_resume_latest_finds(monkeypatch, tmp_path, how, reason):
+    import json
+
+    def step(*a, **k):
+        if how == "interrupt":
+            raise KeyboardInterrupt
+        if how == "refused":
+            raise LLMFatalError("the account's quota / billing is exhausted — retrying cannot help")
+        return "ok", []
+    main, rt = _episode_rt(monkeypatch, tmp_path, step)
+    monkeypatch.setattr(main, "CHECKPOINT_EVERY", 0)                 # periodic checkpoints OFF: the final state is still written
+    from memory.run_log import RunLog
+    rlog = RunLog(tmp_path / "runs")
+    res = main.run_episode(rt, verbose=False, max_wall_s=0, max_steps=1 if how == "max_steps" else 0, run_log=rlog)
+    rlog.close()
+    assert res.reason == reason
+    latest = json.loads((rlog.dir / "checkpoints" / "latest.json").read_text())
+    assert latest["tag"].startswith(f"final_{reason}_") and Path(latest["path"]).read_bytes() == b"STATE"
+    assert latest["meta"]["reason"] == reason and latest["meta"]["badges"] == 2
+    from memory.checkpoints import find_latest
+    assert find_latest(tmp_path / "runs")["tag"] == latest["tag"]    # what RESUME=latest loads
+    assert json.loads((rlog.dir / "meta.json").read_text())["final_state"] == latest["path"]
+
+
+def test_a_run_without_a_run_log_writes_no_final_state(monkeypatch, tmp_path):
+    main, rt = _episode_rt(monkeypatch, tmp_path, lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt))
+    res = main.run_episode(rt, verbose=False, max_wall_s=0)          # (the eval harness / unit tests pass no RunLog: nothing is written anywhere)
+    assert res.reason == "interrupted" and not list(tmp_path.glob("**/*.ss1"))
