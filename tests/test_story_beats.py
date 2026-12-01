@@ -173,3 +173,27 @@ def test_the_observation_story_line_follows_the_game():
                         ltm=SimpleNamespace(data={"milestones": ["delivered_oaks_parcel"]}))
     line = sb.story_line(_story_status_for(t))
     assert line.startswith("STORY NEXT: Silph Scope") and "quest('rocket_hideout')" in line
+
+
+def _after_the_flute():
+    """Tea, the Tower and the Flute done, the Snorlax not yet: snorlax and silph_co are both open."""
+    return sb.evaluate(checker(milestones=["delivered_oaks_parcel"], badges=[0, 1, 2, 3], flags=[0x234, 0x237, 0x2A6, 0x23C, 0x23D],
+                               items=[sb.SS_TICKET, sb.SILPH_SCOPE, sb.POKE_FLUTE]))
+
+
+def test_silph_co_waits_for_koga_in_the_story_line_but_stays_runnable():
+    st = _after_the_flute()
+    assert st["silph_co"] == "next" and st["snorlax"] == "next"                      # the chain itself leaves both open…
+    line = sb.story_line(st)
+    assert line.startswith("STORY NEXT: Wake the Snorlax") and "silph_co" not in line      # …but the line no longer offers the harder one before Koga
+    st["koga"] = "done"
+    assert "silph_co" in sb.story_line(st)
+
+
+def test_an_also_open_beat_names_what_holds_it_back():
+    from types import SimpleNamespace as NS
+    st = _after_the_flute()
+    st["koga"] = "done"
+    party = [NS(level=35), NS(level=34), NS(level=27), NS(level=26)]
+    line = sb.story_line(st, party)
+    assert "silph_co — not ready: your best Pokémon is L35 (L40 recommended)" in line

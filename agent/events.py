@@ -288,14 +288,16 @@ def _observe_battle(reader) -> None:
     if in_battle:
         if cur is None:
             trainer = bool(reader.client.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER)
+            map_key = None
             try:
                 from knowledge.navigation import MAP_NAMES
-                where = MAP_NAMES.get(reader.read_current_map(), "")
+                map_key = tuple(reader.read_current_map())
+                where = MAP_NAMES.get(map_key, "")
             except Exception:
                 log_once("events._observe_battle", "events._observe_battle: tolerated failure (continuing with a default)")
                 where = ""
             _S["battle"] = cur = {"trainer": trainer, "foe": None, "foe_hp": None, "foe_species": None,
-                                  "where": where, "announced": False, "turns": 0, "moves": [], "lead": "",
+                                  "where": where, "map": map_key, "announced": False, "turns": 0, "moves": [], "lead": "",
                                   "active": 0, "foe_name": "", "foe_level": 0}
         if not _battle_settled(reader):
             return                                   # intro / animations: the foe slot may still hold the last foe
@@ -335,7 +337,7 @@ def _observe_battle(reader) -> None:
         OUTCOMES[outcome] += 1
         if cur["trainer"] and outcome == "won":
             TRAINER_WINS["n"] += 1
-        if wiped:
+        if wiped or outcome == "lost":               # the byte alone is enough: a battle the model's advance_dialog / use_move carried through the whiteout reads the party already healed at the Center (3 of 6 losses went uncounted)
             blackout(f"BLACKOUT — lost to {cur['foe'] or 'the foe'}")
         if cur["announced"]:
             emit("battle_end", f"{outcome} vs {cur['foe']}", outcome=outcome, trainer=cur["trainer"], foe=cur["foe"])
@@ -343,7 +345,7 @@ def _observe_battle(reader) -> None:
             emit("battle_end", f"{kind} battle {outcome}", outcome=outcome, trainer=cur["trainer"])
         active = next((p for p in party if p.species_id == cur["active"]), party[0] if party else None)
         summary = {"outcome": outcome, "trainer": cur["trainer"], "foe_name": cur["foe_name"],
-                   "foe_level": cur["foe_level"], "where": cur["where"], "turns": cur["turns"],
+                   "foe_level": cur["foe_level"], "where": cur["where"], "map": cur.get("map"), "turns": cur["turns"],
                    "moves": list(dict.fromkeys(cur["moves"])), "lead": cur["lead"],
                    "active": (active.species_name if active else cur["lead"]),
                    "hp_pct": (active.current_hp / active.max_hp if active and active.max_hp else 0.0),

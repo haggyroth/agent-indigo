@@ -1037,8 +1037,11 @@ class NavMixin:
                 tms = self.reader.read_tmhm_pocket()
             except Exception:
                 tms = None
-            return assess(self.reader.read_party(), balls, pots, self.reader.read_money(),
-                          self.ltm.data.get("gyms_beaten", []), tms=tms, pokedex=bool(self.reader.read_flag(FLAG_POKEDEX)))
+            party = self.reader.read_party()
+            from knowledge.trainer_xp import hint
+            xp = hint(max((p.level for p in party), default=0), int(self.ltm.data.get("badges_earned", 0)), self.reader.read_flag) if party else ""
+            return assess(party, balls, pots, self.reader.read_money(),
+                          self.ltm.data.get("gyms_beaten", []), tms=tms, pokedex=bool(self.reader.read_flag(FLAG_POKEDEX)), trainer_hint=xp)
         except Exception:
             return []
 

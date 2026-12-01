@@ -281,6 +281,18 @@ def test_a_lost_battle_is_a_blackout_even_when_main_loop_never_sees_the_wiped_pa
     assert events.run_stats()["blackouts"] == 1 and events.run_stats()["battles"] == {"lost": 1}
 
 
+def test_a_loss_the_byte_reports_is_a_blackout_even_when_the_party_reads_healed():
+    """The model's advance_dialog carried a whiteout through to the Center: the observer then read a HEALED party (3 of 6 losses in a watched run went uncounted)."""
+    foe = NS(species_id=19, species_name="CHARIZARD", level=40, current_hp=100, max_hp=119)
+    r = FakeReader([mon(hp=20)], ctx=GameContext.IN_BATTLE, foe=foe, trainer=True)
+    events.observe(r)
+    r.party = [mon(hp=20), mon(pid=2, hp=48)]                    # already healed / respawned: nobody reads 0 HP
+    r.ctx, r.outcome = GameContext.OVERWORLD, Addr.B_OUTCOME_LOST
+    events.observe(r)
+    assert texts("blackout") == ["BLACKOUT — lost to CHARIZARD L40"]
+    assert events.run_stats()["blackouts"] == 1 and events._S["last_battle"]["map"] == (3, 19)
+
+
 def test_one_whiteout_seen_by_both_observers_is_counted_once():
     events.blackout("BLACKOUT — all party fainted")             # main's per-tick check
     foe = NS(species_id=19, species_name="RATTATA", level=4, current_hp=14, max_hp=14)

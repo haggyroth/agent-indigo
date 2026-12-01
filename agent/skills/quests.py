@@ -232,6 +232,15 @@ class QuestMixin:
                 if f"elite_four:loss{losses}" not in self._ready_warned:
                     self._ready_warned.add(f"elite_four:loss{losses}")      # once per loss count: encouraged, never forced — the next call goes ahead
                     return advice
+            if not rematch and beat.key != "elite_four":
+                from knowledge.beat_readiness import loss_wall
+                from knowledge.trainer_xp import hint
+                party = self.reader.read_party()
+                data = getattr(getattr(self, "ltm", None), "data", None) or {}
+                losses = int((data.get("beat_losses") or {}).get(beat.key, 0))
+                if (wall := loss_wall(beat.key, party, losses, LEAGUE_LOSS_RULE,
+                                      hint(max((p.level for p in party), default=0), int(data.get("badges_earned", 0)), self.reader.read_flag) if losses and party else "")):
+                    return wall                                  # a whiteout inside this beat raised its bar: no "go anyway"
             rkey = "elite_four_rematch" if rematch else beat.key
             if rkey not in self._ready_warned and (warn := readiness(rkey, self.reader.read_party(), self._bag_or_none())):
                 self._ready_warned.add(rkey)                # once per beat: a second call (or a resumed one) goes ahead

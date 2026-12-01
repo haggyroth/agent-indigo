@@ -273,6 +273,7 @@ class HideoutMixin:
                             return b
                     continue
                 if self.reader.read_objects_by_gfx([GIOVANNI_GFX]):
+                    self._set_story_boss_lead("giovanni_hideout")        # the best matchup, not the XP-share laggard travel_lead keeps in front
                     if not self._press_on_tile(*GIOVANNI_STAND):
                         if (b := self._quest_battle(call, "Giovanni's room")):
                             return b

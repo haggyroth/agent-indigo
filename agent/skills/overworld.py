@@ -1146,6 +1146,13 @@ class OverworldMixin:
         from knowledge.party import boss_lead_vs
         self._set_lead_by((lambda party: boss_lead_vs(party, trainer)) if trainer else boss_lead_slot)
 
+    def _set_story_boss_lead(self, boss: str) -> None:
+        """The best matchup leads a story boss that is not a Gym Leader — the rival at Silph Co. / the Pokémon Tower / Route 22, Giovanni (knowledge.story_bosses): quest drivers call this before
+        the trigger tile, because `travel_lead` would otherwise put the lowest-level mon in front of an L37 rival."""
+        from knowledge.party import story_boss_lead
+        starter = str(self.ltm.data.get("starter") or "")
+        self._set_lead_by(lambda party: story_boss_lead(party, boss, starter))
+
     # ── grind(): resumable sessions that hand encounters to the model ─────────────────────────────
     _GRIND_MAX_BATTLES = 150          # encounters (handed over or automatic) one session may take before it reports
     _GRIND_AUTO_DEFAULT = 12          # boring fights a balancing grind() session autopilots per call when auto_battles is omitted
@@ -1192,8 +1199,24 @@ class OverworldMixin:
         if target_level > 0:
             return grind_floor(target_level, balance=False)
         tgt = next_gym_target(self.ltm.data.get("gyms_beaten", []))
-        floor = grind_floor(max(p.level for p in party), tgt[1] if tgt else None)
-        return max(floor, self._league_floor())
+        top = max(p.level for p in party)
+        floor = grind_floor(top, tgt[1] if tgt else None)
+        return max(floor, self._league_floor(), self._beat_floor(top))
+
+    def _beat_floor(self, top: int) -> int:
+        """The depth floor of the next story beat that has a level Need (Silph Co.'s rival fields five L35-40 Pokémon), kept under `top` so the session can end: a team "balanced" at top − 7 met
+        the rival with an L26 and an L27 in it. 0 when no such beat is open."""
+        try:
+            from knowledge.beat_readiness import NEEDS, beat_need
+            from knowledge.story_beats import next_beats
+            ready = [b for b in next_beats(self._story()) if b.key in NEEDS and b.key != "elite_four"]
+            if not ready:
+                return 0
+            need = beat_need(ready[0].key, int((self.ltm.data.get("beat_losses") or {}).get(ready[0].key, 0)))
+            return max(0, min(need.floor, top - 1))
+        except Exception:
+            log_once("overworld._beat_floor", "overworld._beat_floor: tolerated failure (continuing with a default)")
+            return 0
 
     def _league_floor(self) -> int:
         """With every badge and the League still ahead, the depth floor its level wall asks of five Pokémon (0 otherwise). Balancing only to top - 7 left a team "balanced" at L56 while the wall
