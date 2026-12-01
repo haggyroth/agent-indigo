@@ -68,6 +68,7 @@ class Tick:
     stm: "ShortTermMemory"
     map_key: tuple
     trip: dict | None = None
+    grind: dict | None = None           # the live grind session (AgentClient._grind_run), if any
 
     @property
     def overworld(self) -> bool:
@@ -462,7 +463,9 @@ def _battle(t: Tick) -> list[str]:
         q = assess_iv(enemy)
         if q is not None:
             out.append(f"Foe IVs (peek enabled): {q.summary()}")
-    xp = _safe("xp_share", lambda: xp_share_hint(party, active, enemy.level if enemy and enemy.max_hp else 0), "")
+    session = t.grind or {}
+    ace_goal = int(session.get("target") or 0) if session and not session.get("balance") else 0        # grind(<level>) trains the best Pokémon: never also nudge the laggard
+    xp = _safe("xp_share", lambda: xp_share_hint(party, active, enemy.level if enemy and enemy.max_hp else 0, ace_goal), "")
     if xp:
         out.append(xp)
     out.extend(_volatiles(vol))
@@ -707,9 +710,9 @@ def _env_choice_note() -> str:
 
 def build_observation(*, state: "GameState", diff: "StateDiff", in_battle: bool, run, reader: "LeafGreenReader",
                       tilemap: "TilemapReader", ltm: "LongTermMemory", stm: "ShortTermMemory", map_key: tuple,
-                      trip: dict | None = None) -> str:
+                      trip: dict | None = None, grind: dict | None = None) -> str:
     """The one-line observation the LLM sees each tick (sections joined with ' | ')."""
-    t = Tick(state, diff, in_battle, run, reader, tilemap, ltm, stm, map_key, trip)
+    t = Tick(state, diff, in_battle, run, reader, tilemap, ltm, stm, map_key, trip, grind)
     parts = _header(t)
     if not in_battle and t.overworld:
         parts += _safari_status(t)
