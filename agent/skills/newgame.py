@@ -89,7 +89,8 @@ def choices_message(missing) -> str:
     if "rival" in missing:
         asks.append("your RIVAL's name (up to 7 letters)")
     call = " ".join(w for c, w in (("starter", "<starter>"), ("name", "name=<YOU>"), ("rival", "rival=<RIVAL>")) if c in missing)
-    return ("NEW GAME — these choices are yours to make: " + "; ".join(asks) + ". Pick what you like, then call "
+    return ("NEW GAME — these choices are yours to make: " + "; ".join(asks) + ". Pick what you like"
+            + (" — invent the names yourself, not the game's presets and not a character from the games" if {"name", "rival"} & set(missing) else "") + ", then call "
             f"quest('new_game {call}') — add `girl` if you want to be the girl. "
             "You will also be asked to name your starter (and later your Lapras).")
 
