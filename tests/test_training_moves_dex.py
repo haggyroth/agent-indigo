@@ -177,3 +177,24 @@ def test_xp_share_hint():
     assert "switch_pokemon('Bulbasaur')" in xp_share_hint(party, party[0].species_id, 20)
     assert "reorder_party('Caterpie')" in xp_share_hint(party, party[1].species_id, 20)
     assert xp_share_hint([mon(1, 40, name="A"), mon(2, 36, name="B")], 1) == ""
+
+
+def test_a_live_grind_to_a_level_feeds_the_ace_instead_of_nudging_the_laggard():
+    """grind(20) trains the BEST Pokémon; the old line (lead with the weakest) sent a watched run's model the other way for 6,000 s."""
+    from knowledge.battle import xp_share_hint
+    party = [mon(10, 8, name="Zubat"), mon(1, 17, name="Pidgey")]
+    assert "reorder_party('Zubat')" in xp_share_hint(party, 1, 12)                       # no session: the balance nudge, unchanged
+    on_ace = xp_share_hint(party, 1, 12, grind_target=20)
+    assert on_ace.startswith("GRIND: grind(20)") and "Pidgey" in on_ace and "reorder_party" not in on_ace and "switch_pokemon" not in on_ace
+    on_weak = xp_share_hint(party, 10, 12, grind_target=20)
+    assert "switch_pokemon('Pidgey')" in on_weak and "XP SHARE" not in on_weak
+    assert xp_share_hint([mon(10, 8, name="Zubat"), mon(1, 20, name="Pidgey")], 1, 12, grind_target=20) == ""      # the goal is met: no advice
+    assert xp_share_hint([mon(10, 8, hp=0, name="Zubat"), mon(1, 17, hp=0, name="Pidgey")], 1, 12, grind_target=20) == ""   # nobody alive to feed
+
+
+def test_the_observation_hands_the_live_grind_session_to_the_xp_hint():
+    import inspect
+    from agent import observation
+    src = inspect.getsource(observation._battle)
+    assert 'session.get("balance")' in src and "ace_goal" in src                         # a balance session (grind()) keeps the laggard nudge
+    assert "grind=getattr(client" in inspect.getsource(__import__("main").run_episode)

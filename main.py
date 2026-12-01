@@ -791,7 +791,7 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
             obs = build_observation(state=state, diff=diff, in_battle=in_battle,
                                     run=run, reader=reader, tilemap=tilemap,
                                     ltm=ltm, stm=stm, map_key=map_key,
-                                    trip=getattr(client, "_trip", None))
+                                    trip=getattr(client, "_trip", None), grind=getattr(client, "_grind_run", None))
             events.emit("note", f"OBS: {obs[:140]}", debug=True, log=False)
 
             # ── Blackout check ───────────────────────────────────────────────
