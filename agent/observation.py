@@ -708,6 +708,15 @@ def _env_choice_note() -> str:
     return f". .env already chose: {', '.join(said)}{rest}; the game will still ask YOU to nickname the starter"
 
 
+def _new_game_hint() -> str:
+    """The NEW GAME line. It shows the call's SHAPE with placeholders only: a concrete example (`name=KYLE rival=GARY girl`) was copied word for word by every model that read it
+    (watched runs 2026-11-30: the player KYLE and the rival GARY, a girl, each time) — so no example name, starter or gender may appear here (`tests/test_new_game.py` pins it)."""
+    return ("NEW GAME: the game has not started (title screen / intro / no Pokémon yet) — quest('new_game') plays the intro, names you, picks the starter and "
+            "fetches Oak's Parcel. YOU choose your starter (bulbasaur | charmander | squirtle), your name and your rival's name — invent your own, up to 7 letters each "
+            "(not the game's presets, not a character from the games): quest('new_game <starter> name=<YOU> rival=<RIVAL>'), plus `girl` if you want to be the girl. "
+            "It will also ask you to nickname your starter" + _env_choice_note())
+
+
 def build_observation(*, state: "GameState", diff: "StateDiff", in_battle: bool, run, reader: "LeafGreenReader",
                       tilemap: "TilemapReader", ltm: "LongTermMemory", stm: "ShortTermMemory", map_key: tuple,
                       trip: dict | None = None, grind: dict | None = None) -> str:
@@ -728,9 +737,7 @@ def build_observation(*, state: "GameState", diff: "StateDiff", in_battle: bool,
         parts += _supplies(t)
     parts += _league(t) + _gym(t) + _area(t) + _field(t) + _exits(t) + _loop_signals(t)
     if not in_battle and (state.map_bank == 0 or not state.party):
-        parts.append("NEW GAME: the game has not started (title screen / intro / no Pokémon yet) — quest('new_game') plays the intro, names you, picks the starter and "
-                     "fetches Oak's Parcel. YOU choose your name, your rival's name and your starter (bulbasaur | charmander | squirtle): quest('new_game squirtle name=KYLE rival=GARY girl'). "
-                     "It will also ask you to nickname your starter" + _env_choice_note())
+        parts.append(_new_game_hint())
     # Close every turn with an explicit call to action: some models read a bare state dump as "no question asked".
     parts.append("→ Your turn: decide the best next action and call a tool NOW (do not reply with text only)")
     return " | ".join(parts)

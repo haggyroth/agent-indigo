@@ -103,3 +103,22 @@ def test_the_choices_reply_asks_for_exactly_what_is_missing_and_gives_the_call()
     names = choices_message(["name", "rival"])                                                         # .env chose the starter: the example call asks only for the names
     assert "quest('new_game name=<YOU> rival=<RIVAL>')" in names and "<starter>" not in names
     assert "RED" not in full and "BLUE" not in full                                                    # no default is suggested: the model picks
+
+
+def test_the_new_game_prompts_show_placeholders_never_a_name_to_copy(monkeypatch):
+    """Watched runs 2026-11-30: the hint's example `name=KYLE rival=GARY girl` was copied verbatim by every model — KYLE, GARY, a girl, each time. No example name / starter / gender may be shown."""
+    pytest.importorskip("openai")
+    import re
+    import config
+    from agent.observation import _new_game_hint
+    from agent.skills.newgame import choices_message
+    for k in ("STARTER", "PLAYER_NAME", "RIVAL_NAME"):
+        monkeypatch.setattr(config, k, "")
+    hint = _new_game_hint()
+    assert "quest('new_game <starter> name=<YOU> rival=<RIVAL>')" in hint and "invent your own" in hint
+    for text in (hint, choices_message(["starter", "name", "rival"])):
+        assert not re.search(r"name=[A-Za-z]|rival=[A-Za-z]", text)                                    # only <placeholders> follow name= / rival=
+        assert not re.search(r"\b(KYLE|GARY|RED|BLUE|ASH|JACK|JOHN)\b", text)                           # neither the old example nor the game's presets
+        assert not re.search(r"new_game \w+ name=<[^>]*> rival=<[^>]*> girl", text)                    # and the example does not pick the gender
+    assert "squirtle name=" not in hint                                                                 # nor a starter: `<starter>` is the whole example
+    assert "invent the names yourself" in choices_message(["name"]) and "invent" not in choices_message(["starter"])
