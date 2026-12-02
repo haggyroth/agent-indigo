@@ -440,7 +440,7 @@ class NavMixin:
                 # If the ONLY thing in the way is an NPC standing in a chokepoint (a
                 # trainer in Mt. Moon's 2-wide B2F corridor), go talk to it / fight it
                 # rather than reporting the target unreachable forever.
-                if (not self._surfing() and not surf_tried and not self._surf_search and self._party_knows(57)):
+                if (not self._surfing() and not surf_tried and not self._surf_search and self._can_surf()):
                     surf_tried = True
                     sg, _w, _h = self.tilemap.passable_grid(surf=True)
                     if sg is not None and self._has_water(grid, sg, w, h) and find_path((px, py), (tx, ty), lambda x, y: sg[y][x], w, h):
@@ -948,6 +948,21 @@ class NavMixin:
             log_once(f"gate.{req.kind}", "nav: could not check the %s requirement — treating it as met (ignored)", req.kind)
             return True                       # never block travel on a read hiccup
         return True
+
+    def _gate_preview(self, target_map) -> str | None:
+        """Why a trip from here to `target_map` is gated right now (the same text go_to would answer with), or None when the road is open / unknown. Plans only: nothing walks."""
+        try:
+            from knowledge.map_graph import node_for, route_to
+            cur = tuple(self.reader.read_current_map())
+            px, py = self.reader.read_player_pos()
+            cur_node = node_for(*cur, px, py)
+            route = route_to(cur_node, tuple(target_map), avoid_maps=self._avoid_maps)
+            if not route:
+                return None
+            return self._respect_gates(cur_node, tuple(target_map), route, set())[1]
+        except Exception:
+            log_once("nav._gate_preview", "nav._gate_preview: tolerated failure (assuming the road is open)")
+            return None
 
     def _respect_gates(self, cur_node, target_map, route, avoid):
         """If `route` enters a map whose story requirement isn't met (Silph Scope, Poké Flute, Tea, Surf,
@@ -1603,7 +1618,7 @@ class NavMixin:
         elif side == "bottom": edge = [(x, h - 1) for x in range(w) if grid[h - 1][x]]
         elif side == "left":   edge = [(0, y) for y in range(h) if grid[y][0]]
         else:                  edge = [(w - 1, y) for y in range(h) if grid[y][w - 1]]
-        if not edge and not self._surfing() and self._party_knows(57):
+        if not edge and not self._surfing() and self._can_surf():
             # The edge is open water: start Surf, then recompute the (now water-walkable) edge.
             self._use_hm("surf")
             if self._surfing():
@@ -1658,7 +1673,7 @@ class NavMixin:
                 if self.reader.read_current_map() != start_map:
                     nb, ni = self.reader.read_current_map()
                     return f"Crossed {direction} to map {nb}/{ni} at {self.reader.read_player_pos()}."
-        if (not self._surfing() and self._party_knows(57)
+        if (not self._surfing() and self._can_surf()
                 and not self._surf_retry):
             # The land edge tiles lead into open water (a shore, not a crossing): Surf, retry.
             self._surf_retry = True

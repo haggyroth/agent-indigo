@@ -223,6 +223,9 @@ class TMHMMixin:
             if ok:
                 left = dict(self.reader.read_tmhm_pocket()).get(iid, 0)
                 spent = "" if label.startswith("HM") else (f" ({label} used up)" if left < qty0 else "")
-                return note + spent
+                from agent.skills.hm import _HM_BADGE_NAME
+                waits = (f" Note: {move} needs the {_HM_BADGE_NAME[move]} Badge before it works outside battle — you can't use it yet."
+                         if label.startswith("HM") and move in _HM_BADGE_NAME and not self._has_hm_badge(move) else "")
+                return note + spent + waits
             notes.append(note)
         return " ".join(notes) or f"Couldn't teach {move}."
