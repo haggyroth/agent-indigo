@@ -64,7 +64,7 @@ def test_the_gate_loop_from_route_16_ends_on_route_12_not_on_a_surf_message():
     c._gate_ok = _ok(woke=True)                       # Snorlax awake, flute in the bag, no bike
     route = route_to(ROUTE_16, FUCHSIA)
     out, why = c._respect_gates(ROUTE_16, FUCHSIA, route, set())
-    assert why is None and "snorlax" in kinds(out) and not any(tuple(s[2][:2]) == (3, 35) for s in out), (out, why)
+    assert why is None and not any(tuple(s[2][:2]) == (3, 35) for s in out), (out, why)       # no bike: round by Routes 12-15 (Route 16's west end is gated too)
     c._gate_ok = _ok(woke=True, woke16=False)         # Route 16's Snorlax still asleep, Route 12's awake, no bike: the answer is the Route 12 road, never a Surf message
     out, why = c._respect_gates(ROUTE_16, FUCHSIA, route_to(ROUTE_16, FUCHSIA), set())
     assert why is None and not any(tuple(s[2][:2]) in {(3, 35), (3, 39), (3, 40)} for s in out), (out, why)

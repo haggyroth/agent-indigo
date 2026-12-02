@@ -711,12 +711,21 @@ def _env_choice_note() -> str:
     return f". .env already chose: {', '.join(said)}{rest}; the game will still ask YOU to nickname the starter"
 
 
+def _has_bike(reader) -> bool:
+    """The Bicycle is in the key-item pocket (an unreadable pocket counts as owned: never nag on a read hiccup)."""
+    try:
+        from knowledge.gates import BICYCLE
+        return BICYCLE in reader.read_key_items()
+    except Exception:
+        return True
+
+
 def _trainer_xp_hint(reader, party, d) -> str:
     """Where the trainers still worth fighting are (knowledge.trainer_xp), read from the game's own defeat flags."""
     from knowledge.trainer_xp import hint
     if not party:
         return ""
-    return hint(max(p.level for p in party), int(d.get("badges_earned", 0)), reader.read_flag)
+    return hint(max(p.level for p in party), int(d.get("badges_earned", 0)), reader.read_flag, _has_bike(reader))
 
 
 def _new_game_hint() -> str:

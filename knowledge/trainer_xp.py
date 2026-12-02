@@ -10,6 +10,7 @@ ROADS: dict[str, int] = {
     "Routes 6-8, Saffron, Vermilion": 3, "Routes 9-10": 2, "Routes 24-25": 1,
     "Routes 11-15, Fuchsia": 3, "Routes 16-18, Celadon (Cycling Road)": 4, "Routes 19-21": 5,
 }
+BIKE_ROADS = {"Routes 16-18, Celadon (Cycling Road)"}      # the biggest pool is past Route 16's gate house, whose guard turns a walker back: the Bicycle opens it
 WILD_GRASS_EXP = (100, 190)          # a wild fight on the L17-22 grass near Saffron / Celadon (measured: 74 over a whole run, 185 on Route 7)
 MIN_TRAINERS = 4                     # fewer left is not worth a trip
 MIN_AVG_EXP = 600                    # …and a road whose trainers pay less than this is wild-grass money
@@ -34,11 +35,18 @@ def best_roads(top: int, badges: int, done, limit: int = 2) -> list[tuple[str, i
     return sorted(out, key=lambda r: -r[2])[:limit]
 
 
-def hint(top: int, badges: int, done) -> str:
-    """One line for the readiness block / the not-ready messages: train on TRAINERS (quest('sweep …')), with the numbers; '' when no road qualifies."""
+def hint(top: int, badges: int, done, has_bike: bool = True) -> str:
+    """One line for the readiness block / the not-ready messages: train on TRAINERS (quest('sweep …')), with the numbers; '' when no road qualifies. Without the Bicycle the Cycling Road
+    is named as the thing to GET FIRST (its sweep cannot get past the gate house), not as a sweep to run."""
     roads = best_roads(top, badges, done)
     if not roads:
         return ""
-    where = "; ".join(f"quest('sweep {a}') — {n} trainers left, ~{round(e, -3) // 1000}k exp" for a, n, e in roads)
+
+    def line(a, n, e):
+        k = f"{n} trainers left, ~{round(e, -3) // 1000}k exp"
+        if a in BIKE_ROADS and not has_bike:
+            return f"quest('bike') FIRST (the Fan Club voucher in Vermilion, then the Cerulean Bike Shop) — it opens {a}: {k}, then quest('sweep {a}')"
+        return f"quest('sweep {a}') — {k}"
+    where = "; ".join(line(*r) for r in roads)
     return (f"trainers pay far more than grass here (one win ~600-2,300 exp vs ~{WILD_GRASS_EXP[0]}-{WILD_GRASS_EXP[1]} for a wild fight, and they pay money): {where}. "
             "Lead with the laggard and switch on turn 1 so it shares the XP")

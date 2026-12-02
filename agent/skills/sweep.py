@@ -55,15 +55,15 @@ class SweepMixin:
             if kind == "trainer" and lead and lead.hp_percent < LOW_HP:
                 notes.append(f"{lead.nickname or lead.species_name} is at {lead.hp_percent:.0%} — heal() before the next trainer")
                 break
+            why = self._gate_preview(mp, (x, y))
+            if why:                                              # the road there is shut (Snorlax, no Bicycle, no Surf…): say so once and move on, instead of travelling to the gate and back
+                from knowledge.navigation import MAP_NAMES
+                shut = {t[1] for t in targets if self._gate_preview(t[2], (t[3], t[4])) == why}
+                skipped |= shut | {f}
+                self._sweep_goal = None
+                notes.append(f"{len(shut | {f})} left in {MAP_NAMES.get(tuple(mp), mp)} are not reachable yet: {why}")
+                continue
             if tuple(mp) != here:
-                why = self._gate_preview(mp)
-                if why:                                          # the road there is shut (Snorlax, no Bicycle, no Surf…): say so once and move on, instead of travelling to the gate and back
-                    from knowledge.navigation import MAP_NAMES
-                    shut = {t[1] for t in targets if tuple(t[2]) == tuple(mp)}
-                    skipped |= shut
-                    self._sweep_goal = None
-                    notes.append(f"{MAP_NAMES.get(tuple(mp), mp)} is not reachable yet ({len(shut)} left there): {why}")
-                    continue
                 out = self._go_to_map_tuple(tuple(mp), f"map:{mp[0]},{mp[1]}", call)
                 if out:
                     return self._sweep_wrap(area, done, notes, out, call)

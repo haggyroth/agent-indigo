@@ -239,7 +239,7 @@ class QuestMixin:
                 data = getattr(getattr(self, "ltm", None), "data", None) or {}
                 losses = int((data.get("beat_losses") or {}).get(beat.key, 0))
                 if (wall := loss_wall(beat.key, party, losses, LEAGUE_LOSS_RULE,
-                                      hint(max((p.level for p in party), default=0), int(data.get("badges_earned", 0)), self.reader.read_flag) if losses and party else "")):
+                                      hint(max((p.level for p in party), default=0), int(data.get("badges_earned", 0)), self.reader.read_flag, self._has_bicycle()) if losses and party else "")):
                     return wall                                  # a whiteout inside this beat raised its bar: no "go anyway"
             rkey = "elite_four_rematch" if rematch else beat.key
             if rkey not in self._ready_warned and (warn := readiness(rkey, self.reader.read_party(), self._bag_or_none())):

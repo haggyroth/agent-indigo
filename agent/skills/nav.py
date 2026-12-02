@@ -949,17 +949,18 @@ class NavMixin:
             return True                       # never block travel on a read hiccup
         return True
 
-    def _gate_preview(self, target_map) -> str | None:
+    def _gate_preview(self, target_map, pos=None) -> str | None:
         """Why a trip from here to `target_map` is gated right now (the same text go_to would answer with), or None when the road is open / unknown. Plans only: nothing walks."""
         try:
             from knowledge.map_graph import node_for, route_to
             cur = tuple(self.reader.read_current_map())
             px, py = self.reader.read_player_pos()
             cur_node = node_for(*cur, px, py)
-            route = route_to(cur_node, tuple(target_map), avoid_maps=self._avoid_maps)
+            goal = node_for(*tuple(target_map)[:2], *pos) if pos else tuple(target_map)      # a tile, so a split map's region counts (Route 16's west end is behind a gate)
+            route = route_to(cur_node, goal, avoid_maps=self._avoid_maps)
             if not route:
                 return None
-            return self._respect_gates(cur_node, tuple(target_map), route, set())[1]
+            return self._respect_gates(cur_node, goal, route, set())[1]
         except Exception:
             log_once("nav._gate_preview", "nav._gate_preview: tolerated failure (assuming the road is open)")
             return None
@@ -1054,7 +1055,7 @@ class NavMixin:
                 tms = None
             party = self.reader.read_party()
             from knowledge.trainer_xp import hint
-            xp = hint(max((p.level for p in party), default=0), int(self.ltm.data.get("badges_earned", 0)), self.reader.read_flag) if party else ""
+            xp = hint(max((p.level for p in party), default=0), int(self.ltm.data.get("badges_earned", 0)), self.reader.read_flag, self._has_bicycle()) if party else ""
             return assess(party, balls, pots, self.reader.read_money(),
                           self.ltm.data.get("gyms_beaten", []), tms=tms, pokedex=bool(self.reader.read_flag(FLAG_POKEDEX)), trainer_hint=xp)
         except Exception:

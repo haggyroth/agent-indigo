@@ -78,6 +78,11 @@ MAP_GATES: dict[tuple[int, int], list[Req]] = {
 }
 
 
+# A gate on one REGION of a split map (node = (bank, id, region)): Route 16's west end, past the Cycling Road gate house, is only reachable through its door, and the guard's
+# trigger tiles turn a walker back without the Bicycle (Route16_NorthEntrance_1F scripts: NeedBikeTrigger*). Six bikers, the road down to Route 17 and the Fly-house side road lie there.
+REGION_GATES = {(3, 34, "2"): [Req("key_item", BICYCLE, "Route 16's west end (the six bikers, the way down to the Cycling Road) lies past a gate house whose guard turns you back on foot: "
+                                  "you need the Bicycle (quest('bike'): the Fan Club's voucher in Vermilion, then the Cerulean Bike Shop).")]}
+
 # A Snorlax crossing inside a split map: held to that map's wake flag (the flute alone is not enough — the Snorlax has to have been woken: quest('snorlax')).
 SNORLAX_REQ = {(3, 30): Req("flag", 0x253, "Route 12's Snorlax is still asleep on the pier — the road to Fuchsia runs over it: wake it with the Poké Flute (quest('snorlax'); "
                              "the flute comes from Mr. Fuji, quest('poke_flute')).", alt_flag=0x253),
@@ -101,6 +106,9 @@ def unmet_gates(route, satisfied) -> list[tuple[int, Req]]:
         dest = tuple(step[2][:2])
         if step[0] == "snorlax" and dest in SNORLAX_REQ and not satisfied(SNORLAX_REQ[dest]):
             out.append((i, SNORLAX_REQ[dest]))
+        for req in REGION_GATES.get(tuple(step[2][:3]), []):
+            if not satisfied(req):
+                out.append((i, req))
         for req in MAP_GATES.get(dest, []):
             if req.only_exits and _exit_direction(steps, i) not in req.only_exits:
                 continue
