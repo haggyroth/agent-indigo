@@ -45,6 +45,10 @@ class HMMixin:
             log_once("hm._has_hm_badge", "hm._has_hm_badge: tolerated failure (assuming the badge is held)")
             return True
 
+    def _has_bicycle(self) -> bool:
+        from agent.observation import _has_bike
+        return _has_bike(self.reader)
+
     def _can_surf(self) -> bool:
         """A party Pokémon knows Surf AND the Soul Badge is held — without the badge the game never shows the Surf prompt, so every Surf attempt is wasted frames."""
         return self._party_knows(57) and self._has_hm_badge("Surf")

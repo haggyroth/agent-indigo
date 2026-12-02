@@ -42,7 +42,37 @@ def test_a_gated_map_is_noted_once_and_skipped_without_travelling():
     c = _client(g)
     far = tuple(FOREST["maps"][0])
     g.map = (1, 1)                                             # elsewhere: the area's map needs a trip
-    c._gate_preview = lambda target: "Route 16's Snorlax is still asleep"
+    c._gate_preview = lambda target, pos=None: "Route 16's Snorlax is still asleep"
     out = c._sweep("Viridian Forest")
     assert not [e for e in g.log if e[0] == "travel"]
     assert "not reachable yet" in out and "Snorlax" in out and far is not None
+
+
+# ── the Bicycle: Route 16's west end is behind a gate house the guard shuts to a walker ──
+
+def test_route16_west_end_is_gated_by_the_bicycle():
+    from knowledge.gates import BICYCLE, REGION_GATES, unmet_gates
+    from knowledge.map_graph import route_to
+    route = route_to((3, 34, "3"), (3, 34, "2"))
+    assert (3, 34, "2") in REGION_GATES and route
+    assert unmet_gates(route, lambda req: req.value != BICYCLE)                  # no Bicycle: the west end is shut
+    assert not unmet_gates(route, lambda req: True)
+    assert not unmet_gates(route_to((3, 34, "4"), (25, 0)), lambda req: req.value != BICYCLE)      # the Fly house is on the free side
+
+
+def test_trainer_hint_names_the_bicycle_first_when_the_best_road_needs_it():
+    from knowledge.trainer_xp import BIKE_ROADS, hint
+    area = next(iter(BIKE_ROADS))
+    no_one_beaten = lambda f: False                                                     # noqa: E731
+    walking = hint(35, 4, no_one_beaten, has_bike=False)
+    riding = hint(35, 4, no_one_beaten, has_bike=True)
+    assert "quest('bike') FIRST" in walking and f"then quest('sweep {area}')" in walking
+    assert "FIRST" not in riding and f"quest('sweep {area}')" in riding
+
+
+def test_sweep_notes_the_bicycle_gate_once_and_skips_those_trainers():
+    g = Game()
+    c = _client(g)
+    c._gate_preview = lambda target, pos=None: "Route 16's west end needs the Bicycle (quest('bike'))"
+    out = c._sweep("Viridian Forest")
+    assert "not reachable yet" in out and "quest('bike')" in out and out.count("not reachable yet") == 1
