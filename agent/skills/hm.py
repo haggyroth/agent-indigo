@@ -28,7 +28,26 @@ _OBJECT_GFX = {"Cut": Addr.OBJ_GFX_CUT_TREE, "Rock Smash": Addr.OBJ_GFX_ROCK_SMA
                "Strength": Addr.OBJ_GFX_BOULDER}
 
 
+# Badge bit (read_badges()[1]) each field move needs outside battle (party_menu.c: FLAG_BADGE01_GET + the field-move index; Surf's prompt: field_control_avatar.c).
+_HM_BADGE_BIT = {"Flash": 0, "Cut": 1, "Fly": 2, "Strength": 3, "Surf": 4, "Rock Smash": 5}
+_HM_BADGE_NAME = {"Flash": "Boulder", "Cut": "Cascade", "Fly": "Thunder", "Strength": "Rainbow", "Surf": "Soul", "Rock Smash": "Marsh"}
+
+
 class HMMixin:
+    def _has_hm_badge(self, label: str) -> bool:
+        """Is the badge that lets the field move `label` be used outside battle held? (Moves with no badge — Dig, Teleport — always True.)"""
+        bit = _HM_BADGE_BIT.get(label)
+        if bit is None:
+            return True
+        try:
+            return bool(self.reader.read_badges()[1] >> bit & 1)
+        except Exception:
+            log_once("hm._has_hm_badge", "hm._has_hm_badge: tolerated failure (assuming the badge is held)")
+            return True
+
+    def _can_surf(self) -> bool:
+        """A party Pokémon knows Surf AND the Soul Badge is held — without the badge the game never shows the Surf prompt, so every Surf attempt is wasted frames."""
+        return self._party_knows(57) and self._has_hm_badge("Surf")
 
     def _party_knows(self, move_id: int) -> bool:
         try:
@@ -64,6 +83,9 @@ class HMMixin:
         if not self._party_knows(move_id):
             return (f"No Pokémon in your party knows {label}. Teach it with teach_move("
                     f"'{label}') (needs the HM item and the TM Case).")
+        if not self._has_hm_badge(label):
+            return (f"{label} needs the {_HM_BADGE_NAME[label]} Badge to use outside battle — you don't have it yet, so the game won't offer it "
+                    f"(teaching it is fine; it works once you win that badge).")
         if label == "Flash":
             return self._flash()
         if label == "Fly":
