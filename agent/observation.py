@@ -235,6 +235,16 @@ def _next_beat_money(t: Tick, items) -> str:
     return money_line(ready[0].key, t.reader.read_money(), bag, t.state.party)
 
 
+def _fly_line(t: Tick) -> str:
+    """The FLY nudge (knowledge.flight.fly_nudge) until a Pokémon knows Fly."""
+    from knowledge.flight import fly_nudge
+    from knowledge.team import hm_status
+    knower, capable = hm_status(t.state.party, "Fly")
+    mask = t.reader.read_badges()[1]
+    can_cut = mask >> 1 & 1 and any(15 in (p.move_ids or []) for p in t.state.party)
+    return fly_nudge(bool(mask >> 2 & 1), bool(t.reader.read_flag(0x238)), knower, capable, bool(can_cut))      # FLAG_GOT_HM02
+
+
 def _aide_line(t: Tick) -> str:
     """One line when an Oak's Aide reward can be collected now (Flash 10 caught, Itemfinder 30, Exp. Share 50), or the next one is within 3 species."""
     from knowledge.aides import next_reward, ready
@@ -297,6 +307,10 @@ def _readiness_and_bag(t: Tick) -> list[str]:
         nxt = _safe("money", lambda: _next_beat_money(t, items), "")
         if nxt:
             out.append(nxt)
+    if t.overworld and not opening:
+        fly = _safe("fly", lambda: _fly_line(t), "")
+        if fly:
+            out.append(fly)
     aide = _safe("aide", lambda: _aide_line(t), "")
     if aide and d.get("badges_earned", 0) >= 1:
         out.append(aide)
