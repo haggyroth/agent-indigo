@@ -1433,10 +1433,17 @@ class NavMixin:
             have_badge = bool(self.reader.read_badges()[1] >> 2 & 1)         # Thunder Badge
         except Exception:
             return "Fly there if you can, or load an earlier save."
+        try:
+            got_hm02 = bool(self.reader.read_flag(0x238))                     # FLAG_GOT_HM02
+        except Exception:
+            got_hm02 = True                                                   # unreadable: fall back to the teach / catch advice below
         if knower and have_badge:
             return f"{knower} knows Fly: fly_to the nearest visited town instead."
         if knower:
             return f"{knower} knows Fly but you need the Thunder Badge to use it outside battle."
+        if not got_hm02:                                                 # the first thing to get is the HM itself
+            return ("Nobody knows Fly — HM02 Fly is a free gift in the Route 16 house just west of Celadon: quest('fly'), then teach_move('Fly'). "
+                    "Plan trips so you don't need to go back on foot until then.")
         if capable:
             return (f"Nobody knows Fly yet ({', '.join(capable)} could learn it) — teach it, or load an earlier save. "
                     "Plan trips so you don't need to go back west on foot.")

@@ -208,6 +208,11 @@ class HMMixin:
             return f"Already in {key.title()}."
         err = self._party_field_move(19)
         if err:
+            if err.startswith("No Pokémon in your party knows"):
+                from knowledge.team import hm_status
+                knower, capable = hm_status(self.reader.read_party(), "Fly")
+                err += (" teach_move('Fly')" + (f" to {capable[0]}" if capable else "") + " — HM02 is in your TM Case."
+                        if self.reader.read_flag(0x238) else " HM02 Fly is a free gift in the Route 16 house just west of Celadon: quest('fly').")
             return err
         for _ in range(40):                          # the map screen fades in
             if self.mgba.read32(Addr.GMAIN_CALLBACK2) == Addr.REGIONMAP_CB2:

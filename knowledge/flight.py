@@ -27,3 +27,16 @@ def best_flight(walk, target, visited, leave: float = 0.0, here=None):
         return None
     saved = float("inf") if walk is None else walk - best[0]
     return (best[1], saved) if saved >= MIN_SAVING else None
+
+
+def fly_nudge(thunder_badge: bool, got_hm02: bool, knower: str | None, capable: list, can_cut: bool) -> str:
+    """The FLY line the observation shows until Fly is on the team (pure): HM02 is a free gift in the Route 16 house, and every long walk after the Thunder Badge is a string of
+    wild battles a flight skips. '' once a Pokémon knows Fly, or before the Thunder Badge (Fly can't be used outside battle yet)."""
+    if knower or not thunder_badge:
+        return ""
+    if not got_hm02:
+        how = "" if can_cut else " (the house is past a Cut tree: a Pokémon that knows Cut — quest('cut'))"
+        return ("FLY: HM02 Fly is a free gift from the woman in the Route 16 house, just west of Celadon — quest('fly') FIRST" + how + ", then teach_move('Fly') and "
+                "fly_to(<town>) any visited town: heals, shops and gyms in one hop instead of long walks full of wild battles.")
+    who = f" ({', '.join(dict.fromkeys(capable))} can learn it)" if capable else " (nobody in the party can learn it — team_report / pc('list', detail=true) show who can: a bird is ideal)"
+    return f"FLY: HM02 Fly is in your TM Case but nobody knows it{who} — teach_move('Fly'), then fly_to(<town>) any visited town."
