@@ -5,6 +5,11 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Changed
+- **Silph Co. comes before Sabrina, and trains the team first** (watched run 2026-12-05: the READINESS block said "Sabrina's gym is next" while Silph Co. was unfinished, so the model walked to the Gym door and bumped the Rocket grunt; `quest('silph_co')` refused outright after a whiteout, so the building's ~30 Rocket trainers could not be used to train):
+  - Saffron City Gym and the Copycat's house are gated on FLAG_HIDE_SAFFRON_ROCKETS (0x3E, set when Giovanni's 11F scene ends) — `go_to`, the sweep previews and the route planner all know it. The "next gym" advice (`knowledge.readiness`) and `go_to('Gym')` skip Sabrina (and Giovanni) until then: Blaine, or a Silph Co. line with the bosses' level bar.
+  - **`quest('silph_co')` trains on the floors while the team is short of the bosses' bar** (raised by whiteouts inside, as before): it fetches the Card Key, then walks to the nearest unbeaten floor trainer, floor by floor, and never steps on your rival's (7F) or Giovanni's (11F) trigger tiles (`silph_route.plan(avoid=…)`, a per-map `_walk_avoid`). It stops for a `heal()` when the lead is worn down. Once the team meets the bar it goes for the bosses; with every reachable floor trainer beaten and the team still short, the loss wall applies again ("train elsewhere"). A replay of that run's checkpoint beat 27 floor trainers and took the ace from L42 to L46 without touching either boss.
+
 ### Fixed
 - **Sweeps get past obstacles and moving trainers** (watched runs 2026-12-03/05: every `quest('sweep Routes 11-15, Fuchsia')` call re-walked the same six targets for ~23 s and skipped them again):
   - **Wandering trainers**: 74 of the game's 432 trainers walk or wander (Route 14's biker paces six tiles), so talking to the spawn tile "did not start a battle". The sweep now finds the trainer's live position (its localId from the map's object templates, `read_object_templates`) and follows it.

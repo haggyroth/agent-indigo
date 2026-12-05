@@ -12,6 +12,8 @@ SILPH_1F, SILPH_5F, SILPH_7F, SILPH_11F = (1, 47), (1, 51), (1, 53), (1, 57)
 CARD_KEY_BALL = (22, 21)             # 5F: an item ball (solid) — stand beside it
 PRESIDENT = (9, 9)                   # 11F: talk from the tile south of him
 LAPRAS_WORKER = (0, 7)               # 7F: talk from the tile east of him
+RIVAL_TILES = {SILPH_7F: {(2, 4), (2, 5)}}            # 7F coord triggers: your rival's fight (VAR_MAP_SCENE_SILPH_CO_7F == 0)
+GIOVANNI_TILES = {SILPH_11F: {(5, 15), (6, 15)}}      # 11F coord triggers: Giovanni's scene and battle (VAR_MAP_SCENE_SILPH_CO_11F == 0)
 _N4 = ((0, -1), (0, 1), (-1, 0), (1, 0))
 _FACE = {(0, -1): "Up", (0, 1): "Down", (-1, 0): "Left", (1, 0): "Right"}      # the button that faces (dx, dy) from a neighbouring tile
 
@@ -47,10 +49,12 @@ def beside(target):
     return [((target[0] - dx, target[1] - dy), _FACE[(dx, dy)]) for dx, dy in _N4]
 
 
-def plan(floor, pos, open_flags=frozenset(), goal=None, has_key: bool = True, limit: int = 120000):
+def plan(floor, pos, open_flags=frozenset(), goal=None, has_key: bool = True, limit: int = 120000, avoid=None):
     """Key actions from (floor, pos) to a state where `goal(floor, x, y)` holds, or None.
     Actions: ("goto", floor, (x, y)) · ("unlock", floor, stand (x, y), face button) · ("warp", floor, warp tile, button to press on it or None).
-    A shut door costs an unlock action and needs the Card Key (`has_key`); the plan goes through it as soon as it is opened."""
+    A shut door costs an unlock action and needs the Card Key (`has_key`); the plan goes through it as soon as it is opened.
+    `avoid` ({floor: {(x, y)}}) are tiles never stepped on — the bosses' trigger tiles while the team trains on the floors."""
+    avoid = avoid or {}
     if floor not in FLOORS or goal is None:
         return None
     start = (floor, pos[0], pos[1])
@@ -74,7 +78,7 @@ def plan(floor, pos, open_flags=frozenset(), goal=None, has_key: bool = True, li
                     prev[nxt] = (node, ("warp", fl, (nx, ny), dest[3]))
                     queue.append(nxt)
                 continue
-            if is_blocked(fl, nx, ny):
+            if is_blocked(fl, nx, ny) or (nx, ny) in avoid.get(fl, ()):
                 continue
             nxt = (fl, nx, ny)
             if nxt in prev:

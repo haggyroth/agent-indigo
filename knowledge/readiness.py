@@ -24,10 +24,16 @@ class Need:
     text: str
 
 
-def next_gym_target(gyms_beaten) -> tuple[str, int] | None:
-    """(leader, recommended lead level) for the next gym still owed: one level under its ace."""
+FLAG_SILPH_DONE = 0x3E          # FLAG_HIDE_SAFFRON_ROCKETS: Giovanni is beaten in Silph Co. — the grunt leaves Sabrina's door
+SILPH_LOCKED = ("Sabrina", "Giovanni")     # gyms that cannot open before Silph Co. is cleared (Giovanni's needs Sabrina's badge)
+
+
+def next_gym_target(gyms_beaten, silph_done: bool = True) -> tuple[str, int] | None:
+    """(leader, recommended lead level) for the next gym still owed AND open: one level under its ace. Before Silph Co. is cleared Sabrina's door is
+    blocked, so the next one is Blaine (or none: Silph Co. comes first)."""
     beaten = set(gyms_beaten or [])
-    nxt = next((g for g in GYMS if g["leader"] not in beaten), None)
+    locked = () if silph_done or "Sabrina" in beaten else SILPH_LOCKED      # Sabrina beaten means Silph Co. is behind us (a fixture's patched badges may not set the flag)
+    nxt = next((g for g in GYMS if g["leader"] not in beaten and g["leader"] not in locked), None)
     if nxt is None:
         return None
     return nxt["leader"], max(5, GYM_ACE_LEVEL.get(nxt["leader"], 20) - 1)
@@ -56,7 +62,7 @@ FLAG_POKEDEX = 0x829            # FLAG_SYS_POKEDEX_GET: Oak has the parcel — t
 
 
 def assess(party, balls: int = 0, potions: int = 0, money: int = 0, gyms_beaten=(), dex=None, tms=None,
-           boxes=None, save_due: str = "", pokedex: bool = True, trainer_hint: str = "") -> list[Need]:
+           boxes=None, save_due: str = "", pokedex: bool = True, trainer_hint: str = "", silph_done: bool = True) -> list[Need]:
     """What to sort out before travelling on. `pokedex=False` is the opening (before Oak's Pokédex): the Viridian Mart sells nothing, Oak hands out the first Poké Balls, Brock is far away and
     the road north is shut — so the only advice is to heal. (A watched new-game run read "shop(), catch more, grind(13) first" at the Mart, shopped fruitlessly a dozen times and then
     grinded on Route 22 instead of taking the parcel to Oak.)"""
@@ -101,9 +107,18 @@ def assess(party, balls: int = 0, potions: int = 0, money: int = 0, gyms_beaten=
         fix = "grind() with no level trains them" + (f" — but at L{top} " + trainer_hint if trainer_hint and top >= TRAINER_FIRST_LEVEL else "")
         needs.append(Need("should", "train", f"{names} trail the top L{top} by more than 7 levels — {fix}"))
 
-    tgt = next_gym_target(gyms_beaten)
+    tgt = next_gym_target(gyms_beaten, silph_done)
     top_level = max((p.level for p in party), default=0)
-    if tgt and top_level < tgt[1]:
+    owed = next_gym_target(gyms_beaten)
+    if tgt is None and owed and owed[0] in SILPH_LOCKED:
+        from knowledge.beat_readiness import NEEDS, level_shortfall
+        short = level_shortfall("silph_co", party)
+        if short:
+            need = NEEDS["silph_co"]
+            needs.append(Need("should", "level", f"Sabrina's gym is next, but a Rocket grunt blocks its door until Silph Co. is cleared — quest('silph_co') first: "
+                                                 f"it trains the team on the building's Rocket trainers (L25-37), then your rival (7F) and Giovanni (11F) want L{need.top} "
+                                                 f"for the best and {need.depth} at L{need.floor}+ ({'; '.join(short)})"))
+    elif tgt and top_level < tgt[1]:
         how = (f"grind({tgt[1]}) first" if top_level < 30 else
                "wild grass gives an ace this strong almost no XP: balance the weaker members with grind() (no level) and level the "
                "ace on trainers / dungeons (grind(N) is refused when no open grass reaches that level)" + (f" — {trainer_hint}" if trainer_hint else ""))

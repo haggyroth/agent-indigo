@@ -170,6 +170,12 @@ def beat_need(key: str, losses: int) -> Need:
     return Need(base.top + extra, base.floor + extra, base.depth, base.why, base.potions, base.revives)
 
 
+def beat_shortfall(key: str, party, losses: int = 0, rule: str = "advise") -> tuple[Need, list[str]]:
+    """(the bar for beat `key` — raised by `losses` whiteouts unless the loss rule is off — and the party's level gaps under it, [] when it meets it)."""
+    need = beat_need(key, losses if rule != "off" else 0)
+    return need, _shortfall(need, party)
+
+
 def loss_wall(key: str, party, losses: int, rule: str = "advise", trainer_hint: str = "") -> str:
     """'' unless the party was beaten inside beat `key` (`losses` whiteouts) and still falls short of the RAISED bar: then the refusal, which no second call overrides — a watched run lost to
     the Silph Co. rival six times in two runs, calling quest('silph_co') "again to go anyway" after every whiteout. LEAGUE_LOSS_RULE=off turns it off."""

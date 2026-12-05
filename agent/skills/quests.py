@@ -238,6 +238,8 @@ class QuestMixin:
                 party = self.reader.read_party()
                 data = getattr(getattr(self, "ltm", None), "data", None) or {}
                 losses = int((data.get("beat_losses") or {}).get(beat.key, 0))
+                if beat.key == "silph_co" and (train := self._silph_train_reason(party, losses, LEAGUE_LOSS_RULE)):
+                    return self._get_silph_co(auto_trainers, train=train)        # short of the bosses' bar: the floors' Rocket trainers first (the rival and Giovanni wait)
                 if (wall := loss_wall(beat.key, party, losses, LEAGUE_LOSS_RULE,
                                       hint(max((p.level for p in party), default=0), int(data.get("badges_earned", 0)), self.reader.read_flag, self._has_bicycle()) if losses and party else "")):
                     return wall                                  # a whiteout inside this beat raised its bar: no "go anyway"
@@ -256,6 +258,15 @@ class QuestMixin:
                 "old_rod": lambda a: self._get_rod("old", a), "good_rod": lambda a: self._get_rod("good", a),
                 "super_rod": lambda a: self._get_rod("super", a), "bike": self._get_bike, "new_game": self._get_new_game, "zapdos": self._get_zapdos, "articuno": self._get_articuno, "moltres": self._get_moltres, "mewtwo": self._get_mewtwo,
                 **{g: (lambda a, g=g: self._get_gym(g, a)) for g in ("brock", "misty", "surge", "erika", "koga", "sabrina", "blaine", "giovanni")}}[beat.driver](auto_trainers)
+
+    def _silph_train_reason(self, party, losses: int, rule: str) -> str:
+        """Why quest('silph_co') should train on the floors instead of meeting the rival and Giovanni ('' = go for them): the party is under the bosses' bar (raised by
+        whiteouts inside) and a floor trainer is still unbeaten."""
+        from knowledge.beat_readiness import beat_shortfall
+        need, short = beat_shortfall("silph_co", party, losses, rule)
+        if not short or not self._silph_trainers_left():
+            return ""
+        return f"the rival and Giovanni want L{need.top} for the best and {need.depth} at L{need.floor}+: " + "; ".join(short)
 
     # ── Safari Zone: HM03 Surf (Secret House) and HM04 Strength (Gold Teeth → the Warden) ─────────────────────
     def _in_safari_zone(self) -> bool:
