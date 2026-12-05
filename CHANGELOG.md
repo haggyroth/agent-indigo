@@ -11,7 +11,8 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
   - **Route 15's upper path** (Celia, Ron & Mya, Becky, TM18) is entered from Route 14, past its Cut tree: `_enter_pocket` now follows map edges, Cut trees and water over the region graph, not only warps.
   - **Cut trees off screen**: the game spawns objects only near the camera, so a tree far away was invisible to `walk_to`. `read_map_objects_by_gfx` reads the whole map's templates (bounded by the map's own count; clones skipped) and `_cut_tree_tiles` uses both.
   - **Islands**: an item ringed by water (Route 12's TM48) is noted "across water — Surf, which needs the Soul Badge".
-  - **No re-walking**: targets found out of reach are remembered per area and skipped (with one "still out of reach" line) until a badge, HM move or key item changes.
+  - **No re-walking**: targets out of reach for a KNOWN cause (a shut road, water) are remembered per area and skipped (with one "still out of reach" line) until a badge, HM move or key item changes; a plain miss is retried (it may depend on the floor or half of the map we stood on).
+  - `_enter_pocket` steps back onto a warp the player is already standing on (the ladder it came by) instead of walking to it in place.
 - **The S.S. Anne is gated once it has sailed** (`flag_clear` FLAG_HIDE_SS_ANNE): a trip to it only bumped into the harbor sailor.
 
 ### Changed
