@@ -43,7 +43,7 @@ class SweepMixin:
         memo = self._sweep_memo
         sig = self._sweep_sig()
         known = memo.get(area) if memo.get(area, (None,))[0] == sig else None
-        out_of_reach: dict = dict(known[1]) if known else {}                     # {flag: note} still out of reach since the last call: nothing that opens a way has changed since
+        out_of_reach: dict = dict(known[1]) if known else {}                     # {flag: note} out of reach for a known cause (a shut road, water) — nothing that opens a way has changed since
         skipped |= set(out_of_reach)
         if known and out_of_reach:
             notes.append(f"{len(out_of_reach)} still out of reach (nothing that opens a way has changed — no new badge, HM or key item): "
@@ -90,9 +90,10 @@ class SweepMixin:
                 if problem:
                     skipped.add(f)
                     self._sweep_goal = None
-                    notes.append(problem + (self._unreachable_why(x, y) if problem.startswith("couldn't reach") else ""))
-                    if problem.startswith("couldn't reach"):
-                        out_of_reach[f] = notes[-1]
+                    why = self._unreachable_why(x, y) if problem.startswith("couldn't reach") else ""
+                    notes.append(problem + why)
+                    if why:
+                        out_of_reach[f] = notes[-1]           # only a KNOWN cause is remembered (see the trainer case)
                 elif flag(f):
                     self._sweep_goal = None
                     done.append(names)
@@ -109,8 +110,10 @@ class SweepMixin:
                         continue
                     skipped.add(f)
                     self._sweep_goal = None
-                    out_of_reach[f] = f"couldn't reach the trainer at ({x},{y}){self._unreachable_why(x, y)}"
-                    notes.append(out_of_reach[f])
+                    why = self._unreachable_why(x, y)
+                    notes.append(f"couldn't reach the trainer at ({x},{y}){why}")
+                    if why:
+                        out_of_reach[f] = notes[-1]           # only a KNOWN cause is remembered: a plain miss may depend on where we stood (another floor, the wrong half of a split map)
                     continue
                 if not flag(f):
                     skipped.add(f)                      # no battle came of it (they were not there, or are not a fighter): leave it, say so
@@ -171,7 +174,8 @@ class SweepMixin:
             msg = " (across water — Surf, which needs the Soul Badge; come back then)"
             if any(0 <= gx < w and 0 <= gy < h and sg[gy][gx] and find_path((px, py), (gx, gy), lambda a, b: sg[b][a], w, h) for gx, gy in goal):
                 return msg
-            if _island(goal, self.tilemap.passable_grid()[0], sg, w, h):
+            water = [[bool(sg[yy][xx]) and bool(getattr(self.tilemap.read_tile(xx, yy), "is_water", False)) for xx in range(w)] for yy in range(h)]
+            if _island(goal, self.tilemap.passable_grid()[0], water, w, h):
                 return msg                                                # a little patch of land ringed by water (Route 12's TM48): only Surf lands there
         except Exception:
             pass
@@ -195,9 +199,20 @@ class SweepMixin:
             if not route:
                 return False
             kind, arg, nxt = route[0]
-            before = (tuple(self.reader.read_current_map()), self.reader.read_player_pos())
             if kind == "warp":
-                self._walk_to(*self._warp_exit_tile(arg))                # onto the warp: the next map (or region) is on the other side
+                if tuple(self.reader.read_player_pos()) == tuple(arg):
+                    # already standing on it (the ladder we came by): walking "to" it does nothing — press into a directional warp, else step off and back on
+                    if not self._press_on_warp(tuple(arg)):
+                        grid, w, h = self.tilemap.passable_grid()
+                        ax, ay = arg
+                        off = next(((nx, ny) for nx, ny in ((ax, ay + 1), (ax, ay - 1), (ax + 1, ay), (ax - 1, ay))
+                                    if grid is not None and 0 <= nx < w and 0 <= ny < h and grid[ny][nx]), None)
+                        if off:
+                            self._walk_to(*off)
+                            if self.reader.detect_context() != GameContext.IN_BATTLE:
+                                self._walk_to(*arg)
+                else:
+                    self._walk_to(*arg)                                  # onto the warp: the next map (or region) is on the other side
             elif kind == "connection":
                 self._go_to_map(arg, dest=tuple(nxt[:2]))                # out by a map edge and back in elsewhere: Route 15's upper path is entered from Route 14, past its Cut tree
             elif kind in ("cut", "surf", "snorlax"):
@@ -205,8 +220,6 @@ class SweepMixin:
             else:
                 return False
             self._advance_to_control(tries=20)
-            if (tuple(self.reader.read_current_map()), self.reader.read_player_pos()) == before and self.reader.detect_context() != GameContext.IN_BATTLE:
-                return False                                             # the step went nowhere: do not spin on it
             if self.reader.detect_context() == GameContext.IN_BATTLE:
                 return True
         return False

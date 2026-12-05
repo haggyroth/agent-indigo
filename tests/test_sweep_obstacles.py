@@ -60,7 +60,7 @@ def test_out_of_reach_targets_are_not_rewalked_until_something_changes():
     tries = []
     c._pick_ball = lambda x, y: (tries.append((x, y)), ("", f"couldn't reach the item at ({x},{y})"))[1]
     c._enter_pocket = lambda *a: False
-    c._unreachable_why = lambda x, y: ""
+    c._unreachable_why = lambda x, y: " (across water — Surf)"              # a known cause: remembered
     sig = [("badges", 1)]
     c._sweep_sig = lambda: sig[0]
     c._sweep("Viridian Forest")
@@ -70,6 +70,11 @@ def test_out_of_reach_targets_are_not_rewalked_until_something_changes():
     sig[0] = ("badges", 2)                                                      # a new badge / HM / key item: try again
     c._sweep("Viridian Forest")
     assert len(tries) == 2 * first
+    c._sweep_memo = {}
+    c._unreachable_why = lambda x, y: ""                                        # no known cause (maybe the wrong floor): tried again next call
+    c._sweep("Viridian Forest")
+    c._sweep("Viridian Forest")
+    assert len(tries) == 4 * first
 
 
 def test_the_ss_anne_is_gated_once_it_has_sailed():
