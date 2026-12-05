@@ -78,6 +78,13 @@ MAP_GATES: dict[tuple[int, int], list[Req]] = {
 }
 
 
+# Saffron's Gym and the Copycat's house have a Rocket grunt on the doorstep until Silph Co. is cleared (FLAG_HIDE_SAFFRON_ROCKETS 0x3E, set when Giovanni's 11F scene ends):
+# a watched run walked to the Gym door over and over, read "Sabrina's gym is next", and bumped the grunt.
+_SILPH_FIRST = ("a Rocket grunt blocks its door until Silph Co. is cleared (Giovanni beaten on 11F) — quest('silph_co'): it trains the team on the building's Rocket trainers first "
+                "and goes for your rival (7F) and Giovanni once the party is strong enough.")
+MAP_GATES[(14, 3)] = [Req("flag", 0x3E, "Saffron City Gym (Sabrina) is shut: " + _SILPH_FIRST)]
+MAP_GATES[(14, 0)] = [Req("flag", 0x3E, "The Copycat's house is shut: " + _SILPH_FIRST)]
+
 # The S.S. Anne sails once you leave it with HM01 Cut (FLAG_HIDE_SS_ANNE 0x087): its decks are gone for good, and a trip there only bumps into the harbor sailor.
 _SAILED = Req("flag_clear", 0x087, "The S.S. Anne has sailed — it is gone for good (HM01 Cut came from its Captain). Nothing more to do aboard.")
 for _ship in ((1, 4), (1, 5), (1, 6), (1, 7), (1, 8), (1, 9), (1, 10), (1, 11)):

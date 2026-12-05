@@ -38,7 +38,7 @@ from knowledge.mon_quality import assess as assess_iv, hidden_power
 from knowledge.move_semantics import catch_setup_hint
 from knowledge.navigation import DIRECTION_BUTTON, MAP_NAMES, get_travel_direction, infer_building_type
 from knowledge.party import can_attack, healthy_enough
-from knowledge.readiness import FLAG_POKEDEX, assess as readiness_assess, render as readiness_render, battles_total, save_note
+from knowledge.readiness import FLAG_POKEDEX, FLAG_SILPH_DONE, assess as readiness_assess, render as readiness_render, battles_total, save_note
 from knowledge.repel import REPEL_IDS, VAR_REPEL_STEP_COUNT, note as repel_note
 from knowledge.shopping import shopping_summary
 
@@ -296,7 +296,8 @@ def _readiness_and_bag(t: Tick) -> list[str]:
     opening = not _safe("pokedex_flag", lambda: r.read_flag(FLAG_POKEDEX), True)      # before Oak's Pokédex: the starter / rival / parcel phase
     xp = _safe("trainer_xp", lambda: _trainer_xp_hint(r, party, d), "")
     block = readiness_render(readiness_assess(party, balls, pots, money, d.get("gyms_beaten", []),
-                                              dex=dex, tms=tms, boxes=boxes, save_due=due, pokedex=not opening, trainer_hint=xp))
+                                              dex=dex, tms=tms, boxes=boxes, save_due=due, pokedex=not opening, trainer_hint=xp,
+                                              silph_done=_safe("silph_done", lambda: bool(r.read_flag(FLAG_SILPH_DONE)), True)))
     if block:
         out.append(block)
     if opening:

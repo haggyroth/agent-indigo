@@ -400,6 +400,8 @@ class NavMixin:
             # on "wall" tiles but are steppable-onto from a passable neighbour.
             npcs = self._npc_tiles()   # refresh each attempt — NPCs move
             avoid = self._walk_avoid or ()      # tiles a caller must not step on by accident (a gym's teleport pads)
+            if isinstance(avoid, dict):         # {map: tiles}: only this map's (Silph Co.'s boss trigger tiles are on two floors)
+                avoid = avoid.get(tuple(start_map), ())
             from knowledge.puzzle_tiles import PUZZLE_TILES as _PT
             on_puzzle_map = start_map in _PT       # barrier maps: a wall goal is really blocked
             def _passable(x, y):
@@ -693,10 +695,20 @@ class NavMixin:
         interior map. Story order (Brock→Misty→…→Giovanni) means Viridian's
         gym (locked until 7 badges) is never picked until it's actually next."""
         from knowledge.leafgreen_data import GYMS, GYM_MAP_LEADER
+        from knowledge.readiness import FLAG_SILPH_DONE, SILPH_LOCKED
         beaten = set(self.ltm.data.get("gyms_beaten", []))
         nxt = next((g for g in GYMS if g["leader"] not in beaten), None)
         if nxt is None:
             return None, "All 8 Gym Leaders beaten — head to the Pokémon League (Route 22/23)."
+        try:
+            silph_done = bool(self.reader.read_flag(FLAG_SILPH_DONE))
+        except Exception:
+            silph_done = True
+        if not silph_done and nxt["leader"] in SILPH_LOCKED:            # Sabrina's door has a Rocket grunt on it until Silph Co. is cleared: the next OPEN gym, or Silph Co. first
+            nxt = next((g for g in GYMS if g["leader"] not in beaten and g["leader"] not in SILPH_LOCKED), None)
+            if nxt is None:
+                return None, ("Sabrina's gym is next, but a Rocket grunt blocks its door until Silph Co. is cleared — quest('silph_co') first "
+                              "(it trains the team on the building's Rocket trainers, then takes on your rival and Giovanni).")
         gym_map = next((m for m, leader in GYM_MAP_LEADER.items()
                         if leader == nxt["leader"]), None)
         if gym_map is None:
@@ -1049,7 +1061,7 @@ class NavMixin:
 
     def _readiness(self):
         """knowledge.readiness needs for the current party/bag/money/gym progress ([] on any read hiccup)."""
-        from knowledge.readiness import FLAG_POKEDEX, assess
+        from knowledge.readiness import FLAG_POKEDEX, FLAG_SILPH_DONE, assess
         try:
             bag = self.reader.read_bag()
             balls = sum(bag.get(b, 0) for b in (1, 2, 3, 4))
@@ -1062,7 +1074,8 @@ class NavMixin:
             from knowledge.trainer_xp import hint
             xp = hint(max((p.level for p in party), default=0), int(self.ltm.data.get("badges_earned", 0)), self.reader.read_flag, self._has_bicycle()) if party else ""
             return assess(party, balls, pots, self.reader.read_money(),
-                          self.ltm.data.get("gyms_beaten", []), tms=tms, pokedex=bool(self.reader.read_flag(FLAG_POKEDEX)), trainer_hint=xp)
+                          self.ltm.data.get("gyms_beaten", []), tms=tms, pokedex=bool(self.reader.read_flag(FLAG_POKEDEX)), trainer_hint=xp,
+                          silph_done=bool(self.reader.read_flag(FLAG_SILPH_DONE)))
         except Exception:
             return []
 
