@@ -38,6 +38,17 @@ class SweepMixin:
         flag = self.reader.read_flag
         done, skipped, notes = [], set(), []
         pocketed: set = set()                         # targets whose sealed pocket we already tried to enter
+        if self._sweep_memo is None:
+            self._sweep_memo = {}
+        memo = self._sweep_memo
+        sig = self._sweep_sig()
+        known = memo.get(area) if memo.get(area, (None,))[0] == sig else None
+        out_of_reach: dict = dict(known[1]) if known else {}                     # {flag: note} out of reach for a known cause (a shut road, water) — nothing that opens a way has changed since
+        skipped |= set(out_of_reach)
+        if known and out_of_reach:
+            notes.append(f"{len(out_of_reach)} still out of reach (nothing that opens a way has changed — no new badge, HM or key item): "
+                         + "; ".join(dict.fromkeys(out_of_reach.values())))
+        self._sweep_memo_pending = (area, sig, out_of_reach)
         for _ in range(SWEEP_STEPS):
             if self.reader.detect_context() == GameContext.IN_BATTLE:
                 return self._sweep_handoff(area, done, notes, call)
@@ -58,10 +69,11 @@ class SweepMixin:
             why = self._gate_preview(mp, (x, y))
             if why:                                              # the road there is shut (Snorlax, no Bicycle, no Surf…): say so once and move on, instead of travelling to the gate and back
                 from knowledge.navigation import MAP_NAMES
-                shut = {t[1] for t in targets if self._gate_preview(t[2], (t[3], t[4])) == why}
-                skipped |= shut | {f}
+                shut = {t[1] for t in targets if self._gate_preview(t[2], (t[3], t[4])) == why} | {f}
+                skipped |= shut
                 self._sweep_goal = None
-                notes.append(f"{len(shut | {f})} left in {MAP_NAMES.get(tuple(mp), mp)} are not reachable yet: {why}")
+                notes.append(f"{len(shut)} left in {MAP_NAMES.get(tuple(mp), mp)} are not reachable yet: {why}")
+                out_of_reach.update({g: notes[-1] for g in shut})
                 continue
             if tuple(mp) != here:
                 out = self._go_to_map_tuple(tuple(mp), f"map:{mp[0]},{mp[1]}", call)
@@ -78,7 +90,10 @@ class SweepMixin:
                 if problem:
                     skipped.add(f)
                     self._sweep_goal = None
-                    notes.append(problem)
+                    why = self._unreachable_why(x, y) if problem.startswith("couldn't reach") else ""
+                    notes.append(problem + why)
+                    if why:
+                        out_of_reach[f] = notes[-1]           # only a KNOWN cause is remembered (see the trainer case)
                 elif flag(f):
                     self._sweep_goal = None
                     done.append(names)
@@ -86,35 +101,90 @@ class SweepMixin:
                     skipped.add(f)                       # picked up something, but the flag did not set: do not loop on it
                     done.append(names)
             else:
-                if not self._approach_adjacent(x, y):
-                    if self.reader.detect_context() == GameContext.IN_BATTLE:
-                        return self._sweep_handoff(area, done, notes, call)       # a trainer's line of sight got there first
+                started, reached = self._talk_to_trainer(x, y)
+                if self.reader.detect_context() == GameContext.IN_BATTLE:
+                    return self._sweep_handoff(area, done, notes, call)          # the talk started it — or a trainer's line of sight got there first
+                if not reached:
                     if f not in pocketed and self._enter_pocket(x, y, call):
                         pocketed.add(f)
                         continue
                     skipped.add(f)
-                    notes.append(f"couldn't reach the trainer at ({x},{y})")
+                    self._sweep_goal = None
+                    why = self._unreachable_why(x, y)
+                    notes.append(f"couldn't reach the trainer at ({x},{y}){why}")
+                    if why:
+                        out_of_reach[f] = notes[-1]           # only a KNOWN cause is remembered: a plain miss may depend on where we stood (another floor, the wrong half of a split map)
                     continue
-                px, py = self.reader.read_player_pos()
-                face = self._facing_dir(px, py, x, y)
-                if face:
-                    self.mgba.tap(face)
-                self.mgba.tap("A")
-                self.mgba.tick(20)
-                if self.reader.detect_context() == GameContext.IN_BATTLE:
-                    return self._sweep_handoff(area, done, notes, call)
-                self._advance_to_control()
-                if self.reader.detect_context() == GameContext.IN_BATTLE:
-                    return self._sweep_handoff(area, done, notes, call)
                 if not flag(f):
                     skipped.add(f)                      # no battle came of it (they were not there, or are not a fighter): leave it, say so
+                    self._sweep_goal = None
                     notes.append(f"the trainer at ({x},{y}) did not start a battle")
         return self._sweep_wrap(area, done, notes, "", call)
 
+    def _trainer_live_pos(self, x: int, y: int) -> tuple[int, int]:
+        """Where the trainer placed at (x, y) stands NOW: 74 of the game's 432 trainers walk or wander (Route 14's biker Lukas paces six tiles up and down), so the map's spawn tile is
+        often empty — talking to it "did not start a battle". The map's object templates give the trainer's localId; the live object table gives its position (the spawn tile when it is not
+        loaded yet)."""
+        try:
+            lid = next((l for l, _g, tx, ty, _f in self.reader.read_object_templates() if (tx, ty) == (x, y)), None)
+            if lid is not None:
+                return tuple(self.reader.read_objects_by_local(tuple(self.reader.read_current_map())).get(lid, (x, y)))
+        except Exception:
+            pass
+        return x, y
+
+    def _talk_to_trainer(self, x: int, y: int) -> tuple[bool, bool]:
+        """Walk up to the trainer placed at (x, y) — following it if it moves — face it and press A. (battle started, got next to it)."""
+        reached = False
+        for _ in range(4):
+            tx, ty = self._trainer_live_pos(x, y)
+            if not self._approach_adjacent(tx, ty):
+                if self.reader.detect_context() == GameContext.IN_BATTLE:
+                    return True, True
+                continue                                                  # it may have stepped into a spot we can't stand next to: look again
+            reached = True
+            if self._trainer_live_pos(x, y) != (tx, ty):
+                continue                                                  # it walked off while we came: follow
+            px, py = self.reader.read_player_pos()
+            face = self._facing_dir(px, py, tx, ty)
+            if face:
+                self.mgba.tap(face)
+            self.mgba.tap("A")
+            self.mgba.tick(20)
+            if self.reader.detect_context() == GameContext.IN_BATTLE:
+                return True, True
+            self._advance_to_control()
+            if self.reader.detect_context() == GameContext.IN_BATTLE:
+                return True, True
+            if self._trainer_live_pos(x, y) == (tx, ty):
+                return False, True                                        # it stood still, we talked, and no fight: it is not one (or is beaten)
+        return False, reached
+
+    def _unreachable_why(self, x: int, y: int) -> str:
+        """' (across water — …)' when only water lies between us and (x, y) and Surf can't be used yet, else ''."""
+        try:
+            from game.pathfinding import find_path
+            if self._can_surf():
+                return ""
+            sg, w, h = self.tilemap.passable_grid(surf=True)
+            if sg is None or not (0 <= x < w and 0 <= y < h):
+                return ""
+            px, py = self.reader.read_player_pos()
+            goal = {(x + dx, y + dy) for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0))}
+            msg = " (across water — Surf, which needs the Soul Badge; come back then)"
+            if any(0 <= gx < w and 0 <= gy < h and sg[gy][gx] and find_path((px, py), (gx, gy), lambda a, b: sg[b][a], w, h) for gx, gy in goal):
+                return msg
+            water = [[bool(sg[yy][xx]) and bool(getattr(self.tilemap.read_tile(xx, yy), "is_water", False)) for xx in range(w)] for yy in range(h)]
+            if _island(goal, self.tilemap.passable_grid()[0], water, w, h):
+                return msg                                                # a little patch of land ringed by water (Route 12's TM48): only Surf lands there
+        except Exception:
+            pass
+        return ""
+
     def _enter_pocket(self, tx: int, ty: int, call: str) -> bool:
         """The tile (tx, ty) is in a part of this map the walker cannot reach from where we stand (Mt. Moon B2F's corner rooms, a sealed room entered only by a ladder from a floor that is itself
-        split): route over the REGION graph (knowledge.map_graph: split maps carry region tags, warps say which region they land in) from the region we are in to the target's region, one warp at a
-        time, replanning from wherever each step leaves us. True once we are in the target's region — or a battle interrupted (the loop head hands it to the model and the next call re-plans)."""
+        split, Route 15's upper path — in from Route 14 past a Cut tree): route over the REGION graph (knowledge.map_graph: split maps carry region tags, warps say which region they land in) from
+        the region we are in to the target's region, one step (warp, map edge, Cut tree, water) at a time, replanning from wherever each step leaves us. True once we are in the target's region — or a battle interrupted (the loop head hands it to the model and the next call re-plans)."""
         from knowledge.map_graph import node_for, route_to
         here = tuple(self.reader.read_current_map())
         goal = node_for(here[0], here[1], tx, ty)
@@ -128,10 +198,27 @@ class SweepMixin:
             route = route_to(cur, goal)
             if not route:
                 return False
-            kind, arg, _nxt = route[0]
-            if kind != "warp":
+            kind, arg, nxt = route[0]
+            if kind == "warp":
+                if tuple(self.reader.read_player_pos()) == tuple(arg):
+                    # already standing on it (the ladder we came by): walking "to" it does nothing — press into a directional warp, else step off and back on
+                    if not self._press_on_warp(tuple(arg)):
+                        grid, w, h = self.tilemap.passable_grid()
+                        ax, ay = arg
+                        off = next(((nx, ny) for nx, ny in ((ax, ay + 1), (ax, ay - 1), (ax + 1, ay), (ax - 1, ay))
+                                    if grid is not None and 0 <= nx < w and 0 <= ny < h and grid[ny][nx]), None)
+                        if off:
+                            self._walk_to(*off)
+                            if self.reader.detect_context() != GameContext.IN_BATTLE:
+                                self._walk_to(*arg)
+                else:
+                    self._walk_to(*arg)                                  # onto the warp: the next map (or region) is on the other side
+            elif kind == "connection":
+                self._go_to_map(arg, dest=tuple(nxt[:2]))                # out by a map edge and back in elsewhere: Route 15's upper path is entered from Route 14, past its Cut tree
+            elif kind in ("cut", "surf", "snorlax"):
+                self._walk_to(*arg)                                      # walk_to cuts / surfs on the way
+            else:
                 return False
-            self._walk_to(*arg)                                          # onto the warp: the next map (or region) is on the other side
             self._advance_to_control(tries=20)
             if self.reader.detect_context() == GameContext.IN_BATTLE:
                 return True
@@ -140,8 +227,20 @@ class SweepMixin:
     def _sweep_handoff(self, area: str, done: list, notes: list, call: str) -> str:
         return self._sweep_wrap(area, done, notes, f"A TRAINER/wild battle started — play it (use_move / switch_pokemon / use_item), then call {call} again to continue; the flags say where it stands.", call)
 
+    def _sweep_sig(self) -> tuple:
+        """What opens new ways: badges (HM use), key items (Bicycle, Silph Scope…) and the field moves the party knows. A target found out of reach stays skipped until one changes."""
+        try:
+            party_moves = frozenset(m for p in self.reader.read_party() for m in (p.move_ids or []) if m in (15, 57, 70, 148, 249))
+            return (self.reader.read_badges()[1], tuple(sorted(self.reader.read_key_items())), party_moves)
+        except Exception:
+            return (None,)
+
     def _sweep_wrap(self, area: str, done: list, notes: list, lead: str, call: str) -> str:
         from knowledge import sweeps
+        pend = self._sweep_memo_pending
+        if pend and pend[0] == area:
+            self._sweep_memo[area] = (pend[1], {f: n for f, n in pend[2].items() if not self.reader.read_flag(f)})
+            self._sweep_memo_pending = None
         prog = sweeps.progress(area, self.reader.read_flag)
         parts = [lead] if lead else []
         if done:
@@ -154,3 +253,25 @@ class SweepMixin:
             parts.append(f"Call {call} again to continue.")
         note = sweeps.missable_note(area, prog, self.reader.read_flag)
         return " ".join(parts) + (("\n" + note) if note else "")
+
+
+def _island(starts, land, sea, w: int, h: int, limit: int = 60) -> bool:
+    """Do the land tiles next to a target form a small patch (< `limit` tiles) that touches water — an island only Surf reaches? (pure)"""
+    if land is None:
+        return False
+    seen, todo, wet = set(), [p for p in starts if 0 <= p[0] < w and 0 <= p[1] < h and land[p[1]][p[0]]], False
+    while todo:
+        x, y = todo.pop()
+        if (x, y) in seen:
+            continue
+        seen.add((x, y))
+        if len(seen) >= limit:
+            return False
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if not (0 <= nx < w and 0 <= ny < h):
+                continue
+            if land[ny][nx]:
+                todo.append((nx, ny))
+            elif sea[ny][nx]:
+                wet = True
+    return bool(seen) and wet

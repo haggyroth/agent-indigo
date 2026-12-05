@@ -14,7 +14,7 @@ HM_BADGE = {"Cut": (15, 1), "Fly": (19, 2), "Strength": (70, 3), "Surf": (57, 4)
 
 @dataclass(frozen=True)
 class Req:
-    kind: str            # "key_item" | "hm" | "badges" | "flag" | "level"
+    kind: str            # "key_item" | "hm" | "badges" | "flag" | "flag_clear" (met while the flag is NOT set) | "level"
     value: object        # item id | HM name | badge count | world-map flag | the party's best level
     hint: str
     alt_flag: int | None = None   # satisfied if this system flag is set (e.g. already visited)
@@ -77,6 +77,11 @@ MAP_GATES: dict[tuple[int, int], list[Req]] = {
     (3, 42): [Req("badges", 8, "Route 23's checkpoints only let you through with all 8 badges.")],
 }
 
+
+# The S.S. Anne sails once you leave it with HM01 Cut (FLAG_HIDE_SS_ANNE 0x087): its decks are gone for good, and a trip there only bumps into the harbor sailor.
+_SAILED = Req("flag_clear", 0x087, "The S.S. Anne has sailed — it is gone for good (HM01 Cut came from its Captain). Nothing more to do aboard.")
+for _ship in ((1, 4), (1, 5), (1, 6), (1, 7), (1, 8), (1, 9), (1, 10), (1, 11)):
+    MAP_GATES.setdefault(_ship, []).append(_SAILED)
 
 # A gate on one REGION of a split map (node = (bank, id, region)): Route 16's west end, past the Cycling Road gate house, is only reachable through its door, and the guard's
 # trigger tiles turn a walker back without the Bicycle (Route16_NorthEntrance_1F scripts: NeedBikeTrigger*). Six bikers, the road down to Route 17 and the Fly-house side road lie there.

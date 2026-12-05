@@ -84,10 +84,13 @@ class NavMixin:
         """Cut trees on THIS map (loaded object events with the tree graphic). They are objects, so _npc_tiles lists them too —
         which made walk_to treat a tree like a talkable NPC and ping-pong between two of them (Route 8's fenced grass)."""
         from game.constants import Addr
-        try:
-            return {(x, y) for x, y in self.reader.read_objects_by_gfx([Addr.OBJ_GFX_CUT_TREE]) if 0 <= x < w and 0 <= y < h}
-        except Exception:
-            return set()
+        out = set()
+        for read in ("read_objects_by_gfx", "read_map_objects_by_gfx"):      # loaded ones + the map's templates: a tree far off screen is not spawned, yet it still blocks the road
+            try:
+                out |= {(x, y) for x, y in getattr(self.reader, read)([Addr.OBJ_GFX_CUT_TREE]) if 0 <= x < w and 0 <= y < h}
+            except Exception:
+                pass
+        return out
 
     def _cut_through(self, start, goal, grid, w, h, npcs, blocked, trees) -> str:
         """The only route to `goal` runs THROUGH Cut tree(s)? '' = no (not a tree problem), 'needs_cut' = yes but we cannot Cut,
@@ -933,6 +936,8 @@ class NavMixin:
                 return True
             if req.kind == "flag":
                 return bool(self.reader.read_flag(int(req.value)))
+            if req.kind == "flag_clear":
+                return not self.reader.read_flag(int(req.value))
             if req.kind == "key_item":
                 return int(req.value) in self.reader.read_key_items()
             if req.kind == "badges":
