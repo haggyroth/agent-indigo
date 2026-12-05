@@ -28,6 +28,7 @@ def test_next_gym_skips_sabrina_until_silph_co_is_cleared():
     assert next_gym_target(FIVE, silph_done=False)[0] == "Blaine"
     assert next_gym_target(FIVE + ["Blaine"], silph_done=False) is None          # Sabrina and Giovanni both wait on Silph Co.
     assert next_gym_target(FIVE + ["Blaine"], silph_done=True)[0] == "Sabrina"
+    assert next_gym_target(FIVE + ["Blaine", "Sabrina"], silph_done=False)[0] == "Giovanni"   # Sabrina beaten: Silph Co. is behind us whatever the flag says
 
 
 def test_readiness_points_at_silph_co_not_sabrinas_door():

@@ -1137,6 +1137,7 @@ def test_silph_co_quest_clears_the_building(live, monkeypatch):
     c = live.c
     c._execute("go_to", json.dumps({"destination": "Celadon City"}))
     live.fly_to("saffron city", flags=(0x23C, 0x2A6))                  # Fuji rescued: the Rocket guard at the Silph door falls asleep
+    live.league_ready(42)                                        # past the bosses' bar (L40 best, four at L32+): a shorter team trains on the floors first (test_silph_co_trains_on_the_floors_first)
     live.strong_lead()                                           # a L60 lead (like the Victory Road test): the fixture's L36 lost the 7F rival fight whenever the frame timing shifted its dice
     out, named = "", ""
     for _ in range(80):
@@ -1159,6 +1160,35 @@ def test_silph_co_quest_clears_the_building(live, monkeypatch):
     assert named.startswith("Named") and "Nessie" in named, named              # (the fixture's party is full, so the Lapras went to the PC box — named all the same)
     assert live.r.read_flag(0x246), out                                         # FLAG_GOT_LAPRAS_FROM_SILPH
     assert live.r.read_flag(0x250), out                                         # FLAG_GOT_MASTER_BALL_FROM_SILPH
+
+
+def test_silph_co_trains_on_the_floors_first(live):
+    """A team short of the bosses' bar (the fixture's L36 ace) is trained on Silph Co.'s floor trainers: quest('silph_co') beats Rockets floor by floor and
+    never steps on the rival's (7F) or Giovanni's (11F) trigger tiles — the Lapras and Giovanni flags stay clear."""
+    import pytest
+    from knowledge.area_sweeps import AREAS
+    live.load("celadon_gym_door")
+    if live.r.read_current_map() != (10, 16):
+        pytest.skip("fixture is not at the Celadon gym door")
+    c = live.c
+    c._execute("go_to", json.dumps({"destination": "Celadon City"}))
+    live.fly_to("saffron city", flags=(0x23C, 0x2A6))
+    c._ready_warned.add("silph_co")                                  # the supplies warning is not what this test is about
+    flags = [f for f, *_ in AREAS["Silph Co."]["trainer_pos"]]
+    out = ""
+    for _ in range(40):
+        live.boost_party()                                           # survive the Rockets; the LEVELS stay short of the bar, so it keeps training
+        if live.r.detect_context().name == "IN_BATTLE":
+            c._auto_fight()
+            continue
+        out = c._execute("quest", json.dumps({"name": "silph_co", "auto_trainers": True}))
+        assert out.startswith("TRAINING in Silph Co."), out
+        if "worn down" in out:
+            c._execute("heal", "{}")
+        if sum(live.r.read_flag(f) for f in flags) >= 6:
+            break
+    assert sum(live.r.read_flag(f) for f in flags) >= 6, out
+    assert not live.r.read_flag(0x246) and not live.r.read_flag(0x3E), out      # neither the rival's scene (it precedes the Lapras) nor Giovanni's
 
 
 def test_victory_road_quest_reaches_indigo_plateau(live):

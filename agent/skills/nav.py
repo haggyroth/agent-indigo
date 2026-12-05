@@ -704,7 +704,7 @@ class NavMixin:
             silph_done = bool(self.reader.read_flag(FLAG_SILPH_DONE))
         except Exception:
             silph_done = True
-        if not silph_done and nxt["leader"] in SILPH_LOCKED:            # Sabrina's door has a Rocket grunt on it until Silph Co. is cleared: the next OPEN gym, or Silph Co. first
+        if not silph_done and "Sabrina" not in beaten and nxt["leader"] in SILPH_LOCKED:            # Sabrina's door has a Rocket grunt on it until Silph Co. is cleared: the next OPEN gym, or Silph Co. first
             nxt = next((g for g in GYMS if g["leader"] not in beaten and g["leader"] not in SILPH_LOCKED), None)
             if nxt is None:
                 return None, ("Sabrina's gym is next, but a Rocket grunt blocks its door until Silph Co. is cleared — quest('silph_co') first "

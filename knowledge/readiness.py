@@ -32,7 +32,8 @@ def next_gym_target(gyms_beaten, silph_done: bool = True) -> tuple[str, int] | N
     """(leader, recommended lead level) for the next gym still owed AND open: one level under its ace. Before Silph Co. is cleared Sabrina's door is
     blocked, so the next one is Blaine (or none: Silph Co. comes first)."""
     beaten = set(gyms_beaten or [])
-    nxt = next((g for g in GYMS if g["leader"] not in beaten and (silph_done or g["leader"] not in SILPH_LOCKED)), None)
+    locked = () if silph_done or "Sabrina" in beaten else SILPH_LOCKED      # Sabrina beaten means Silph Co. is behind us (a fixture's patched badges may not set the flag)
+    nxt = next((g for g in GYMS if g["leader"] not in beaten and g["leader"] not in locked), None)
     if nxt is None:
         return None
     return nxt["leader"], max(5, GYM_ACE_LEVEL.get(nxt["leader"], 20) - 1)
