@@ -416,6 +416,9 @@ class Addr:
     TRAINER_TOWER_TYPES  = 4
     # HM obstacle objects (loaded object events' graphicsId) and the avatar flags byte.
     OBJ_GFX_CUT_TREE    = 95
+    OBJECT_TEMPLATES_OFFSET = 0x8E0     # gSaveBlock1->objectEventTemplates (pokefirered global.h)
+    OBJECT_TEMPLATES_COUNT  = 64
+    OBJECT_TEMPLATE_SIZE    = 24        # struct ObjectEventTemplate
     OBJ_GFX_ROCK_SMASH  = 96
     OBJ_GFX_BOULDER     = 97
     # gPlayerAvatar.flags (u8): bit0 on foot, bit1 mach bike, bit2 acro, bit3 SURFING (verified:

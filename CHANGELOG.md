@@ -5,6 +5,15 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Fixed
+- **Sweeps get past obstacles and moving trainers** (watched runs 2026-12-03/05: every `quest('sweep Routes 11-15, Fuchsia')` call re-walked the same six targets for ~23 s and skipped them again):
+  - **Wandering trainers**: 74 of the game's 432 trainers walk or wander (Route 14's biker paces six tiles), so talking to the spawn tile "did not start a battle". The sweep now finds the trainer's live position (its localId from the map's object templates, `read_object_templates`) and follows it.
+  - **Route 15's upper path** (Celia, Ron & Mya, Becky, TM18) is entered from Route 14, past its Cut tree: `_enter_pocket` now follows map edges, Cut trees and water over the region graph, not only warps.
+  - **Cut trees off screen**: the game spawns objects only near the camera, so a tree far away was invisible to `walk_to`. `read_map_objects_by_gfx` reads the whole map's templates (bounded by the map's own count; clones skipped) and `_cut_tree_tiles` uses both.
+  - **Islands**: an item ringed by water (Route 12's TM48) is noted "across water — Surf, which needs the Soul Badge".
+  - **No re-walking**: targets found out of reach are remembered per area and skipped (with one "still out of reach" line) until a badge, HM move or key item changes.
+- **The S.S. Anne is gated once it has sailed** (`flag_clear` FLAG_HIDE_SS_ANNE): a trip to it only bumped into the harbor sailor.
+
 ### Changed
 - **HM02 Fly is pushed until a Pokémon knows it**: from the Thunder Badge on, the observation carries a FLY line — `quest('fly') FIRST` (the free gift in the Route 16 house, with `quest('cut')` when the Cut tree is still in the way), then `teach_move('Fly')` (naming who can learn it) and `fly_to`. `fly_to` and go_to's no-walking-route advice point at `quest('fly')` / `teach_move('Fly')` too (watched runs 2026-12-02 tried `fly_to` with nobody knowing Fly and never fetched the HM).
 

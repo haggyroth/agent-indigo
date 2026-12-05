@@ -715,6 +715,43 @@ class LeafGreenReader:
         self._cache["key_items"] = list(out)
         return out
 
+    def read_object_templates(self) -> list[tuple[int, int, int, int, int]]:
+        """[(localId, graphicsId, x, y, flagId)] of EVERY object event this map places (gSaveBlock1->objectEventTemplates, 64 × 24 bytes at +0x8E0: localId u8, graphicsId u8,
+        kind u8, x/y s16 at +4/+6, flagId u16 at +20; the first gMapHeader.events->objectEventCount of them), in plain grid coords — unlike read_objects_by_gfx it also sees objects far off screen (the game only spawns those near the camera).
+        An object whose flagId is set is hidden. Empty on a read hiccup."""
+        sb1 = self.client.read32(Addr.SAVEBLOCK1_PTR)
+        if not self._valid_ewram_ptr(sb1):
+            return []
+        try:
+            raw = self.client.read_range(sb1 + Addr.OBJECT_TEMPLATES_OFFSET, Addr.OBJECT_TEMPLATES_COUNT * Addr.OBJECT_TEMPLATE_SIZE)
+        except Exception:
+            logger.warning("object template read failed", exc_info=True)
+            return []
+        try:                                                                   # only the first gMapHeader.events->objectEventCount slots are this map's: the rest are a previous map's leftovers
+            events = self.client.read32(Addr.MAP_HEADER + 0x04)
+            if not (0x02000000 <= events < 0x03100000 or 0x08000000 <= events < 0x0A000000):
+                return []
+            count = min(self.client.read8(events), Addr.OBJECT_TEMPLATES_COUNT)
+        except Exception:
+            return []
+        out = []
+        size = Addr.OBJECT_TEMPLATE_SIZE
+        for i in range(count):
+            o = raw[i * size:(i + 1) * size]
+            if len(o) < size or not o[0] or o[2] == 1:                         # localId 0: unused; kind 1 = a CLONE of a neighbouring map's object (it stands on that map)
+                continue
+            x = o[4] | (o[5] << 8)
+            y = o[6] | (o[7] << 8)
+            x = x - 65536 if x >= 32768 else x
+            y = y - 65536 if y >= 32768 else y
+            out.append((o[0], o[1], x, y, o[20] | (o[21] << 8)))
+        return out
+
+    def read_map_objects_by_gfx(self, gfx_ids) -> list[tuple[int, int]]:
+        """Grid coords of this map's objects with a graphicsId in gfx_ids that are still in place (their hide flag clear) — the whole map, on screen or not."""
+        ids = set(gfx_ids)
+        return [(x, y) for _l, g, x, y, flag in self.read_object_templates() if g in ids and not (flag and self.read_flag(flag))]
+
     def read_objects_by_gfx(self, gfx_ids) -> list[tuple[int, int]]:
         """Grid coords of loaded, active object events whose graphicsId is in gfx_ids (Cut trees / Rock Smash rocks / Strength boulders / item balls).
         currentCoords are grid coord + 7, like NPCs. The whole object table is read in ONE call. Empty on any read hiccup (never crashes the caller)."""
@@ -753,8 +790,9 @@ class LeafGreenReader:
             return {"bag_steps": 0, "charge_steps": 0, "ready": {}}
         return {"bag_steps": steps & 0xFF, "charge_steps": steps >> 8, "ready": {i: v for i, v in enumerate(raw) if v}}
 
-    def read_objects_by_local(self) -> dict[int, tuple[int, int]]:
-        """{localId: (x, y)} of the loaded, active NPC object events (grid coords); the player (localId 0xFF) is left out."""
+    def read_objects_by_local(self, map_key=None) -> dict[int, tuple[int, int]]:
+        """{localId: (x, y)} of the loaded, active NPC object events (grid coords); the player (localId 0xFF) is left out. With `map_key` = (bank, id), only that map's objects —
+        a neighbouring map's objects are loaded at the seams too, and localIds repeat between maps (ObjectEvent: localId +8, mapNum +9, mapGroup +10)."""
         out: dict[int, tuple[int, int]] = {}
         stride = Addr.OBJECT_EVENT_STRIDE
         try:
@@ -765,6 +803,8 @@ class LeafGreenReader:
         for i in range(Addr.OBJECT_EVENT_COUNT):
             o = raw[i * stride:(i + 1) * stride]
             if len(o) < stride or not (o[0] & 1) or (o[2] & 1):                 # not active / the player
+                continue
+            if map_key is not None and (o[Addr.OBJECT_LOCALID_OFFSET + 2], o[Addr.OBJECT_LOCALID_OFFSET + 1]) != tuple(map_key):
                 continue
             x = o[0x10] | (o[0x11] << 8)
             y = o[0x12] | (o[0x13] << 8)
