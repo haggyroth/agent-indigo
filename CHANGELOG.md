@@ -5,6 +5,9 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Fixed
+- **`quest('<gym>')` goes to its own gym, not "the next gym owed"** (watched run 2026-12-06: with Sabrina still owed, `quest('blaine')` flew Cinnabar → Saffron's Gym → Cinnabar → … for 12 legs and ended "Didn't reach Blaine's Gym"): inside the town the driver asked `go_to('Gym')`, a waypoint that means the next gym in badge order. It now travels to the quest's own gym map.
+
 ### Changed
 - **Silph Co. comes before Sabrina, and trains the team first** (watched run 2026-12-05: the READINESS block said "Sabrina's gym is next" while Silph Co. was unfinished, so the model walked to the Gym door and bumped the Rocket grunt; `quest('silph_co')` refused outright after a whiteout, so the building's ~30 Rocket trainers could not be used to train):
   - Saffron City Gym and the Copycat's house are gated on FLAG_HIDE_SAFFRON_ROCKETS (0x3E, set when Giovanni's 11F scene ends) — `go_to`, the sweep previews and the route planner all know it. The "next gym" advice (`knowledge.readiness`) and `go_to('Gym')` skip Sabrina (and Giovanni) until then: Blaine, or a Silph Co. line with the bosses' level bar.
