@@ -29,7 +29,9 @@ class GymQuestMixin:
             here = tuple(self.reader.read_current_map())
             if here == gym:
                 break
-            dest = "Gym" if here == town else MAP_NAMES.get(town)
+            # In the town: this quest's OWN gym by map, never the "Gym" waypoint — that one means the next gym owed in badge order, so quest('blaine') with Sabrina still owed
+            # flew to Saffron's Gym, then back to Cinnabar, until the step budget ran out (watched run 2026-12-06).
+            dest = f"map:{gym[0]},{gym[1]}" if here == town else MAP_NAMES.get(town)
             out = self._go_to(dest, mode="yield", auto_trainers=auto_trainers, resume_call=call)
             if self.reader.detect_context() == GameContext.IN_BATTLE:
                 return out
