@@ -42,6 +42,7 @@ def test_a_sweep_target_names_its_half():
     c = AgentClient.__new__(AgentClient)
     assert c._target_region(ROUTE20, 111, 9) == "E" and c._target_region(ROUTE20, 5, 16) == "W"
     assert c._target_region((3, 0), 5, 5) is None                  # an ordinary map has no halves
+    assert c._target_region((1, 3), 35, 5) is None                 # a cave's pocket (Mt. Moon B2F) is entered from inside, not by aiming go_to at it
     c.reader = NS(read_current_map=lambda: ROUTE20, read_player_pos=lambda: (0, 16))
     assert c._region_steps(ROUTE20, 111, 9) >= 8                   # round by Fuchsia: far enough for go_to to take it, not the pocket walker
     assert c._region_steps(ROUTE20, 5, 16) == 0                    # same half

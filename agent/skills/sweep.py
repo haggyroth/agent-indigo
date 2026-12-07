@@ -129,9 +129,12 @@ class SweepMixin:
         return self._sweep_wrap(area, done, notes, "", call)
 
     def _target_region(self, mp: tuple, x: int, y: int):
-        """The region tag of the tile (x, y) on map `mp` when that map is a split one (Route 20: 'E' / 'W'), else None."""
+        """The region tag of the tile (x, y) on map `mp` when its halves are sealed from each other by open sea (Route 20: 'E' / 'W'), else None. Pockets inside a cave or a route
+        (Mt. Moon B2F's corner rooms, Route 15's upper path) are NOT this: they are entered from inside by _enter_pocket, and aiming go_to at their region broke Mt. Moon's sweep."""
         try:
-            from knowledge.map_graph import node_for
+            from knowledge.map_graph import ROUTE_20, node_for
+            if tuple(mp) != ROUTE_20:
+                return None
             node = node_for(mp[0], mp[1], x, y)
             return node[2] if len(node) == 3 else None
         except Exception:
