@@ -8,19 +8,19 @@ FLY_TILES = 40        # a flight (party menu, region map, fade out and in) costs
 MIN_SAVING = 30       # fly only when it beats the walk by at least this many tiles: a short hop is not worth the menus
 
 
-def best_flight(walk, target, visited, leave: float = 0.0, here=None):
+def best_flight(walk, target, visited, leave: float = 0.0, here=None, rest=None):
     """(town map, tiles saved) of the best visited town to fly to on the way to the map `target`, or None when walking is as good.
     `walk` = estimated walking tiles to `target` (None = no walking route at all, so any flight wins); `visited` = the maps of the towns Fly can reach; `leave` = tiles to
-    walk first to get outdoors (a Pokémon Center's door); `here` = the current map (flying to it is no flight)."""
+    walk first to get outdoors (a Pokémon Center's door); `here` = the current map (flying to it is no flight). `rest(town)` overrides the remaining walk from a town (None = no way) — for a target that is one REGION of a split map."""
     best = None
     for town in visited:
         town = tuple(town[:2])
         if here is not None and town == tuple(here[:2]):
             continue
-        rest = 0.0 if town == tuple(target[:2]) else tiles_between(town, tuple(target[:2]))
-        if rest is None:
+        left = rest(town) if rest is not None else (0.0 if town == tuple(target[:2]) else tiles_between(town, tuple(target[:2])))
+        if left is None:
             continue
-        cost = leave + FLY_TILES + rest
+        cost = leave + FLY_TILES + left
         if best is None or cost < best[0]:
             best = (cost, town)
     if best is None:
