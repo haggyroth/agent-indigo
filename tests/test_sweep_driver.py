@@ -41,7 +41,7 @@ def _client(g: Game, battle_on_trainer=True):
     c._approach_adjacent = lambda x, y: (g.log.append(("approach", x, y)), True)[1]
     c._facing_dir = lambda *a: "Up"
 
-    def after_talk():
+    def after_talk(tries=10):
         pass
     c._advance_to_control = after_talk
 

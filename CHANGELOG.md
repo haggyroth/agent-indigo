@@ -6,6 +6,9 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 ## [Unreleased]
 
 ### Fixed
+- **Sweeps stop calling fights "did not start a battle"** (watched runs 2026-12-06/07: Route 19's (9,48) and (8,41), Route 21's (11,8) and (14,15) were reported as non-fighters, and the latter two stayed unbeaten call after call): a trainer's challenge needs 11+ A presses before its battle opens, and the shared `_advance_to_control` gave up after ten — so the sweep read a fight still in progress as "no battle" and walked off. The talk now waits for the player to settle first (an A pressed on the walk's last step is dropped), presses again if the game ignored it, presses through up to 30 lines, and looks a few frames past the dialog for the battle fade; a wandering swimmer is chased 8 times, not 4. The VS Seeker rematch loop had the same ten-press cutoff and got the same fix. Replay of the run-end state: Route 21's two swimmers now fight on the first talk (20 → 21 trainers in two calls).
+
+### Fixed
 - **Sweeps reach Route 20's east sea** (watched run 2026-12-07: `quest('sweep Routes 19-21')` came to Route 20 from Cinnabar, landed in its WEST corridor and answered "No walkable path" for every trainer in the east sea (x 54-111), then went back and tried again): Route 20 is two sealed seas — the east one is entered from Route 19 (Fuchsia), the west one from Cinnabar. `go_to` now accepts a region (`map:3,38,E`) and both the walk and the flight pick the half the target is in (`best_flight(rest=…)` measures each town's real route to it); the sweep aims at its target's half when entering a map or when the other half is ≥ 8 routing steps away (short pockets stay with the pocket walker). A replay of that run's checkpoint flew to Fuchsia, entered the east sea at (119,5) and fought along it (20 → 21 trainers before the first heal stop).
 
 ### Fixed
