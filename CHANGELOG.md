@@ -6,6 +6,9 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 ## [Unreleased]
 
 ### Fixed
+- **Sweeps reach Route 20's east sea** (watched run 2026-12-07: `quest('sweep Routes 19-21')` came to Route 20 from Cinnabar, landed in its WEST corridor and answered "No walkable path" for every trainer in the east sea (x 54-111), then went back and tried again): Route 20 is two sealed seas — the east one is entered from Route 19 (Fuchsia), the west one from Cinnabar. `go_to` now accepts a region (`map:3,38,E`) and both the walk and the flight pick the half the target is in (`best_flight(rest=…)` measures each town's real route to it); the sweep aims at its target's half when entering a map or when the other half is ≥ 8 routing steps away (short pockets stay with the pocket walker). A replay of that run's checkpoint flew to Fuchsia, entered the east sea at (119,5) and fought along it (20 → 21 trainers before the first heal stop).
+
+### Fixed
 - **Sweeps reach trainers standing on the water** (watched run 2026-12-06: `quest('sweep Routes 19-21')` sat at 11/30 trainers for ~25 calls, re-walking Route 19 ↔ Route 20 and ending in a wild Tentacool every time): ~19 of that area's trainers are swimmers / fishermen out on open water, and `_approach_adjacent` only looked for LAND next to a trainer, so every one was "couldn't reach". With Surf available it now stands on a water tile beside the trainer (land neighbours are still preferred; without Surf nothing changes). A replay of that run's checkpoint went 11 → 16 trainers in 8 calls.
 
 ### Fixed

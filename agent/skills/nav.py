@@ -663,10 +663,15 @@ class NavMixin:
         # normalise: lowercase, strip, drop accents (é→e) so "Poké Mart" matches.
         dest = str(destination).strip().lower().replace("é", "e").replace("è", "e")
         if dest.startswith("map:"):                  # an exact map, "map:<bank>,<id>" — a Center the heal trip picked itself (Centers have no names)
+            parts = dest[4:].split(",")
             try:
-                goal = tuple(int(v) for v in dest[4:].split(","))
+                goal = tuple(int(v) for v in parts[:2])
             except ValueError:
                 goal = ()
+            if len(goal) == 2 and len(parts) == 3 and parts[2].strip():
+                # "map:3,38,E": one REGION of a split map (Route 20's east sea is sealed from its west corridor) — travel and flight aim at that half, not whichever half is nearest
+                region = parts[2].strip().upper() if parts[2].strip().isalpha() else parts[2].strip()
+                return (*goal, region), (MAP_NAMES.get(goal) or f"map {goal[0]},{goal[1]}") + f" ({region} part)"
             if len(goal) == 2:
                 return goal, MAP_NAMES.get(goal) or f"the Pokémon Center ({goal[0]}, {goal[1]})"
             return None, f"Unknown destination '{destination}'."
@@ -1231,11 +1236,15 @@ class NavMixin:
             return ""
         target, _name = self._resolve_destination(destination)
         cur = tuple(self.reader.read_current_map())
-        if target is None or cur == tuple(target) or cur in self._fly_failed:
+        if target is None or cur in self._fly_failed:
             return ""
         px, py = self.reader.read_player_pos()
         start = node_for(*cur, px, py)
-        route = route_to(start, target, avoid_maps=self._avoid_maps)
+        goal = tuple(target) if len(target) == 3 else None
+        target = tuple(target[:2])
+        if cur == target and (goal is None or start == goal):
+            return ""
+        route = route_to(start, goal or target, avoid_maps=self._avoid_maps)
         if no_walk_reason(cur, target, (px, py)):
             walk, route = None, None                         # no walking route at all: any flight is the way (the advice used to say "fly there if you can")
         else:
@@ -1250,7 +1259,12 @@ class NavMixin:
                     break
             if out_map is None or leave > self._FLY_LEAVE_MAX:
                 return ""
-        pick = best_flight(walk, target, towns, leave=leave, here=out_map or cur)
+        rest = None
+        if goal is not None:                                  # the half of a split map the target is in: each town's real route to it (Route 20's east sea is reached from Fuchsia, not Cinnabar)
+            def rest(town):
+                way = route_to(tuple(town), goal, avoid_maps=self._avoid_maps)
+                return route_tiles(way, town) if way else None
+        pick = best_flight(walk, target, towns, leave=leave, here=out_map or cur, rest=rest)
         if pick is None:
             return ""
         town, saved = pick
@@ -1286,6 +1300,9 @@ class NavMixin:
         target_map, target_name = self._resolve_destination(destination)
         if target_map is None:
             return self._stop("unknown_destination", target_name)   # error message
+        goal_node = None
+        if len(target_map) == 3:                                    # a region of a split map: plan to the region, but everything map-level (gates, gyms, no-walk rules) uses the map
+            goal_node, target_map = tuple(target_map), tuple(target_map[:2])
 
         # The Elite Four's rooms seal behind you: no trip anywhere leaves them (a watched run tried go_to('Pokemon Center') / shop() in Lorelei's room for 300 calls).
         from knowledge.league_rooms import LEAGUE_ROOM_MAPS, SEALED
@@ -1344,7 +1361,7 @@ class NavMixin:
                     continue
             if tuple(cur) in _MANSION and tuple(target_map) in _MANSION and tuple(cur) != tuple(target_map) and self._mansion_to_floor(target_map):
                 continue                        # floor to floor INSIDE the Mansion: its planner, not the warp graph (which sent a trip on 2F back down to 1F after every fight)
-            if cur == target_map:
+            if cur == target_map and (goal_node is None or node_for(*cur, *self.reader.read_player_pos()) == goal_node):
                 self._go_to_stalls = 0          # reached it — clear any stall streak
                 self._go_to_last_end = None
                 self._trip = None
@@ -1357,7 +1374,7 @@ class NavMixin:
             cur_node = node_for(*cur, px, py)
             fails = self._edge_fail
             avoid = {k for k, n in fails.items() if n >= 2}
-            route = route_to(cur_node, target_map, avoid_edges=avoid, avoid_maps=self._avoid_maps)
+            route = route_to(cur_node, goal_node or target_map, avoid_edges=avoid, avoid_maps=self._avoid_maps)
             if not route and avoid:
                 if cleared:            # already forgotten once in this call and the same dead edges came back: say so instead of looping on them
                     dead = ", ".join(f"{k[1]} {k[2]}" for k, n in fails.items() if n >= 2)[:120]
@@ -1365,11 +1382,11 @@ class NavMixin:
                                                   "something has to change first (a Pokémon that can Surf / Cut, a cleared path, or a heal).")
                 cleared = True
                 fails.clear()          # every known path is blocked — forget and retry fresh
-                route = route_to(cur_node, target_map, avoid_maps=self._avoid_maps)
+                route = route_to(cur_node, goal_node or target_map, avoid_maps=self._avoid_maps)
             if not route:
                 return self._stop("no_route", f"No route to {target_name} from {MAP_NAMES.get(cur, cur)} "
                                               f"(it may be behind a locked/blocked area).")
-            route, why = self._respect_gates(cur_node, target_map, route, avoid)
+            route, why = self._respect_gates(cur_node, goal_node or target_map, route, avoid)
             if why:
                 return self._stop("gated", f"Can't get to {target_name} yet: {why}")
             kind_step, arg, next_map = route[0]

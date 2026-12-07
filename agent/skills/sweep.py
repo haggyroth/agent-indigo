@@ -5,6 +5,7 @@ A driver, never an automatic one: the model asks for it. Travel, walking up to a
 from game.state import GameContext
 
 SWEEP_STEPS = 14               # targets handled per call: bounded, resumable
+FAR_REGION_STEPS = 8           # a split map's other half this many routing steps away (Route 20's sealed east sea: round by Route 19) is travelled to by go_to, not by the pocket walker
 LOW_HP = 0.45                  # below this the lead is hurt: say so instead of walking into the next trainer
 
 
@@ -75,8 +76,14 @@ class SweepMixin:
                 notes.append(f"{len(shut)} left in {MAP_NAMES.get(tuple(mp), mp)} are not reachable yet: {why}")
                 out_of_reach.update({g: notes[-1] for g in shut})
                 continue
-            if tuple(mp) != here:
-                out = self._go_to_map_tuple(tuple(mp), f"map:{mp[0]},{mp[1]}", call)
+            tgt_region = self._target_region(tuple(mp), x, y)
+            far_half = tuple(mp) == here and tgt_region is not None and self._region_steps(tuple(mp), x, y) >= FAR_REGION_STEPS
+            if tuple(mp) != here or far_half:
+                # A target on a split map (Route 20's east sea, sealed from its west corridor) is reached through ITS half: aim at the region, or travel lands in the nearer, wrong one.
+                # (A pocket a few steps away on this same map — a ladder, a Cut tree — stays with _enter_pocket below.)
+                name = f"map:{mp[0]},{mp[1]}" + (f",{tgt_region}" if tgt_region is not None else "")
+                out = (self._go_to_map_tuple(tuple(mp), name, call, region=tgt_region) if tgt_region is not None
+                       else self._go_to_map_tuple(tuple(mp), name, call))
                 if out:
                     return self._sweep_wrap(area, done, notes, out, call)
                 continue
@@ -120,6 +127,28 @@ class SweepMixin:
                     self._sweep_goal = None
                     notes.append(f"the trainer at ({x},{y}) did not start a battle")
         return self._sweep_wrap(area, done, notes, "", call)
+
+    def _target_region(self, mp: tuple, x: int, y: int):
+        """The region tag of the tile (x, y) on map `mp` when its halves are sealed from each other by open sea (Route 20: 'E' / 'W'), else None. Pockets inside a cave or a route
+        (Mt. Moon B2F's corner rooms, Route 15's upper path) are NOT this: they are entered from inside by _enter_pocket, and aiming go_to at their region broke Mt. Moon's sweep."""
+        try:
+            from knowledge.map_graph import ROUTE_20, node_for
+            if tuple(mp) != ROUTE_20:
+                return None
+            node = node_for(mp[0], mp[1], x, y)
+            return node[2] if len(node) == 3 else None
+        except Exception:
+            return None
+
+    def _region_steps(self, mp: tuple, x: int, y: int) -> int:
+        """Steps of the region route from the player to the tile (x, y) of this map's other half (0 when it is the same region or there is no route)."""
+        try:
+            from knowledge.map_graph import node_for, route_to
+            cur = node_for(*tuple(self.reader.read_current_map()), *self.reader.read_player_pos())
+            goal = node_for(mp[0], mp[1], x, y)
+            return 0 if cur == goal else len(route_to(cur, goal) or [])
+        except Exception:
+            return 0
 
     def _trainer_live_pos(self, x: int, y: int) -> tuple[int, int]:
         """Where the trainer placed at (x, y) stands NOW: 74 of the game's 432 trainers walk or wander (Route 14's biker Lukas paces six tiles up and down), so the map's spawn tile is
