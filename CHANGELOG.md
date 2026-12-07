@@ -6,6 +6,9 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 ## [Unreleased]
 
 ### Fixed
+- **Sweeps reach trainers standing on the water** (watched run 2026-12-06: `quest('sweep Routes 19-21')` sat at 11/30 trainers for ~25 calls, re-walking Route 19 ↔ Route 20 and ending in a wild Tentacool every time): ~19 of that area's trainers are swimmers / fishermen out on open water, and `_approach_adjacent` only looked for LAND next to a trainer, so every one was "couldn't reach". With Surf available it now stands on a water tile beside the trainer (land neighbours are still preferred; without Surf nothing changes). A replay of that run's checkpoint went 11 → 16 trainers in 8 calls.
+
+### Fixed
 - **`quest('<gym>')` goes to its own gym, not "the next gym owed"** (watched run 2026-12-06: with Sabrina still owed, `quest('blaine')` flew Cinnabar → Saffron's Gym → Cinnabar → … for 12 legs and ended "Didn't reach Blaine's Gym"): inside the town the driver asked `go_to('Gym')`, a waypoint that means the next gym in badge order. It now travels to the quest's own gym map.
 
 ### Changed
