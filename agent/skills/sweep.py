@@ -5,6 +5,9 @@ A driver, never an automatic one: the model asks for it. Travel, walking up to a
 from game.state import GameContext
 
 SWEEP_STEPS = 14               # targets handled per call: bounded, resumable
+CHASES = 8                     # tries at catching a trainer that moves (Route 20's swimmers keep drifting): each is a fresh look at where it stands now
+TALK_RETRIES = 3               # a talk's A can be dropped while the player is still settling from the walk: face and press again this many times before calling it a non-fighter
+TALK_PRESSES = 30              # A presses a trainer's challenge may take to reach the battle (it needs 11+; the default of 10 stopped one short)
 FAR_REGION_STEPS = 8           # a split map's other half this many routing steps away (Route 20's sealed east sea: round by Route 19) is travelled to by go_to, not by the pocket walker
 LOW_HP = 0.45                  # below this the lead is hurt: say so instead of walking into the next trainer
 
@@ -165,7 +168,7 @@ class SweepMixin:
     def _talk_to_trainer(self, x: int, y: int) -> tuple[bool, bool]:
         """Walk up to the trainer placed at (x, y) — following it if it moves — face it and press A. (battle started, got next to it)."""
         reached = False
-        for _ in range(4):
+        for _ in range(CHASES):
             tx, ty = self._trainer_live_pos(x, y)
             if not self._approach_adjacent(tx, ty):
                 if self.reader.detect_context() == GameContext.IN_BATTLE:
@@ -174,20 +177,42 @@ class SweepMixin:
             reached = True
             if self._trainer_live_pos(x, y) != (tx, ty):
                 continue                                                  # it walked off while we came: follow
-            px, py = self.reader.read_player_pos()
-            face = self._facing_dir(px, py, tx, ty)
-            if face:
-                self.mgba.tap(face)
-            self.mgba.tap("A")
-            self.mgba.tick(20)
+            for _ in range(TALK_RETRIES):
+                self._wait_for_control()                                  # the walk's last step (or a dismount from the surf) is still settling: an A pressed now is dropped
+                if self.reader.detect_context() == GameContext.IN_BATTLE:
+                    return True, True                                     # its line of sight got there first
+                px, py = self.reader.read_player_pos()
+                face = self._facing_dir(px, py, tx, ty)
+                if face:
+                    self.mgba.tap(face)
+                self.mgba.tap("A")
+                self.mgba.tick(20)
+                if self.reader.detect_context() != GameContext.OVERWORLD:
+                    break                                                 # the talk began (dialog or the battle fade)
             if self.reader.detect_context() == GameContext.IN_BATTLE:
                 return True, True
-            self._advance_to_control()
-            if self.reader.detect_context() == GameContext.IN_BATTLE:
+            # A trainer's challenge runs ELEVEN or more A presses before the battle opens; the default ten gave up one short and called a fight "no battle".
+            self._advance_to_control(tries=TALK_PRESSES)
+            if self.reader.detect_context() == GameContext.IN_BATTLE or self._battle_begins():
                 return True, True
             if self._trainer_live_pos(x, y) == (tx, ty):
                 return False, True                                        # it stood still, we talked, and no fight: it is not one (or is beaten)
         return False, reached
+
+    def _wait_for_control(self, frames: int = 90) -> None:
+        """Let the player settle into free control (OVERWORLD) — a walk's last step, a dismount — for up to `frames`."""
+        for _ in range(frames // 10):
+            if self.reader.detect_context() in (GameContext.OVERWORLD, GameContext.IN_BATTLE):
+                return
+            self.mgba.tick(10)
+
+    def _battle_begins(self, frames: int = 40) -> bool:
+        """The dialog ended: the battle fades in a few frames later, and for a moment the field looks free — look a little longer before calling it 'no battle'."""
+        for _ in range(frames // 10):
+            if self.reader.detect_context() == GameContext.IN_BATTLE:
+                return True
+            self.mgba.tick(10)
+        return self.reader.detect_context() == GameContext.IN_BATTLE
 
     def _unreachable_why(self, x: int, y: int) -> str:
         """' (across water — …)' when only water lies between us and (x, y) and Surf can't be used yet, else ''."""

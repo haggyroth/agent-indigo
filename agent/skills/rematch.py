@@ -66,8 +66,8 @@ class RematchMixin:
                 self.mgba.tick(20)
                 fought += 1
                 if self.reader.detect_context() != GameContext.IN_BATTLE:
-                    self._advance_to_control()
-                if self.reader.detect_context() == GameContext.IN_BATTLE:
+                    self._advance_to_control(tries=30)           # a challenge runs 11+ A presses to the battle: the default ten stopped one short
+                if self.reader.detect_context() == GameContext.IN_BATTLE or self._battle_begins():
                     continue                                      # the loop head hands it to the model
                 if self.reader.read_vs_seeker()["ready"].get(loc):
                     skipped.add(loc)                              # still flagged: the talk did not start a battle
