@@ -245,6 +245,25 @@ def _fly_line(t: Tick) -> str:
     return fly_nudge(bool(mask >> 2 & 1), bool(t.reader.read_flag(0x238)), knower, capable, bool(can_cut))      # FLAG_GOT_HM02
 
 
+def _trade_evolution_line(t: Tick) -> str:
+    """The TRADE EVOLUTION nudge (knowledge.trade_evolution) while a Kadabra / Machoke / Graveler / Haunter is on the team and the Cable Club trade can run."""
+    from agent.skills.linkpartner import trade_evolutions, trade_evolve_ready
+    from knowledge.base_stats import BASE_STATS
+    from knowledge.dex_plan import name
+    from knowledge.trade_evolution import trade_evolution_nudge
+    evo = trade_evolutions()
+    mons = [p for p in t.state.party if p.species_id in evo]
+    if not mons:
+        return ""
+    def shown(m) -> str:                                             # "Rocky the Graveler" when it has a nickname of its own
+        species = m.species_name.title()
+        return f"{m.nickname} the {species}" if m.nickname and m.nickname.upper() != m.species_name.upper() else species
+
+    cands = [(m.nickname or m.species_name, shown(m), m.level, name(evo[m.species_id]), sum(BASE_STATS[evo[m.species_id]][0]) - sum(BASE_STATS[m.species_id][0])) for m in mons]
+    ready = trade_evolve_ready(len(t.state.party), bool(t.reader.read_flag(FLAG_POKEDEX)))
+    return trade_evolution_nudge(cands, ready)
+
+
 def _aide_line(t: Tick) -> str:
     """One line when an Oak's Aide reward can be collected now (Flash 10 caught, Itemfinder 30, Exp. Share 50), or the next one is within 3 species."""
     from knowledge.aides import next_reward, ready
@@ -312,6 +331,9 @@ def _readiness_and_bag(t: Tick) -> list[str]:
         fly = _safe("fly", lambda: _fly_line(t), "")
         if fly:
             out.append(fly)
+        trade = _safe("trade_evolution", lambda: _trade_evolution_line(t), "")
+        if trade:
+            out.append(trade)
     aide = _safe("aide", lambda: _aide_line(t), "")
     if aide and d.get("badges_earned", 0) >= 1:
         out.append(aide)

@@ -5,6 +5,9 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Added
+- **The model is told it can trade-evolve** (a Graveler's owner had nothing but the tool description to go on): while a Kadabra / Machoke / Graveler / Haunter is on the team the overworld observation carries one `TRADE EVOLUTION:` line — which Pokémon, what it becomes, about +90-100 base stats, same level-up moves (the learnsets are identical, so there is no level worth waiting for) — and `trade_evolve('<name>')` as the one call that does it. It shows only when the trade can run (Pokédex given, a second Pokémon in the party, the link module built, `saves/partner/partner_counter.ss1` present), so it never points at the "partner's save is missing" error. `knowledge/trade_evolution.py` builds the line; `linkpartner.trade_evolve_ready` is the readiness check.
+
 ### Fixed
 - **Sweeps stop calling fights "did not start a battle"** (watched runs 2026-12-06/07: Route 19's (9,48) and (8,41), Route 21's (11,8) and (14,15) were reported as non-fighters, and the latter two stayed unbeaten call after call): a trainer's challenge needs 11+ A presses before its battle opens, and the shared `_advance_to_control` gave up after ten — so the sweep read a fight still in progress as "no battle" and walked off. The talk now waits for the player to settle first (an A pressed on the walk's last step is dropped), presses again if the game ignored it, presses through up to 30 lines, and looks a few frames past the dialog for the battle fade; a wandering swimmer is chased 8 times, not 4. The VS Seeker rematch loop had the same ten-press cutoff and got the same fix. Replay of the run-end state: Route 21's two swimmers now fight on the first talk (20 → 21 trainers in two calls).
 

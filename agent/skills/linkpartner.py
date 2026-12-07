@@ -26,6 +26,13 @@ def trade_evolutions() -> dict[int, int]:
     return {pre: sid for sid, (pre, how) in EVOLVES_FROM.items() if how == "a trade"}
 
 
+def trade_evolve_ready(party_size: int, pokedex: bool) -> bool:
+    """Whether trade_evolve can run now (what _trade_evolve checks, minus the party member): the Pokédex given, a second Pokémon to link with, the link module built and the partner's save in place."""
+    from game import link
+    state = Path(os.environ.get("PARTNER_STATE", PARTNER_STATE))
+    return bool(pokedex and party_size >= 2 and link.available() and state.exists())
+
+
 def partner_slot(species_id: int) -> tuple[int, int]:
     """Where the FireRed partner holds `species_id`: (state group 1.., party slot 1..5). The exclusives, in species order, are dealt five to a state (slot 0 is the partner's own lead)."""
     from knowledge.exclusives import FIRERED_ONLY
