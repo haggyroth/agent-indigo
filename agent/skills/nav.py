@@ -605,6 +605,13 @@ class NavMixin:
         cand = [(nx, ny) for nx, ny in neighbours
                 if 0 <= nx < w and 0 <= ny < h and grid[ny][nx]]
         cand.sort(key=lambda t: abs(t[0] - px) + abs(t[1] - py))
+        if self._can_surf() and not self._surf_active:
+            # A swimmer / fisherman out on the water (Routes 19-21 hold ~19) has only water beside it: with Surf, stand on that water — walk_to surfs the way (#sweep)
+            sg, _sw, _sh = self.tilemap.passable_grid(surf=True)
+            if sg:
+                wet = [(nx, ny) for nx, ny in neighbours if 0 <= nx < w and 0 <= ny < h and sg[ny][nx] and (nx, ny) not in cand]
+                wet.sort(key=lambda t: abs(t[0] - px) + abs(t[1] - py))
+                cand += wet
         for nx, ny in cand:
             self._walk_to(nx, ny)
             if self.reader.read_player_pos() == (nx, ny):

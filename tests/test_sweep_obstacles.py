@@ -100,3 +100,38 @@ def test_enter_pocket_follows_map_edges_and_cut_trees_not_only_warps():
     c._advance_to_control = lambda tries=0: None
     assert c._enter_pocket(28, 6, "x") is True
     assert ("edge", "East") in steps and any(s[0] == "walk" for s in steps)
+
+
+# ── swimmers: a trainer out on the water is approached across the water (Routes 19-21 hold ~19) ──────────────────────
+def _approach_client(can_surf):
+    pytest.importorskip("openai")
+    from agent.lm_studio_client import AgentClient
+    land = [[True, True, False, False, False], [True, True, False, False, False]]           # land on the left, open water on the right (x >= 2)
+    sea = [[True] * 5 for _ in range(2)]
+    c = AgentClient.__new__(AgentClient)
+    pos = {"p": (0, 0)}
+    c.tilemap = SimpleNamespace(refresh=lambda: None, passable_grid=lambda surf=False: ((sea if surf else land), 5, 2))
+    c.reader = SimpleNamespace(read_player_pos=lambda: pos["p"])
+    c._can_surf = lambda: can_surf
+    walked = []
+
+    def walk_to(x, y):
+        walked.append((x, y))
+        pos["p"] = (x, y)
+    c._walk_to = walk_to
+    return c, walked
+
+
+def test_a_swimmer_is_approached_over_the_water_when_the_party_can_surf():
+    c, walked = _approach_client(True)
+    assert c._approach_adjacent(3, 0) is True and walked == [(2, 0)]            # the trainer at (3,0): its only neighbours are water
+
+
+def test_a_swimmer_stays_unreachable_without_surf():
+    c, walked = _approach_client(False)
+    assert c._approach_adjacent(3, 0) is False and walked == []
+
+
+def test_land_neighbours_are_still_preferred():
+    c, walked = _approach_client(True)
+    assert c._approach_adjacent(2, 0) is True and walked == [(1, 0)]            # the shore tile before the water one
