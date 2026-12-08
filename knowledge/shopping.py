@@ -285,7 +285,8 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
         buy(item_id, par[item_id], spent + max(0, int(budget * share[fam]) - base_spent.get(fam, 0)))
         base_spent[fam] = base_spent.get(fam, 0) + spent - before
     spare = budget - spent
-    if spare >= STOCK_UP_FLOOR:
+    keeps_for_heals = late and not any(f in ("heal", "revive", "full_heal") for _i, f in wants)       # a late mart with nothing that heals: balls are not what the money is for
+    if spare >= STOCK_UP_FLOOR and not keeps_for_heals:
         pool = int(spare * STOCK_UP_SHARE)
         weights = LATE_STOCK_SHARE if late else STOCK_SHARE
         fams = [(i, f) for i, f in wants if i in stock_par and f in weights]
