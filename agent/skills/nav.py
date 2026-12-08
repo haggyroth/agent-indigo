@@ -1231,7 +1231,7 @@ class NavMixin:
         from game.state import GameContext
         from knowledge.distance import route_tiles
         from knowledge.escape import can_teleport
-        from knowledge.flight import best_flight
+        from knowledge.flight import best_flight, cave_toll
         from knowledge.map_graph import node_for, route_to
         if self.reader.detect_context() != GameContext.OVERWORLD:
             return ""
@@ -1252,7 +1252,7 @@ class NavMixin:
         if no_walk_reason(cur, target, (px, py)):
             walk, route = None, None                         # no walking route at all: any flight is the way (the advice used to say "fly there if you can")
         else:
-            walk = route_tiles(route, cur) if route else None
+            walk = route_tiles(route, cur) + cave_toll(route) if route else None
         leave, out_map = 0.0, None
         if not can_teleport(cur):                            # indoors: Fly works only outdoors — walk out first when the door is near
             if not route:
@@ -1263,11 +1263,12 @@ class NavMixin:
                     break
             if out_map is None or leave > self._FLY_LEAVE_MAX:
                 return ""
-        rest = None
-        if goal is not None:                                  # the half of a split map the target is in: each town's real route to it (Route 20's east sea is reached from Fuchsia, not Cinnabar)
-            def rest(town):
-                way = route_to(tuple(town), goal, avoid_maps=self._avoid_maps)
-                return route_tiles(way, town) if way else None
+
+        def rest(town):                                       # each town's real route to the goal: the half of a split map (Route 20's east sea is reached from Fuchsia, not Cinnabar) and the Victory Road toll
+            if goal is None and tuple(town[:2]) == target:
+                return 0.0
+            way = route_to(tuple(town), goal or target, avoid_maps=self._avoid_maps)
+            return route_tiles(way, town) + cave_toll(way) if way is not None else None
         pick = best_flight(walk, target, towns, leave=leave, here=out_map or cur, rest=rest)
         if pick is None:
             return ""
