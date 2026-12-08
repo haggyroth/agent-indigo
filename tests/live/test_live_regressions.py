@@ -851,6 +851,22 @@ def test_forced_switch_screen_is_named_in_the_observation_and_blind_presses_are_
     assert not forced_party_screen(live.m, live.r), out
 
 
+def test_catch_on_the_forced_switch_screen_says_to_switch_instead_of_stalling(live):
+    """Watched runs: the lead fainted after a ball broke free; catch() then reported 'Not in a battle', 'Couldn't open the Bag in battle' or burned the watchdog's
+    2.6 game-minutes on B presses the forced party screen ignores. It now names the way out at once."""
+    import pytest
+    live.load("forced_stuck")
+    from game.menu import forced_party_screen
+    if not forced_party_screen(live.m, live.r):
+        pytest.skip("fixture is not on the forced party screen")
+    frames = live.m.get_frame_count() if hasattr(live.m, "get_frame_count") else None
+    out = live.c._execute("catch", "{}")
+    assert "forcing a replacement" in out and "switch_pokemon" in out and "Healthy:" in out, out
+    assert forced_party_screen(live.m, live.r)                 # nothing was pressed
+    if frames is not None:
+        assert live.m.get_frame_count() - frames < 60
+
+
 def test_route8_fenced_grass_is_reached_by_cutting_a_tree_not_by_ping_ponging(live, monkeypatch):
     """Watched-run finding: Route 8's tall grass is a pocket walled off by two Cut trees. grind targeted it by distance, walk_to
     saw the trees as NPCs and 'engaged' them one after the other (the bounce), then the run left for Route 10 and came back.
@@ -933,6 +949,31 @@ def test_use_item_heals_the_active_battler_after_a_switch_and_reports_it(live):
     assert live.r.read_active_battle_hp() == pika.max_hp
     again = c._execute("use_item", json.dumps({"item": "Potion"}))
     assert "already at full HP" in again, again
+
+
+def test_a_revive_in_battle_goes_to_the_fainted_bench_member(live):
+    """Watched run (Lorelei): use_item('Revive', target='Raichu') in battle -> "Couldn't use the Revive — you're back in the battle" twice (13 s each). The battle
+    version ignored `target`: the party screen's cursor starts on the ACTIVE battler, who is alive, so every A answered "it won't have any effect"."""
+    live.load("threemon")
+    live.give_item(24, 3)
+    def revives_held():
+        return sum(q for i, q in live.r.read_items_pocket() if i == 24)          # the fixture's own stack and the given one are separate slots
+
+    revives = revives_held()
+    party = live.r.read_party()
+    assert len(party) >= 3
+    victim = party[2]
+    live.m.unrestricted_writes = True
+    live.m.write16(Addr.PARTY_DATA + 100 * 2 + 0x56, 0)         # the third member is down
+    assert live.wild_battle()
+    c = live.c
+    out = c._execute("use_item", json.dumps({"item": "Revive", "target": victim.species_name}))
+    assert out.startswith("Used Revive —") and "back on its feet" in out, out
+    assert next(p for p in live.r.read_party() if p.species_id == victim.species_id).current_hp > 0
+    assert revives_held() == revives - 1
+    again = c._execute("use_item", json.dumps({"item": "Revive"}))        # nobody is down any more
+    assert "Nobody has fainted" in again, again
+    assert live.r.detect_context().name == "IN_BATTLE"
 
 
 def test_shop_with_too_little_money_says_so_and_stops_the_readiness_nag(live):
@@ -2713,6 +2754,39 @@ def test_walking_back_south_through_victory_road_after_the_plateau_without_fly(l
         if tuple(live.r.read_current_map()) == (3, 41):
             break
     assert tuple(live.r.read_current_map()) == (3, 41), (out, tuple(live.r.read_current_map()), live.r.read_player_pos())
+
+
+def test_heal_on_victory_road_3f_with_an_empty_bag_goes_on_to_the_plateau_center(live, monkeypatch):
+    """Watched runs: with nothing in the Bag, heal() from the cave's far side walked the reverse puzzle out, flew to Viridian and then walked all the way back. Past the middle (3F, 2F's east
+    half) the Plateau's Center is the nearer one — and the way on: heal() / go_to('Pokemon Center') now run the cave's own planner forward and heal there."""
+    live.load("vr_2f_stuck")
+    c = live.c
+    live.strong_lead()
+    live.warp_to((1, 41), 16, 6)
+    monkeypatch.setattr(c, "_field_heal", lambda *a, **k: [])
+    assert c._plateau_center_nearer()
+    out = ""
+    for _ in range(60):
+        if live.r.detect_context().name == "IN_BATTLE":
+            c._auto_fight()
+            continue
+        live.boost_party()
+        live.patch_mon(0, moves=[75, 57, 70, 19], pps=[25, 15, 15, 15])            # Surf & co: an Electric lead cannot scratch the cave's Ground trainers
+        live.m.unrestricted_writes = True
+        live.m.write16(Addr.PARTY_DATA + 0x56, max(1, live.r.read_party()[0].max_hp // 3))        # hurt, so heal() has something to do
+        out = c._execute("heal", "{}")
+        if out.startswith("Healed"):
+            break
+    assert out.startswith("Healed the party") and live.r.read_current_map()[0] == 13, (out, live.r.read_current_map())
+
+
+def test_fly_inside_a_cave_is_refused_at_once_and_opens_no_menu(live):
+    """Watched runs: fly_to / grind's fly-out from inside Victory Road opened the Pokémon menu, waited ten seconds for a map that never came, and left the menus for the next tool to trip over."""
+    live.load("vr_2f_stuck")
+    live.strong_lead()
+    out = live.c._execute("fly_to", json.dumps({"town": "Viridian"}))
+    assert "Fly only works outdoors" in out and "Victory Road" in out, out
+    assert live.r.detect_context().name == "OVERWORLD"
 
 
 def test_go_to_victory_road_1f_from_the_plateau_side_flies_south_not_to_the_plateau(live):

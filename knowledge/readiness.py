@@ -93,7 +93,8 @@ def assess(party, balls: int = 0, potions: int = 0, money: int = 0, gyms_beaten=
     if (balls < MIN_BALLS or potions < MIN_POTIONS) and money >= 500:
         short = [f"{n} ({have}/{want})" for n, have, want in
                  (("Poké Balls", balls, MIN_BALLS), ("Potions", potions, MIN_POTIONS)) if have < want]
-        needs.append(Need("should", "shop", f"shop() — low on {', '.join(short)} and you have ¥{money}"))
+        from knowledge.shopping import shop_destination_note
+        needs.append(Need("should", "shop", f"shop() — low on {', '.join(short)} and you have ¥{money}" + shop_destination_note(len(gyms_beaten), money)))
 
     if len(party) < MIN_TEAM:
         needs.append(Need("should", "catch",

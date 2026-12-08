@@ -573,7 +573,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
             case "use_item":
                 from game.state import GameContext
                 if self.reader.detect_context() == GameContext.IN_BATTLE:
-                    return self._use_item(args["item"], str(args.get("move", "") or ""))
+                    return self._use_item(args["item"], str(args.get("move", "") or ""), str(args.get("target", "") or ""))
                 if str(args["item"]).lower().strip() in ("bicycle", "bike"):
                     return self._use_bicycle()
                 return self._field_use_item(args["item"], str(args.get("target", "") or ""), str(args.get("move", "") or ""))

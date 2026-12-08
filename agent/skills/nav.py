@@ -690,7 +690,8 @@ class NavMixin:
             # to Viridian's gym (locked until 7 badges), instead of onward (#92).
             return self._resolve_next_gym()
         if kind:
-            skip = () if kind != "pokecenter" or self._plateau_side() else (PLATEAU_CENTER,)         # the Plateau's Center is behind Victory Road's puzzles: not a Center to head for from the south
+            deep = tuple(self.reader.read_current_map()) in ((1, 40), (1, 41)) and self._plateau_center_nearer()     # on Victory Road's far side the Plateau's Center is the near one: the reverse puzzle back out is the long way
+            skip = () if kind != "pokecenter" or self._plateau_side() or deep else (PLATEAU_CENTER,)         # the Plateau's Center is behind Victory Road's puzzles: not a Center to head for from the south
             found = nearest_mart(cur) if kind == "mart" else nearest_of_kind(cur, self._healer_kinds() if kind == "pokecenter" else kind, exclude=skip)
             if not found:
                 return None, f"No {dest} reachable from here."
@@ -1360,6 +1361,11 @@ class NavMixin:
                 from knowledge.map_graph import node_for as _node_for, route_to as _route_to
                 px, py = self.reader.read_player_pos()
                 way = _route_to(_node_for(*cur, px, py), target_map, avoid_maps=self._avoid_maps) or []
+                if any(tuple(step[2])[:3] == (3, 42, "0") for step in way):         # the route leaves by the NORTH exit (a trip to the Plateau's Center, say): the puzzle forward, then on
+                    msg = self._get_victory_road(auto_trainers, call=f"go_to({destination!r})")
+                    if not self._plateau_side():
+                        return msg
+                    continue
                 if any(tuple(step[2])[:3] == (3, 42, "1") for step in way):         # the route leaves by the cave's SOUTH door (Route 23's south half): back south, the puzzle in reverse
                     if (msg := self._vr_back(f"go_to({destination!r})", auto_trainers)):
                         return msg

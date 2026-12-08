@@ -197,7 +197,7 @@ LATE_STOCK_PAR = {19: 10, 20: 15, 21: 40, 24: 20, 23: 12}
 LATE_HEAL_TIERS = (21, 22, 13)        # Hyper Potion heals 200 for ¥1200: a full heal for a L50-60 team, 2× the HP per yen of a Max Potion (¥2500) — so it wins whenever the mart sells it
 LATE_NO_HYPER_TIERS = (20, 19)        # a mart with no Hyper Potion (the Plateau's): Max Potion (¥2500) before Full Restore (¥3000 for the same HP; Full Heals cure status for ¥600)
 LATE_SHARE = {"ball": 0.1, "heal": 0.5, "revive": 0.45}   # the League is next: Balls matter less than the Revives and heals no mart will sell inside it
-HYPER, HYPER_DETOUR_YEN = 21, 3600   # three Hyper Potions: the money from which shop() goes to a mart that sells them instead of buying Max Potions at one that does not
+HYPER, HYPER_DETOUR_YEN = 21, 2400   # two Hyper Potions (one Max Potion is ¥2,500 at the Plateau's clerk): the money from which shop() goes to a mart that sells them instead of buying Max Potions at one that does not
 UPGRADE_HALF_PARS = 0.5              # a better tier is chosen once its budget covers this share of its par
 STOCK_UP_FLOOR = 1500                # spare yen (after the base par) before it stocks up beyond par
 STOCK_UP_SHARE = 0.85                # …and it spends this share of the spare yen on the extra stock (a watched run entered the Elite Four with ¥7,400 of ¥12,500 unspent)
@@ -211,6 +211,17 @@ def hyper_marts() -> list[tuple[int, int]]:
     """The Kanto marts that sell Hyper Potions, Saffron's first (the most central, and a Fly town): Saffron and Cinnabar. (The Sevii marts need a ferry ticket.)"""
     from knowledge.shop_stock import SHOPS
     return sorted(((b, m) for b, m, _x, _y, items in SHOPS if HYPER in items and b <= 14), key=lambda bm: bm != (14, 5))
+
+
+def shop_destination_note(badges: int, money: int) -> str:
+    """Where shop() will go and why, for the model's hints ('' before the late game, when it is simply the nearest mart). The model otherwise picks a mart itself — Celadon's Dept. Store one run, Saffron's
+    the next — and Hyper Potions are only at Saffron / Cinnabar. Two cases, one rule: from LATE_BADGES badges shop() goes to Saffron with HYPER_DETOUR_YEN, else it buys at the nearest mart."""
+    if badges < LATE_BADGES:
+        return ""
+    if money >= HYPER_DETOUR_YEN:
+        return " — shop() itself goes to Saffron's Poké Mart for Hyper Potions (¥1,200 each; don't fly to a mart yourself)"
+    return (f" — shop() buys at the nearest mart; Hyper Potions (Saffron / Cinnabar only) need ¥{HYPER_DETOUR_YEN:,} first and you have ¥{money:,}"
+            " — until then it is what the nearest clerk sells")
 
 
 def wants_hyper_mart(badges: int, money: int, here) -> bool:

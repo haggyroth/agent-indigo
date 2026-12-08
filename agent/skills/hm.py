@@ -206,6 +206,12 @@ class HMMixin:
             return f"You haven't visited {key.title()} yet — Fly only goes to towns you've been to."
         if self.reader.read_current_map() == (dbank, did):
             return f"Already in {key.title()}."
+        here = tuple(self.reader.read_current_map())
+        if here[0] != 3:                             # map group 3 is every outdoor town and route (Kanto and the Sevii Islands); caves, special areas and buildings are the other groups, and Fly is refused in them
+            from knowledge.navigation import MAP_NAMES
+            way = (" From inside Victory Road: quest('victory_road') / go_to('Indigo Plateau') carry on through the cave, go_to('Route 22') walks back out." if here in {(1, 39), (1, 40), (1, 41)}
+                   else " go_to(<an outdoor town or route>) leads out first.")
+            return f"Fly only works outdoors — you're in {MAP_NAMES.get(here, here)}, and the game refuses it here (nothing was pressed).{way}"
         err = self._party_field_move(19)
         if err:
             if err.startswith("No Pokémon in your party knows"):

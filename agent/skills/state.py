@@ -74,6 +74,7 @@ class SkillState:
     _sf_known = lazy(set)         # Seafoam B3F: remembered boulder tiles
 
     # ── overworld: grind / heal / shop ──────────────────────────────────────────────────────────
+    _vr_forward = False          # a heal inside Victory Road chose the way on to the Plateau's Center (the planner's route doubles back through 2F's west half: the choice must stick)
     _grind_run = None            # the grind session in progress (None = none); abandoned by any other travel tool
     _training_swapped = False    # the ace is benched behind a lagging lead until the session ends (see _grind_finish)
     _wander_dir = "Up"           # heading while wandering the grass
