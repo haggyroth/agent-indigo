@@ -147,7 +147,8 @@ def readiness(key: str, party, bag=None) -> str:
     if short:
         parts.append(f"{'; '.join(short)} — it means {need.why}. grind() with no level lifts the weaker members (grind({need.top}) the ace)")
     if stock:
-        parts.append(f"only {'; '.join(stock)} — shop() for Potions and Revives — Hyper Potions (¥1,200, +200 HP) and Revives are the best value; Hyper Potions are sold only in Saffron and Cinnabar, not at the Plateau (its clerk has Max Potions ¥2,500 and Full Restores ¥3,000), so shop() flies you to Saffron for them from the Plateau when you have the money (shop(sell=true) turns spare treasure into money)")
+        from knowledge.shopping import HYPER_DETOUR_YEN
+        parts.append(f"only {'; '.join(stock)} — shop() for Potions and Revives — Hyper Potions (¥1,200, +200 HP) and Revives are the best value; Hyper Potions are sold only in Saffron and Cinnabar, not at the Plateau (its clerk has Max Potions ¥2,500 and Full Restores ¥3,000), so shop() picks the mart itself — with ¥{HYPER_DETOUR_YEN:,} or more it flies you to Saffron's for the Hyper Potions, with less it buys at the nearest mart (don't fly to one yourself); shop(sell=true) turns spare treasure into money")
     quest = "elite_four" if key == REMATCH_KEY else key
     return f"Not ready for quest('{quest}'): " + "; and ".join(parts) + f". Call quest('{quest}') again to go anyway."
 

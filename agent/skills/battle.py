@@ -621,7 +621,11 @@ class BattleMixin:
         rate. Can't catch trainer battles. With `nickname`, answers YES to the post-catch
         "give a nickname?" prompt and types it on the naming screen (else declines it)."""
         from game.constants import Addr
+        from game.menu import _healthy_roster, forced_party_screen
         from game.state import GameContext
+        if forced_party_screen(self.mgba, self.reader):              # the lead fainted: the game is forcing a replacement and no ball can be thrown until it is chosen
+            return ("Your Pokémon fainted — the game is forcing a replacement before you can throw anything. Call "
+                    f"switch_pokemon('<name or slot>') first, then catch() again. Healthy: {_healthy_roster(self.reader)}.")
         if self.reader.detect_context() != GameContext.IN_BATTLE:
             return "Not in a battle — you can only catch a wild Pokémon during its battle."
         if self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER:
@@ -727,6 +731,8 @@ class BattleMixin:
                     break            # (with a nickname the Yes/No prompt is still ahead)
             if self.reader.detect_context() == GameContext.OVERWORLD:
                 break
+            if not caught and forced_party_screen(self.mgba, self.reader):
+                break                        # the ball broke free and the foe's reply KO'd our lead: the forced party screen ignores B — pressing on only burns the watchdog's budget
             # Probe for the post-catch Yes/No only while it can be on screen. The probe nudges Down/Up,
             # which at the battle ACTION menu moves its cursor (BAG <-> RUN): after a broken-free ball
             # that bounced the cursor between Bag and Run for ~120 iterations. So skip it whenever the
@@ -747,6 +753,9 @@ class BattleMixin:
                 continue
             # Safari battle text waits for A (B does nothing there), but the post-catch "nickname?" box must still be declined with B.
             self.mgba.tap("A" if safari and not at_menu and not self._battle_yesno_live() else "B")
+        if not caught and forced_party_screen(self.mgba, self.reader):
+            return ("It broke free — and your Pokémon fainted. The game is forcing a replacement: call "
+                    f"switch_pokemon('<name or slot>'), then weaken it more and catch() again. Healthy: {_healthy_roster(self.reader)}.")
         self._exit_battle_menus()            # clear any prompt; never strand in a menu
         if caught or self.mgba.read8(OUTCOME) == Addr.B_OUTCOME_CAUGHT or named.startswith("Named"):
             extra = f" {named}" if named else ""
@@ -1154,7 +1163,7 @@ class BattleMixin:
         free = " It was a FREE switch (Battle Style SHIFT): no turn was spent." if shift else ""
         return f"Switched in {mon.species_name} (L{mon.level}). It's now your active Pokémon.{free}"
 
-    def _use_item(self, item: str, move: str = "") -> str:
+    def _use_item(self, item: str, move: str = "", target: str = "") -> str:
         """Use a Bag item on your ACTIVE Pokémon during battle — a Potion to heal, an
         Antidote/Paralyze Heal/etc. to cure status. Opens the Bag, switches to the Items
         pocket, navigates the list to the named item (via the live cursor), and uses it
@@ -1163,6 +1172,7 @@ class BattleMixin:
         from game.constants import Addr
         from game.state import GameContext
         from knowledge.shopping import ITEM_NAMES
+        REVIVES = (24, 25)                              # Revive, Max Revive
         HEAL_ONLY_ITEMS = (13, 19, 20, 21, 22)          # Potion, Full Restore, Max / Hyper / Super Potion (Full Restore also cures: handled by status)
         if self.reader.detect_context() != GameContext.IN_BATTLE:
             return "use_item is for battles. (In the overworld, items apply automatically where needed.)"
@@ -1188,10 +1198,27 @@ class BattleMixin:
         def active_mon():
             pk = self.reader.read_party()
             return next((q for q in pk if q.species_id == active_species), pk[0] if pk else None)
-        mon0 = active_mon()
-        before_hp = self.reader.read_active_battle_hp()
+        # `target` names a party member that is not the one fighting (a Revive for a fainted one; a Potion for a hurt bench mon). A Revive with no target takes the first
+        # fainted member: the default row is the ACTIVE battler, who is alive — the party screen then answers "it won't have any effect" however many times A is pressed.
+        party0 = self.reader.read_party()
+        tslot = None
+        if target or iid in REVIVES:
+            tslot, why = self._pick_party(target, party0) if target else (next((i for i, q in enumerate(party0) if q.current_hp == 0), None), "")
+            if tslot is None:
+                return why or "Nobody has fainted — a Revive only works on a fainted Pokémon."
+            if iid in REVIVES and party0[tslot].current_hp > 0:
+                return f"{party0[tslot].species_name} has not fainted — a Revive only works on a fainted Pokémon."
+            if iid in HEAL_ONLY_ITEMS and party0[tslot].current_hp == 0:
+                return f"{party0[tslot].species_name} has fainted — a {ITEM_NAMES.get(iid, item)} cannot heal it; a Revive brings it back."
+            if iid in HEAL_ONLY_ITEMS and party0[tslot].current_hp >= party0[tslot].max_hp:
+                return f"{party0[tslot].species_name} is already at full HP — the {ITEM_NAMES.get(iid, item)} would do nothing."
+        tmon = party0[tslot] if tslot is not None else None
+        if tmon is not None and tmon.species_id == active_species:
+            tslot = None                                         # the one fighting is the default row: no cursor move needed
+        mon0 = active_mon() if tslot is None else tmon
+        before_hp = self.reader.read_active_battle_hp() if tslot is None else tmon.current_hp
         before_status = mon0.status if mon0 else "healthy"
-        if mon0 and mon0.max_hp and before_hp >= mon0.max_hp and before_status == "healthy" and iid in HEAL_ONLY_ITEMS:
+        if tslot is None and mon0 and mon0.max_hp and before_hp >= mon0.max_hp and before_status == "healthy" and iid in HEAL_ONLY_ITEMS and iid not in REVIVES:
             return f"{mon0.species_name or 'Your active Pokémon'} is already at full HP ({before_hp}/{mon0.max_hp}) — the {ITEM_NAMES.get(iid, item)} would do nothing."
         from knowledge.pp_items import ONE_MOVE, PP_ITEMS, move_deficits, pick_move
         if iid in PP_ITEMS and mon0 is not None and not any(move_deficits(mon0)):
@@ -1221,18 +1248,45 @@ class BattleMixin:
             self._exit_battle_menus()
             return f"Couldn't select {ITEM_NAMES.get(iid, item)} in the bag — try again."
 
+        def target_now():
+            if tslot is None:
+                return active_mon()
+            return next((q for q in self.reader.read_party() if (q.species_id, q.level, q.max_hp) == (tmon.species_id, tmon.level, tmon.max_hp)), None)
+
         def used() -> bool:
-            p = active_mon()
+            p = target_now()
             qty = dict(self.reader.read_items_pocket()).get(iid, 0)
-            return (qty < before_qty) or self.reader.read_active_battle_hp() > before_hp or (
+            hp = self.reader.read_active_battle_hp() if tslot is None else (p.current_hp if p else before_hp)
+            return (qty < before_qty) or hp > before_hp or (
                 p is not None and before_status != "healthy" and p.status == "healthy")
+
+        def aim_at_target() -> bool:
+            """The item's party screen: put the cursor on the named member (rows are in BATTLE order — match the row by signature, as switch_pokemon does)."""
+            self._wait_idle()
+            self.mgba.tick(30)
+            tsig = (tmon.species_id, tmon.level, tmon.max_hp)
+            for _ in range(3):
+                rows = self.reader.read_party()
+                disp = next((i for i, q in enumerate(rows) if (q.species_id, q.level, q.max_hp) == tsig), None)
+                if disp is not None and self._party_cursor_to(disp):
+                    cur = self.mgba.read8(Addr.PARTY_FIELD_SLOT)
+                    rows = self.reader.read_party()
+                    if cur < len(rows) and (rows[cur].species_id, rows[cur].level, rows[cur].max_hp) == tsig:
+                        return True
+            return False
 
         # Select → USE (default) → party menu (lead is the default slot) → confirm text.
         # Self-verifying A presses: a dropped input in the chain just costs another press
         # instead of stranding us, and we stop the instant the item takes effect.
+        aimed = tslot is None
         for tries in range(16):
             if used():
                 break
+            if not aimed and self.mgba.read32(Addr.GMAIN_CALLBACK2) == Addr.CB2_PARTY_MENU:
+                if not aim_at_target():
+                    self._exit_battle_menus()
+                    return f"Couldn't point the party screen at {tmon.species_name} — try use_item again."
+                aimed = True
             if iid in ONE_MOVE and tries == 5:
                 # An Ether asks "Restore which move?": after the first A picked the Pokémon a small list opens (cursor on move 1) — Down to the wanted move, then the A below picks it.
                 self._wait_idle()
@@ -1244,9 +1298,11 @@ class BattleMixin:
         self._exit_battle_menus()
         if not used():
             return f"Couldn't use the {ITEM_NAMES.get(iid, item)} — you're back in the battle; try again."
-        p = active_mon()
-        now_hp = self.reader.read_active_battle_hp()
+        p = target_now() or active_mon()
+        now_hp = self.reader.read_active_battle_hp() if tslot is None else p.current_hp
         gained = now_hp - before_hp
+        if iid in REVIVES:
+            return f"Used {ITEM_NAMES.get(iid, item)} — {p.species_name} is back on its feet ({now_hp}/{p.max_hp}); it costs your turn, and it stays on the bench until you switch it in."
         if gained > 0:
             return f"Used {ITEM_NAMES.get(iid, item)} — {p.species_name or 'lead'} healed +{gained} HP ({now_hp}/{p.max_hp})."
         if before_status != "healthy" and p.status == "healthy":

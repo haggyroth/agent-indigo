@@ -163,6 +163,24 @@ class OverworldMixin:
         from knowledge.map_graph import HEAL_KINDS
         return HEAL_KINDS if self._home_heals() else ("pokecenter",)
 
+    def _plateau_center_nearer(self, cave=None) -> bool:
+        """Inside Victory Road 2F / 3F: is the Indigo Plateau's Center fewer cave-floor crossings away than the way back out? 3F and 2F's east half sit past the middle (the arrow exit
+        to Route 23's north half is on 2F's east side); 2F's west half and 1F are nearer the south door. Judged on the warp graph's floor crossings (knowledge.flight.cave_toll)."""
+        from knowledge.flight import cave_toll
+        from knowledge.map_graph import route_to
+        try:
+            cave = tuple(cave or self.reader.read_current_map())
+            if cave in _VICTORY_ROAD and self._vr_forward:
+                return True                                       # already on the way: the planner's route doubles back through 2F's west half, which must not flip the decision
+            if cave not in _VICTORY_ROAD:
+                self._vr_forward = False
+            if cave == (1, 40):
+                return self.reader.read_player_pos()[0] >= 25
+            ahead, back = route_to(cave, (13, 0)), route_to(cave, (5, 4))
+            return ahead is not None and cave_toll(ahead) < cave_toll(back if back is not None else [])
+        except Exception:
+            return False
+
     def _next_center(self, tried):
         """The nearest Pokémon Center from here that is not in `tried` — the ones a heal trip already failed to reach (None if there is no other)."""
         from knowledge.map_graph import nearest_of_kind, node_for
@@ -231,6 +249,8 @@ class OverworldMixin:
         # Inside Victory Road no Center is reachable (the way out south needs Surf over Route 23, the way on is the puzzle itself): a go_to from there only
         # wandered the cave pushing boulders out of place (chain run 8). Heal from the Bag and push on.
         cave = tuple(self.reader.read_current_map())
+        if cave not in _VICTORY_ROAD:
+            self._vr_forward = False                         # outside the cave: the next heal in it decides afresh
         if cave in _VICTORY_ROAD:
             # Grinding in the cave (its wild L32-48 are the closest fit for a team past the gyms), a heal is a walk OUT to Viridian's Center — the reverse puzzle — not an item-by-item drain of the Bag,
             # which a long session cannot afford; and 1F is just the entrance hall (an empty Bag there means walk out, not "push on" through the boulders at 19 pushes to the first switch).
@@ -238,10 +258,18 @@ class OverworldMixin:
             used = [] if grinding else self._field_heal()
             if used:
                 return f"Victory Road has no Pokémon Center — healed from the Bag instead: {', '.join(used)}."
-            if not grinding and cave != (1, 39):
+            nearer = (cave != (1, 39) or self._vr_forward) and self._plateau_center_nearer(cave)
+            if not grinding and cave != (1, 39) and not nearer:
                 return ("Victory Road has no Pokémon Center and the Bag has nothing to heal with — push on to the Indigo Plateau Center "
                         "(quest('victory_road') resumes) instead of walking back.")
-            if (msg := self._vr_back("heal()")):
+            if nearer:
+                self._vr_forward = True
+                # Past the cave's middle the Plateau's Center is the near one: the way on is shorter than the reverse puzzle back out to Viridian (and a flight from there walks all the way
+                # back in), and it is the progress anyway.
+                res = self._go_to("map:13,0", mode="flee", resume_call="heal()")
+                if MAP_KIND.get(self.reader.read_current_map()) not in self._healer_kinds():
+                    return f"On the way to the Indigo Plateau's Pokémon Center to heal (nearer than Viridian's from here): {res}"
+            elif (msg := self._vr_back("heal()")):
                 return msg
         # Get inside a Pokémon Center first (resumable travel).
         if MAP_KIND.get(self.reader.read_current_map()) not in self._healer_kinds():

@@ -89,7 +89,7 @@ TOOLS = [
     }},
     {"type": "function", "function": {
         "name": "shop",
-        "description": "Restock at a Poké Mart (travels there if needed): buys the badge-scaled par levels of Balls, "
+        "description": "Restock at a Poké Mart (travels there, picking the best mart itself — don't fly first): buys the badge-scaled par levels of Balls, "
                        "Potions and cures with the money you have. The MART line in the observation shows the plan. With "
                        "`item`, buy that specific thing instead from the nearest clerk who sells it — a TM ('TM28' or 'Dig'), "
                        "a stone, a vitamin (Protein…), an X-item, Super Repel… (the Celadon Dept. Store sells TMs, stones, "
@@ -448,7 +448,8 @@ _NAMING_ONLY = frozenset({"enter_name"})          # naming screens are never the
 
 _USE_ITEM_BATTLE = ("Use a Bag item on your ACTIVE Pokémon — a Potion (Super / Hyper / Max) or a status cure "
                     "(Antidote, Paralyze Heal, Awakening, Burn Heal, Ice Heal, Full Heal) — or a booster: X Attack / X Defend / "
-                    "X Speed / X Special / X Accuracy / Dire Hit. It costs your turn. The 'Bag:' line shows what you have.")
+                    "X Speed / X Special / X Accuracy / Dire Hit. It costs your turn. To use one on a bench member — above all a Revive for a FAINTED one — give `target` "
+                    "(species or 1-based slot); a Revive with no target takes the first fainted member. The 'Bag:' line shows what you have.")
 
 
 def _with_description(tool: dict, description: str) -> dict:

@@ -149,3 +149,18 @@ def test_a_late_mart_with_nothing_that_heals_does_not_turn_the_money_into_balls(
 
 def test_early_marts_still_stock_up_on_balls_when_money_is_spare():
     assert got(compute_stock_plan({}, 2, 20000, VIRIDIAN, reserve=500)).get(4, 0) > 10
+
+
+def test_the_hints_say_where_shop_goes_so_the_model_does_not_pick_a_mart_itself():
+    """Watched runs flew to Celadon one time and Saffron the next: the readiness hints named Saffron without saying when shop() itself goes there."""
+    from knowledge.readiness import assess
+    from knowledge.shopping import HYPER_DETOUR_YEN, shop_destination_note
+    assert shop_destination_note(3, 20000) == ""                                    # early game: simply the nearest mart
+    assert "Saffron" in shop_destination_note(8, HYPER_DETOUR_YEN) and "don't fly" in shop_destination_note(8, HYPER_DETOUR_YEN)
+    poor = shop_destination_note(8, HYPER_DETOUR_YEN - 1)
+    assert "nearest mart" in poor and f"¥{HYPER_DETOUR_YEN:,}" in poor
+    mon = NS(species_id=26, species_name="Raichu", nickname="", level=47, current_hp=100, max_hp=100, move_names=["Slam", "", "", ""], move_ids=[], pp=[20, 0, 0, 0], status="healthy")
+    shop = next(n.text for n in assess([mon], balls=20, potions=0, money=2000, gyms_beaten=list(range(8))) if n.code == "shop")
+    assert "low on Potions" in shop and "nearest mart" in shop, shop
+    rich = next(n.text for n in assess([mon], balls=20, potions=0, money=2600, gyms_beaten=list(range(8))) if n.code == "shop")      # ¥2,600 was too little for the old ¥3,600 bar and bought one Max Potion
+    assert "Saffron" in rich, rich
