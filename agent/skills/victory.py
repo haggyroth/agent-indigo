@@ -135,10 +135,12 @@ class VictoryMixin:
             return "Route 23's guards want all eight badges before Victory Road."
         if not self._knows_move(STRENGTH_MOVE):
             return "Victory Road's boulders need a Pokémon that knows Strength: quest('strength')."
-        stuck, last, resets = 0, None, 0
-        for _ in range(160):
+        stuck, last, resets, budget, spins = 0, None, 0, 160, 0
+        while budget > 0 and (spins := spins + 1) <= 600:
+            fighting = self.reader.detect_context() == GameContext.IN_BATTLE
             if (b := self._hideout_fight(call, "Victory Road", auto_trainers)):
                 return b
+            budget -= 0 if fighting else 1            # a wild fight played on autopilot is not a puzzle step: a cave this thick with encounters used to run the budget dry mid-puzzle
             if not back and self.reader.read_flag(FLAG_INDIGO) and self._plateau_side():
                 break
             if self.reader.detect_context() != GameContext.OVERWORLD:
@@ -179,6 +181,6 @@ class VictoryMixin:
                 self._vr_warp(pos, tile, button, here)
         if back:
             return f"Made progress on the way out of Victory Road — call {call} again to continue (it resumes)."
-        if self.reader.read_flag(FLAG_INDIGO) or tuple(self.reader.read_current_map()) == INDIGO_PLATEAU:
+        if tuple(self.reader.read_current_map()) == INDIGO_PLATEAU or self._plateau_side():      # the Plateau flag alone is set by any earlier visit: it says nothing about where the player is now
             return "Reached Indigo Plateau. Heal and save at its Pokémon Center, stock up, then the Elite Four's door (north)."
         return f"Made progress on the way to Indigo Plateau — call {call} again to continue (it resumes)."
