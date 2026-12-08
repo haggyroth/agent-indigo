@@ -2715,6 +2715,29 @@ def test_walking_back_south_through_victory_road_after_the_plateau_without_fly(l
     assert tuple(live.r.read_current_map()) == (3, 41), (out, tuple(live.r.read_current_map()), live.r.read_player_pos())
 
 
+def test_go_to_victory_road_1f_from_the_plateau_side_flies_south_not_to_the_plateau(live):
+    """A watched run on the Plateau side asked for 'Victory Road' (its 1F, the cave's SOUTH door): the flight picked the Indigo Plateau ("saves 328 tiles" — the cave backwards, through the
+    warp graph) and the walk then died on Route 23's north half with 'No walkable path from (11,0) to (5,28)'. The Plateau is no landing for a trip to a place south of the cave: it flies
+    to a town south of it and walks to the 1F door from there."""
+    live.load("route23_stuck")
+    c = live.c
+    live.set_badges(0xFF)
+    live.set_flag(0x899)
+    live.patch_mon(0, moves=[75, 57, 70, 19], pps=[25, 15, 15, 15])               # Strength on the lead; the fixture's Pidgeot knows Fly
+    live.warp_to((3, 42), 11, 0)                                                  # Route 23's north half, as after the Plateau
+    first = c._execute("go_to", json.dumps({"destination": "Victory Road 1F", "force": True}))
+    assert "Flew to Indigo Plateau" not in first and "No walkable path" not in first, first
+    for _ in range(12):
+        if live.r.detect_context().name == "IN_BATTLE":
+            c._auto_fight()
+            continue
+        if tuple(live.r.read_current_map()) == (1, 39):
+            break
+        live.boost_party()
+        c._execute("go_to", json.dumps({"destination": "Victory Road 1F", "force": True, "auto_trainers": True}))
+    assert tuple(live.r.read_current_map()) == (1, 39), (tuple(live.r.read_current_map()), live.r.read_player_pos())
+
+
 def test_victory_road_is_gated_on_fly(live):
     """Victory Road has no grass beyond it and no quick way home without Fly: quest('victory_road') and go_to Victory Road both refuse until someone knows Fly (they refuse before walking anywhere)."""
     live.load("route23_stuck")

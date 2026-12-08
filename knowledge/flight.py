@@ -8,6 +8,23 @@ FLY_TILES = 40        # a flight (party menu, region map, fade out and in) costs
 MIN_SAVING = 30       # fly only when it beats the walk by at least this many tiles: a short hop is not worth the menus
 
 
+VR_FLOOR_TOLL = 150   # one floor-to-floor step inside Victory Road: three boulder floors that reload every time one is left (the puzzle, or its reverse) — each is a stretch of pushes, not a walk
+
+
+def cave_toll(route) -> float:
+    """The walking-tile equivalent of crossing Victory Road along `route` (route_to's steps): VR_FLOOR_TOLL for each warp BETWEEN its floors. Both the walk and every flight's remaining walk
+    carry it, so it cancels where the cave is unavoidable and decides where it is not: a trip to the cave's 1F from the south goes through no floor warp (free), the same trip from the
+    Plateau side is the whole cave backwards — so the Plateau is no landing for it, and every town south of the cave is."""
+    from knowledge.map_graph import VICTORY_ROAD_MAPS
+    toll, prev = 0.0, None
+    for _kind, _arg, dest in route or ():
+        now = tuple(dest[:2])
+        if prev in VICTORY_ROAD_MAPS and now in VICTORY_ROAD_MAPS and now != prev:
+            toll += VR_FLOOR_TOLL
+        prev = now
+    return toll
+
+
 def best_flight(walk, target, visited, leave: float = 0.0, here=None, rest=None):
     """(town map, tiles saved) of the best visited town to fly to on the way to the map `target`, or None when walking is as good.
     `walk` = estimated walking tiles to `target` (None = no walking route at all, so any flight wins); `visited` = the maps of the towns Fly can reach; `leave` = tiles to
