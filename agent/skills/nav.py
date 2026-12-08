@@ -680,6 +680,10 @@ class NavMixin:
         px, py = self.reader.read_player_pos()
         cur = node_for(bank, mid, px, py)
         kind = self._waypoint_kind(dest)
+        if kind == "mart":                                  # a mart's FULL name is that mart, not "the nearest mart" ("gym" stays the story-aware next gym)
+            from knowledge.shop_stock import SHOP_NAMES
+            if any(v.lower().replace("é", "e") == dest for v in {**MAP_NAMES, **SHOP_NAMES}.values()):
+                kind = None
         if kind == "gym":
             # Story-aware: the "gym" waypoint means the NEXT gym you owe, not the
             # nearest one. Nearest routed the agent back into a just-beaten gym, or

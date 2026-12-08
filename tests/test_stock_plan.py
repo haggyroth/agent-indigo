@@ -9,7 +9,7 @@ def sold_at(bank, mid):
     return set(next(items for b, m, _x, _y, items in SHOPS if (b, m) == (bank, mid)))
 
 
-FUCHSIA, SAFFRON, CELADON_2F, VIRIDIAN, INDIGO = sold_at(11, 1), sold_at(14, 5), sold_at(10, 1), sold_at(5, 3), sold_at(13, 0)
+FUCHSIA, SAFFRON, CELADON_2F, VIRIDIAN, INDIGO, CERULEAN = sold_at(11, 1), sold_at(14, 5), sold_at(10, 1), sold_at(5, 3), sold_at(13, 0), sold_at(7, 7)
 
 
 def got(plan):
@@ -105,3 +105,36 @@ def test_a_hyper_mart_trip_is_wanted_from_seven_badges_with_money_unless_already
     assert hyper_marts()[0] == (14, 5) and (12, 7) in hyper_marts() and all(b <= 14 for b, _m in hyper_marts())
     assert wants_hyper_mart(8, 11000, (13, 0)) and not wants_hyper_mart(8, 11000, (14, 5))
     assert not wants_hyper_mart(8, 2000, (13, 0)) and not wants_hyper_mart(5, 11000, (13, 0))
+
+
+# ── spare money is spent in proportion: the more yen, the more of everything (a watched run entered the League with ¥7,400 of ¥12,500) ───────────────────────────
+
+LEAGUE_BAG = {14: 1, 18: 2, 17: 4, 15: 2, 16: 1, 24: 6, 23: 10, 3: 1, 2: 22, 1: 1}      # the bag that run held at Saffron: no Hyper Potion, 6 Revives, plenty of Ultra Balls
+
+
+def test_a_rich_player_before_the_league_spends_nearly_all_of_it():
+    plan = compute_stock_plan(LEAGUE_BAG, 8, 12552, SAFFRON, reserve=500)
+    assert plan["total"] >= 10000                                                # it planned ¥8,700 (and bought ¥5,100 of it)
+    assert got(plan)[21] >= 6                                                    # Hyper Potions, not a token two
+
+
+def test_the_more_money_the_more_of_each_thing_the_market_sells():
+    small, big = (got(compute_stock_plan({}, 8, m, SAFFRON, reserve=500)) for m in (8000, 30000))
+    assert big[21] > small[21] and big.get(24, 0) >= small.get(24, 0)
+    plain = [got(compute_stock_plan({}, 2, m, CERULEAN, reserve=500)) for m in (4000, 8000, 15000, 30000)]
+    heals = [p.get(22, 0) + p.get(13, 0) for p in plain]
+    assert heals == sorted(heals) and heals[-1] > heals[0] * 3                                         # potions grow with the purse, not stop at a fixed par
+
+
+def test_it_spends_most_of_what_it_has_at_every_purse_size():
+    for money in (4000, 8000, 15000, 30000):
+        for badges, sold in ((2, CERULEAN), (5, FUCHSIA), (8, SAFFRON)):
+            plan = compute_stock_plan({}, badges, money, sold, reserve=500)
+            assert plan["total"] >= 0.8 * (money - 500) - 1500, (badges, money, plan["total"])
+            assert plan["total"] <= money - 500
+
+
+def test_what_one_family_cannot_spend_goes_to_the_others():
+    full = {13: 30, 22: 30, 4: 50}                                               # potions and balls already at their ceilings: the money must go to the cures / nothing, never over budget
+    plan = compute_stock_plan(full, 2, 20000, CERULEAN, reserve=500)
+    assert plan["total"] <= 19500 and got(plan).get(22, 0) == 0

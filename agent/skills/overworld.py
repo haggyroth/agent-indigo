@@ -551,7 +551,7 @@ class OverworldMixin:
                 r = route_to(node_for(bank, mid, *self.reader.read_player_pos()), (s[0], s[1]))
                 return len(r) if r is not None else 10 ** 6
             best = min(shops_selling(iid), key=hops)
-            res = self._go_to(SHOP_NAMES[(best[0], best[1])])
+            res = self._go_to(f"map:{best[0]},{best[1]}")          # the exact map: the shop's NAME ("… Poké Mart") reads as the "mart" waypoint and lands at the NEAREST mart (a watched run stood in the Celadon Dept. Store asking for Saffron's)
             if tuple(self.reader.read_current_map()) != (best[0], best[1]):
                 return f"On the way to {SHOP_NAMES[(best[0], best[1])]} to buy {label}: {res}"
             here = [s for s in shops_selling(iid) if (s[0], s[1]) == (best[0], best[1])]
@@ -661,6 +661,14 @@ class OverworldMixin:
                     continue
                 qty, unit, iid = max(1, min(qty, qty * unit // ITEM_PRICES[sub])), ITEM_PRICES[sub], sub
             got = self._buy_one_item(iid, qty, unit)
+            for _ in range(2):                                # a dropped press on the quantity box buys fewer than planned (a watched run got 2 of 5 Hyper Potions and walked into the League with ¥7,400): go again for the rest
+                left = qty - max(0, got)
+                if got < 0 or left <= 0 or self.reader.read_money() < unit:
+                    break
+                more = self._buy_one_item(iid, left, unit)
+                if more <= 0:
+                    break
+                got += more
             if got < 0:                                       # the list stopped taking input (a prompt is open): the rest cannot be bought either — close it up instead of 40 dead presses each
                 skipped.extend(ITEM_NAMES.get(x["item_id"], str(x["item_id"])) for x in lines[n:])
                 break

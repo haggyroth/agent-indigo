@@ -5,6 +5,13 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Changed
+- **shop() spends in proportion to the money, and stocks up deeper** (watched run 2026-12-07: ¥12,552 at Saffron before the Elite Four bought 2 Hyper Potions, 2 Great Balls and a Revive — ¥5,100 — and walked into the League with ¥7,452): the stock-up pass beyond the base par no longer stops at small fixed numbers (Hyper Potion 14, Revive 8…). It now spends 85% of the spare yen (from ¥1,500; was 60% from ¥3,000), split between the families on the list by share — heals 45-50%, balls 25% (5% in the late game), Revives 12% (30% late), Full Heals — with each family's unspent part rolling over to the others, heals first. The old numbers became sanity ceilings (e.g. 40 Hyper Potions, 20 Revives). The same bag and purse now plan ¥11,100 (7 Hyper Potions), and at every purse size from ¥4,000 to ¥30,000 a bag-less player spends ≥ 80% of it.
+- **shop() makes up a short purchase**: a dropped press on the quantity box could buy fewer than planned (the 2 of 5 Hyper Potions above); it now asks again for the rest (twice at most, only while the list is taking input and the money lasts).
+
+### Fixed
+- **shop(item=…) goes to the mart that sells it, not the nearest mart** (same run: asked for Hyper Potions in the Celadon Dept. Store, it "arrived at Saffron City Poké Mart" in the very same store, three calls in a row, and bought nothing): the trip used the mart's NAME, and a name with "mart" in it is the "nearest mart" waypoint. It travels to the exact map now, and `go_to("<a mart's full name>")` resolves to that mart (the bare "Mart" waypoint is unchanged, and "gym" still means the next gym owed).
+
 ### Added
 - **The model is told it can trade-evolve** (a Graveler's owner had nothing but the tool description to go on): while a Kadabra / Machoke / Graveler / Haunter is on the team the overworld observation carries one `TRADE EVOLUTION:` line — which Pokémon, what it becomes, about +90-100 base stats, same level-up moves (the learnsets are identical, so there is no level worth waiting for) — and `trade_evolve('<name>')` as the one call that does it. It shows only when the trade can run (Pokédex given, a second Pokémon in the party, the link module built, `saves/partner/partner_counter.ss1` present), so it never points at the "partner's save is missing" error. `knowledge/trade_evolution.py` builds the line; `linkpartner.trade_evolve_ready` is the readiness check.
 

@@ -184,21 +184,27 @@ FULL_HEAL, REVIVE = 23, 24
 CURES = (14, 18, 17, 15, 16)         # Antidote, Paralyze Heal, Awakening, Burn Heal, Ice Heal
 # par (what it keeps in the bag) and stock-up par (what it keeps when there is spare money), by item: the dearer the item, the fewer
 BASE_PAR = {2: 10, 3: 10, 4: 10, 19: 3, 20: 4, 21: 6, 22: 8, 13: 8, 23: 5, 24: 2, 14: 2, 18: 2, 17: 2, 15: 1, 16: 1}
-STOCK_PAR = {2: 25, 3: 25, 4: 25, 19: 5, 20: 6, 21: 10, 22: 15, 13: 15, 23: 10, 24: 5}
+# STOCK_PAR / LATE_STOCK_PAR are the most the stock-up pass will ever hold of an item (a sanity ceiling — a bag slot holds 99 — not a target): HOW MUCH it buys is the share of the
+# spare money its family gets (STOCK_SHARE), so a rich player carries proportionally more of everything and a poor one proportionally less.
+STOCK_PAR = {2: 50, 3: 50, 4: 50, 19: 10, 20: 15, 21: 40, 22: 30, 13: 30, 23: 15, 24: 15}
 # the most of the budget each family may take in the base pass, so a ball tier cannot eat the potion money
 FAMILY_SHARE = {"ball": 0.4, "heal": 0.5, "full_heal": 0.25, "revive": 0.25, "cure": 0.1}
 LATE_BADGES = 7                      # the Elite Four is next: it wants ~12 strong heals (knowledge.beat_readiness) and no mart sells them past the Plateau, so stock deeper
 # Revives and Hyper Potions are what the League runs on: a Revive (¥1500) brings a whole Pokémon back for the rest of the fight, a Hyper Potion (¥1200) heals 200 HP — twice the HP per yen of a Max
 # Potion (¥2500) and 2.5× a Full Restore (¥3000). A watched League run (27 losses) bought Max Potions and Full Restores at the Plateau's clerk, which sells no Hyper Potion, and Revives last.
 LATE_PAR = {19: 1, 20: 3, 21: 12, 24: 5, 23: 3}    # base par from LATE_BADGES badges (STOCK_PAR is raised to match when money allows); Full Restore / Max Potion only matter where no Hyper Potion is sold
-LATE_STOCK_PAR = {19: 2, 20: 4, 21: 14, 24: 8, 23: 5}
+LATE_STOCK_PAR = {19: 10, 20: 15, 21: 40, 24: 20, 23: 12}
 LATE_HEAL_TIERS = (21, 22, 13)        # Hyper Potion heals 200 for ¥1200: a full heal for a L50-60 team, 2× the HP per yen of a Max Potion (¥2500) — so it wins whenever the mart sells it
 LATE_NO_HYPER_TIERS = (20, 19)        # a mart with no Hyper Potion (the Plateau's): Max Potion (¥2500) before Full Restore (¥3000 for the same HP; Full Heals cure status for ¥600)
 LATE_SHARE = {"ball": 0.1, "heal": 0.5, "revive": 0.45}   # the League is next: Balls matter less than the Revives and heals no mart will sell inside it
 HYPER, HYPER_DETOUR_YEN = 21, 3600   # three Hyper Potions: the money from which shop() goes to a mart that sells them instead of buying Max Potions at one that does not
 UPGRADE_HALF_PARS = 0.5              # a better tier is chosen once its budget covers this share of its par
-STOCK_UP_FLOOR = 3000                # spare yen (after the base par) before it stocks up beyond par
-STOCK_UP_SHARE = 0.6                 # …and it spends this share of the spare yen on the extra stock
+STOCK_UP_FLOOR = 1500                # spare yen (after the base par) before it stocks up beyond par
+STOCK_UP_SHARE = 0.85                # …and it spends this share of the spare yen on the extra stock (a watched run entered the Elite Four with ¥7,400 of ¥12,500 unspent)
+# How the stock-up money is split between the families that are on the list (renormalised over the ones present; what a family cannot spend — its ceiling is reached, its item is not sold — rolls
+# over to the others, heals first). The League's version leans on Revives and Hyper Potions, the things no mart sells inside it.
+STOCK_SHARE = {"ball": 0.25, "heal": 0.45, "revive": 0.12, "full_heal": 0.12, "cure": 0.06}
+LATE_STOCK_SHARE = {"ball": 0.05, "heal": 0.5, "revive": 0.3, "full_heal": 0.15}
 
 
 def hyper_marts() -> list[tuple[int, int]]:
@@ -280,10 +286,28 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
         base_spent[fam] = base_spent.get(fam, 0) + spent - before
     spare = budget - spent
     if spare >= STOCK_UP_FLOOR:
-        cap = spent + int(spare * STOCK_UP_SHARE)
-        for item_id, _fam in wants:
-            if item_id in stock_par:
-                buy(item_id, stock_par[item_id], cap)
+        pool = int(spare * STOCK_UP_SHARE)
+        weights = LATE_STOCK_SHARE if late else STOCK_SHARE
+        fams = [(i, f) for i, f in wants if i in stock_par and f in weights]
+        total_w = sum(weights[f] for _i, f in fams) or 1.0
+
+        def stock_up(item_id: int, allowance: int) -> int:
+            """Buy up to `allowance` yen of `item_id` (to its ceiling); the yen used."""
+            nonlocal spent
+            price = PRICES.get(item_id)
+            qty = int(min(stock_par[item_id] - stock_of(item_id), allowance // price)) if price else 0
+            if qty <= 0:
+                return 0
+            got[item_id] = got.get(item_id, 0) + qty
+            spent += qty * price
+            return qty * price
+
+        left = pool
+        for item_id, fam in fams:                            # each family's share of the pool …
+            left -= stock_up(item_id, int(pool * weights[fam] / total_w))
+        for item_id, _fam in sorted(fams, key=lambda w: w[1] != "heal"):      # … then whatever it could not use goes on, heals first
+            if left > 0:
+                left -= stock_up(item_id, left)
     lines = [{"item_id": i, "name": ITEM_NAMES.get(i, item_label(i)), "qty": q, "unit_price": PRICES[i], "subtotal": q * PRICES[i]} for i, q in got.items()]
     others = {i for _b, _m, _x, _y, items in SHOPS for i in items}
     missing_hyper = ["Hyper Potion"] if late and HYPER not in sold and budget >= HYPER_DETOUR_YEN else []
