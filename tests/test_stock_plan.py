@@ -138,3 +138,14 @@ def test_what_one_family_cannot_spend_goes_to_the_others():
     full = {13: 30, 22: 30, 4: 50}                                               # potions and balls already at their ceilings: the money must go to the cures / nothing, never over budget
     plan = compute_stock_plan(full, 2, 20000, CERULEAN, reserve=500)
     assert plan["total"] <= 19500 and got(plan).get(22, 0) == 0
+
+
+def test_a_late_mart_with_nothing_that_heals_does_not_turn_the_money_into_balls():
+    """Watched run 2026-12-07: 8 badges, 0 Potions, ¥2,964 at Viridian — 10 Poké Balls (¥2,000) were bought on top of 11, and Saffron's Hyper Potions could no longer be paid for."""
+    plan = compute_stock_plan({4: 11}, 8, 2964, VIRIDIAN, reserve=500)
+    assert plan["total"] == 0 and not plan["lines"]
+    assert got(compute_stock_plan({}, 8, 2964, VIRIDIAN, reserve=500)).get(4, 0) <= 1       # an empty bag still gets its first ball
+
+
+def test_early_marts_still_stock_up_on_balls_when_money_is_spare():
+    assert got(compute_stock_plan({}, 2, 20000, VIRIDIAN, reserve=500)).get(4, 0) > 10
