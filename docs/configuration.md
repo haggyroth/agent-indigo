@@ -25,6 +25,7 @@ Booleans accept `true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off` (any case). A va
 | `MAX_STEPS` | `0` | Stop after N decision steps (`0` = until interrupted). |
 | `MAX_LLM_CALLS` | `0` | Stop after N chat-completion calls (`0` = unlimited). |
 | `TOKEN_BUDGET` | `0` | Stop once cumulative prompt + completion tokens reach this (`0` = unlimited). |
+| `PRICE_INPUT_PER_M` / `PRICE_OUTPUT_PER_M` / `PRICE_CACHED_PER_M` | unset | Dollars per million tokens, for the `cost=` in the end-of-run summary. Unset: Ollama Cloud models use the published table, a local endpoint is free, anything else shows `n/a`. Set input and output together; cached defaults to the input rate ([models](models.md#cost-and-spend-controls)). |
 | `MAX_WALL_SECONDS` | `0` | Hard wall-clock cap on the whole run, checked each step (`0` = unlimited). |
 | `CHECKPOINT_EVERY` | `20` | Save an emulator checkpoint (and a journal snapshot) every N decision ticks and on every new badge; `0` = off. (The final state a run leaves when it ends or is cancelled is written either way.) |
 | `PER_SAVE_JOURNALS` | `true` | Give every save/state its own journal under `logs/journals/`. `false` = one global `logs/progress.json`. See [memory and logs](memory-and-logs.md). |

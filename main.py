@@ -73,7 +73,18 @@ def _run_summary(client, steps: int) -> str:
     """One-line end-of-run tally: steps, what happened (the event-stream statistics) and LLM usage (spend visibility)."""
     return (f"steps={steps}  {events.stats_line()}  "
             f"llm_calls={client.llm_calls}  tokens={client.total_tokens} "
-            f"(prompt={client.total_prompt_tokens}, completion={client.total_completion_tokens}, cached={client.total_cached_tokens})")
+            f"(prompt={client.total_prompt_tokens}, completion={client.total_completion_tokens}, cached={client.total_cached_tokens})  "
+            f"cost={_cost_text(client)}")
+
+
+def _cost_text(client) -> str:
+    """'$1.2345' (what the run cost at the provider's published rates), '$0.0000 (local)' for a free local endpoint, or 'n/a (why)'."""
+    from agent.pricing import money
+    usd = getattr(client, "cost_usd", None)
+    if usd is None:
+        return f"n/a ({getattr(client, 'cost_note', '') or 'no price known'})"
+    rates = client._price()
+    return money(usd) + (" (local)" if rates is not None and rates.source == "local" else "")
 
 
 # A goal predicate: given the live state + long-term memory, has the episode's
@@ -111,6 +122,7 @@ class EpisodeResult:
     milestones:        list[str] = field(default_factory=list)
     stuck_ratio:       float = 0.0    # of the overworld ticks that follow a movement tool, the fraction where the player (map + tile) has not moved
     goal_desc:         str = ""
+    cost_usd:          float | None = None    # dollars at the provider's published per-token rates (None = no price for the model; the API itself reports no cost)
     cached_tokens:     int = 0        # prompt tokens served from the server's prompt cache (0 when the endpoint doesn't report it)
     post_game_steps:   int = 0        # decision ticks played after the Hall of Fame (a completion run)
     dex_owned:         int = 0        # Kanto species caught at the end
@@ -126,7 +138,7 @@ class EpisodeResult:
         return (f"[{flag}] {self.reason}  steps={self.steps}  "
                 f"map={self.final_map} pos={self.final_pos}  badges={self.badges}  "
                 f"stuck={self.stuck_ratio:.0%}  llm_calls={self.llm_calls}  "
-                f"tokens={self.total_tokens}" + (f" (cached {self.cached_tokens / self.prompt_tokens:.0%} of prompt)" if self.cached_tokens and self.prompt_tokens else ""))
+                f"tokens={self.total_tokens}" + (f" cost=${self.cost_usd:.4f}" if self.cost_usd else "") + (f" (cached {self.cached_tokens / self.prompt_tokens:.0%} of prompt)" if self.cached_tokens and self.prompt_tokens else ""))
 
     def to_dict(self) -> dict:
         d = dict(self.__dict__)
@@ -675,6 +687,7 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
             prompt_tokens=client.total_prompt_tokens,
             completion_tokens=client.total_completion_tokens,
             cached_tokens=client.total_cached_tokens,
+            cost_usd=(round(client.cost_usd, 6) if getattr(client, "cost_usd", None) is not None else None),
             final_map=(s.map_bank, s.map_id) if s else (0, 0), final_pos=(s.player_x, s.player_y) if s else (0, 0),
             badges=ltm.data["badges_earned"],
             milestones=list(ltm.data.get("milestones", [])),

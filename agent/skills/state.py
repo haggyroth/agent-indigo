@@ -28,6 +28,9 @@ class lazy:
 
 class SkillState:
     # ── llm: context budget (agent/lm_studio_client.py _chat, #372) ───────────────────────────────
+    _rates = None                # the dollar rates this run bills at (agent.pricing.Rates), resolved once; None = no price known
+    _rates_note = ""             # why there is none
+    _rates_resolved = False
     _tok_ratio = 1.0             # the server's reported prompt_tokens ÷ our estimate (smoothed): how far estimate_tokens is off for this model
     _learned_budget = 0          # prompt-token ceiling learned from a context-overflow error (0 = none yet); only ever lowered
     # ── nav: travel (go_to / go_to_map / challenge_leader) ───────────────────────────────────────
