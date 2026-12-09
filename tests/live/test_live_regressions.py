@@ -1850,6 +1850,28 @@ def test_team_report_carries_the_dex_plan_line(live):
     assert "DEX: all 151 Kanto species caught." in live.c._execute("team_report", json.dumps({}))
 
 
+def test_team_report_and_readiness_name_the_missing_thunderbolt_for_a_raichu(live):
+    """The move plan (knowledge.move_plan) on the real ROM: a Raichu that never met Thunderbolt gets the Game Corner TM named in team_report, with its price when the coins are short
+    and as a readiness line (stable text) once the Coin Case holds enough — read from the game's own Coin Case / TM Case / tutor flags, not from the test."""
+    import pytest
+    live.load("celadon_gym_door")
+    if live.r.read_current_map() != (10, 16):
+        pytest.skip("fixture is not at the Celadon gym door")
+    live.patch_mon(0, species=26, level=40, moves=[84, 98, 102, 70])         # Raichu: Thunder Shock, Quick Attack, Mimic, Strength
+    live.set_flag(0x243)                                                       # the Coin Case (the fixture predates it)
+    live.set_coins(1200)
+    out = live.c._execute("team_report", json.dumps({}))
+    assert "Move plan" in out and "Thunderbolt" in out and "TM24 costs 4000 coins" in out and "2800 more" in out, out
+    from agent.move_plan_io import plan_inputs
+    from knowledge.move_plan import nudge
+    assert nudge(live.r.read_party(), **plan_inputs(live.r)) == ""          # not affordable yet
+    live.set_coins(4300)
+    line = nudge(live.r.read_party(), **plan_inputs(live.r))
+    assert "Thunderbolt" in line and "shop(item='TM24')" in line, line
+    live.set_coins(4400)
+    assert nudge(live.r.read_party(), **plan_inputs(live.r)) == line        # no coin count in the text: the observation must not churn per spin
+
+
 def test_snorlax_is_a_one_shot_the_model_plays_with_a_saved_state(live):
     """quest('snorlax') on the real ROM (#272): the Route 12 Snorlax fight is NOT played by the autopilot (it would knock it out); the battle is handed to the model with the
     ONE-SHOT protocol (gentlest move, never KO) and the battle-start state saved in slot 9 — hitting it and load_state(9) restores its full HP."""

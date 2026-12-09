@@ -291,6 +291,13 @@ def _opening_line(t: Tick) -> str:
             "Shopping, grinding and the gyms wait until Oak has given you the Pokédex.")
 
 
+def _move_nudge(r, party) -> str:
+    """The one move upgrade (a Game Corner / gift TM or a tutor) worth doing right now, for the readiness block ('' when none)."""
+    from agent.move_plan_io import plan_inputs
+    from knowledge.move_plan import nudge
+    return nudge(party, **plan_inputs(r)) if party else ""
+
+
 def _readiness_and_bag(t: Tick) -> list[str]:
     """The fundamentals a good player sorts out BEFORE walking on (heal, restock, team, levels, TMs…) plus the bag digest."""
     r, party, out = t.reader, t.state.party, []
@@ -316,7 +323,8 @@ def _readiness_and_bag(t: Tick) -> list[str]:
     xp = _safe("trainer_xp", lambda: _trainer_xp_hint(r, party, d), "")
     block = readiness_render(readiness_assess(party, balls, pots, money, d.get("gyms_beaten", []),
                                               dex=dex, tms=tms, boxes=boxes, save_due=due, pokedex=not opening, trainer_hint=xp,
-                                              silph_done=_safe("silph_done", lambda: bool(r.read_flag(FLAG_SILPH_DONE)), True)))
+                                              silph_done=_safe("silph_done", lambda: bool(r.read_flag(FLAG_SILPH_DONE)), True),
+                                              move_nudge=_safe("move_plan", lambda: _move_nudge(r, party), "")))
     if block:
         out.append(block)
     if opening:

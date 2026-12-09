@@ -81,6 +81,26 @@ class QuestMixin:
             log_once("quests._tm_shop_note", "quests._tm_shop_note: tolerated failure (no TM shop line)")
             return ""
 
+    def _move_plan_note(self) -> str:
+        """The MOVE PLAN block for team_report: TMs and tutors the party is missing that are within reach ('' when none / unreadable)."""
+        from agent.move_plan_io import plan_inputs
+        from knowledge.move_plan import line
+        try:
+            return line(self.reader.read_party(), **plan_inputs(self.reader))
+        except Exception:
+            log_once("quests._move_plan_note", "quests._move_plan_note: tolerated failure (no move plan)")
+            return ""
+
+    def _move_nudge(self, party) -> str:
+        """The readiness line for the one move upgrade worth doing right now ('' when none)."""
+        from agent.move_plan_io import plan_inputs
+        from knowledge.move_plan import nudge
+        try:
+            return nudge(party, **plan_inputs(self.reader)) if party else ""
+        except Exception:
+            log_once("quests._move_nudge", "quests._move_nudge: tolerated failure (no move nudge)")
+            return ""
+
     def _dex_view(self) -> str:
         """quest('dex'): the Kanto Pokédex by reachability (knowledge.dex_plan.dex_view)."""
         from knowledge.dex_plan import dex_view

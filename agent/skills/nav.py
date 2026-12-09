@@ -1092,7 +1092,7 @@ class NavMixin:
             xp = hint(max((p.level for p in party), default=0), int(self.ltm.data.get("badges_earned", 0)), self.reader.read_flag, self._has_bicycle()) if party else ""
             return assess(party, balls, pots, self.reader.read_money(),
                           self.ltm.data.get("gyms_beaten", []), tms=tms, pokedex=bool(self.reader.read_flag(FLAG_POKEDEX)), trainer_hint=xp,
-                          silph_done=bool(self.reader.read_flag(FLAG_SILPH_DONE)))
+                          silph_done=bool(self.reader.read_flag(FLAG_SILPH_DONE)), move_nudge=self._move_nudge(party))
         except Exception:
             return []
 
