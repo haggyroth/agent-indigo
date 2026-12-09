@@ -36,11 +36,42 @@ def _types(mon) -> tuple:
     return POKEMON_TYPES.get((getattr(mon, "species_name", "") or "").upper().strip(), ())
 
 
+def move_upgrade(mon, move: str, move_id: int = 0):
+    """How much `move` would help `mon`, or None when it would not (already known, too weak, nothing safe to forget).
+    Returns (value, forget, old, how): the move's score for this Pokémon, the move it would replace (None = a free slot),
+    that move's score and a short phrase. The one scoring rule behind `tm_advice` (TMs in the bag) and `knowledge.move_plan`
+    (TMs and tutors that are not in the bag yet)."""
+    from knowledge.leafgreen_data import MOVE_POWER, MOVE_TYPE
+    from knowledge.move_semantics import move_score
+    if not getattr(mon, "max_hp", 0) or move in (mon.move_names or []) or (move_id and move_id in (mon.move_ids or [])):
+        return None
+    types = _types(mon)
+    known = [m for m in (mon.move_names or []) if m]
+    dmg_types = {MOVE_TYPE.get(m) for m in known if MOVE_POWER.get(m, 0) > 0}
+    value = move_score(move, types)
+    if value > 0 and MOVE_TYPE.get(move) not in dmg_types:
+        value *= COVERAGE_BONUS
+    if value < MIN_VALUE:
+        return None
+    best_now = max((move_score(m, types) for m in known), default=0.0)
+    if len(known) < 4:
+        if value < FREE_SLOT_RATIO * best_now and MOVE_TYPE.get(move) in dmg_types:
+            return None
+        return value, None, 0.0, "fills an empty move slot"
+    fi = pick_forget(mon.move_names, move, MOVE_POWER)
+    if fi is None:
+        return None
+    forget = mon.move_names[fi]
+    old = move_score(forget, types)
+    if value < REPLACE_RATIO * max(old, 1.0):
+        return None
+    return value, forget, old, f"replaces {forget} (~{old:.0f})"
+
+
 def tm_advice(party, owned, limit: int = 2) -> list[TMAdvice]:
     """Clear TM upgrades for the party. `owned` is [(item_id, qty)] from the TM case. HMs are never advised here
     (their value is field utility). One suggestion per Pokémon and per TM, best gain first, at most `limit`."""
-    from knowledge.leafgreen_data import MOVE_POWER, MOVE_TYPE, SUICIDE_MOVES
-    from knowledge.move_semantics import move_score
+    from knowledge.leafgreen_data import SUICIDE_MOVES
     cands: list[tuple[float, TMAdvice, int, int]] = []
     for iid, _qty in owned:
         if iid not in TMHM or iid >= ITEM_HM01:
@@ -49,32 +80,12 @@ def tm_advice(party, owned, limit: int = 2) -> list[TMAdvice]:
         if move in SUICIDE_MOVES:
             continue
         for slot, mon in enumerate(party):
-            if not getattr(mon, "max_hp", 0) or move in (mon.move_names or []) or move_id in (mon.move_ids or []):
-                continue
             if not can_learn(mon.species_id, iid):
                 continue
-            types = _types(mon)
-            known = [m for m in (mon.move_names or []) if m]
-            dmg_types = {MOVE_TYPE.get(m) for m in known if MOVE_POWER.get(m, 0) > 0}
-            value = move_score(move, types)
-            if value > 0 and MOVE_TYPE.get(move) not in dmg_types:
-                value *= COVERAGE_BONUS
-            if value < MIN_VALUE:
+            up = move_upgrade(mon, move, move_id)
+            if up is None:
                 continue
-            best_now = max((move_score(m, types) for m in known), default=0.0)
-            if len(known) < 4:
-                if value < FREE_SLOT_RATIO * best_now and MOVE_TYPE.get(move) in dmg_types:
-                    continue
-                forget, old, how = None, 0.0, "fills an empty move slot"
-            else:
-                fi = pick_forget(mon.move_names, move, MOVE_POWER)
-                if fi is None:
-                    continue
-                forget = mon.move_names[fi]
-                old = move_score(forget, types)
-                if value < REPLACE_RATIO * max(old, 1.0):
-                    continue
-                how = f"replaces {forget} (~{old:.0f})"
+            value, forget, old, how = up
             who = getattr(mon, "nickname", "") or mon.species_name
             call = f"teach_move('{label}', pokemon='{mon.species_name}'" + (f", forget='{forget}'" if forget else "") + ")"
             text = f"{call} — {move} (~{value:.0f}) {how} on {who}"

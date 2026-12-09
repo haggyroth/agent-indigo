@@ -5,6 +5,9 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Added
+- **A move plan for the party** (user question: why did Sparkplug the Raichu never get Thunderbolt or Shock Wave?). Level-up moves and TMs already in the bag were covered, but nothing said that a TM the player does not hold yet (Game Corner prizes: Thunderbolt, Flamethrower, Ice Beam…; the Mr. Psychic and Route 12 gifts) or a free move tutor would help, so a Raichu that evolved before level 26 never met Thunderbolt. `knowledge/move_plan.py` scores every reachable TM / tutor move with the same rule as the bag advice (`bag.move_upgrade`, now shared) and `team_report` prints the best ones with the cost ("TM24 costs 4000 coins, you have 1200 — 2800 more") and the exact calls; readiness adds one stable line when a strong upgrade (score gain ≥ 40, move ≥ 90) is doable right now. Read from the game's own Coin Case, TM Case and tutor / gift flags.
+
 ### Fixed
 - **use_item in battle honours `target`, and a Revive finds the fainted member** (watched run, Lorelei: `use_item('Revive', target='Raichu')` → "Couldn't use the Revive — you're back in the battle", 13 s, twice). The battle version ignored the target, so the party screen's cursor stayed on the live battler ("it won't have any effect") through 16 presses. It now aims the cursor at the named member (Potions for a hurt bench member too); a Revive with no target takes the first fainted one.
 - **catch() on the forced-switch screen says so at once** (watched runs: "Not in a battle", "Couldn't open the Bag in battle", or 2.6 game-minutes of B presses after a ball broke free and the foe KO'd the lead). It points at `switch_pokemon` with the healthy roster, before the throw and after it.
