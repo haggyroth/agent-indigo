@@ -6,6 +6,8 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 ## [Unreleased]
 
 ### Added
+- **The end-of-run summary states what the run cost in dollars** (`cost=$0.0030`; also per call in `run.jsonl` and in the `end` record / eval scorecard as `cost_usd`). No API reports a price — Ollama's `/v1` and native replies, headers and `/api/show` carry token counts only, checked live — so `agent/pricing.py` computes it from the counts at the provider's published rates: uncached prompt, cached prompt and completion each at their own rate, DeepSeek's cheaper off-peak rate by each call's UTC time (peak read as weekdays 12:00–18:00 UTC, an inference from ollama.com/pricing). A local model shows `$0.0000 (local)`, an unpriced model `n/a`; `PRICE_INPUT_PER_M` / `PRICE_OUTPUT_PER_M` / `PRICE_CACHED_PER_M` price any other provider.
+
 - **A move plan for the party** (user question: why did Sparkplug the Raichu never get Thunderbolt or Shock Wave?). Level-up moves and TMs already in the bag were covered, but nothing said that a TM the player does not hold yet (Game Corner prizes: Thunderbolt, Flamethrower, Ice Beam…; the Mr. Psychic and Route 12 gifts) or a free move tutor would help, so a Raichu that evolved before level 26 never met Thunderbolt. `knowledge/move_plan.py` scores every reachable TM / tutor move with the same rule as the bag advice (`bag.move_upgrade`, now shared) and `team_report` prints the best ones with the cost ("TM24 costs 4000 coins, you have 1200 — 2800 more") and the exact calls; readiness adds one stable line when a strong upgrade (score gain ≥ 40, move ≥ 90) is doable right now. Read from the game's own Coin Case, TM Case and tutor / gift flags.
 
 ### Fixed

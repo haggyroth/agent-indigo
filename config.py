@@ -262,6 +262,11 @@ def prompt_token_budget() -> int:
 #   TOKEN_BUDGET:  stop once cumulative (prompt+completion) tokens reach this.
 MAX_LLM_CALLS     = _env_int("MAX_LLM_CALLS", 0, minimum=0)
 TOKEN_BUDGET      = _env_int("TOKEN_BUDGET", 0, minimum=0)
+# Dollar rates per MILLION tokens, for the cost in the end-of-run summary (agent/pricing.py). Unset (-1): Ollama Cloud models use the published table, a local endpoint is free,
+# anything else shows "n/a". Set INPUT and OUTPUT together to price any other provider (CACHED defaults to the input rate).
+PRICE_INPUT_PER_M  = _env_float("PRICE_INPUT_PER_M", -1.0)
+PRICE_OUTPUT_PER_M = _env_float("PRICE_OUTPUT_PER_M", -1.0)
+PRICE_CACHED_PER_M = _env_float("PRICE_CACHED_PER_M", -1.0)
 
 # ── Operational guardrails (keep a long run from hanging) ──────────────────────
 # LLM_TIMEOUT: per chat-completion request timeout in seconds. A local model can

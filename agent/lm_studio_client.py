@@ -81,6 +81,29 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
         self.total_prompt_tokens = 0
         self.total_completion_tokens = 0
         self.total_cached_tokens = 0         # prompt tokens the server served from its prompt cache (when it reports them)
+        self.total_cost_usd = 0.0            # dollars, from the token counts at the provider's published rates (agent/pricing.py); the API reports no price
+
+    total_cost_usd = 0.0                     # class default: tests build the client without __init__
+
+    def _price(self):
+        """The rates this run bills at (resolved once from MODEL_NAME / LLM_BASE_URL / the PRICE_* overrides); None when unknown."""
+        if not self._rates_resolved:
+            import config
+            from agent.pricing import resolve
+            self._rates, self._rates_note = resolve(config.MODEL_NAME, config.LLM_BASE_URL, config.PRICE_INPUT_PER_M,
+                                                    config.PRICE_OUTPUT_PER_M, config.PRICE_CACHED_PER_M)
+            self._rates_resolved = True
+        return self._rates
+
+    @property
+    def cost_usd(self):
+        """Dollars spent so far, or None when there is no price for the model (see cost_note)."""
+        return self.total_cost_usd if self._price() is not None else None
+
+    @property
+    def cost_note(self) -> str:
+        self._price()
+        return self._rates_note
 
     @property
     def total_tokens(self) -> int:
@@ -218,6 +241,11 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                 self.total_completion_tokens += getattr(usage, "completion_tokens", 0) or 0
             cached = cached_prompt_tokens(usage)
             self.total_cached_tokens += cached or 0
+            call_usd = 0.0
+            if usage:
+                from agent.pricing import call_cost
+                call_usd = call_cost(self._price(), getattr(usage, "prompt_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0, cached or 0)
+                self.total_cost_usd += call_usd
             msg = resp.choices[0].message
 
             # Split thinking from the actual response BEFORE storing in history.
@@ -230,7 +258,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                 "llm", n=self.llm_calls, round=_round,
                 prompt_tokens=getattr(usage, "prompt_tokens", None) if usage else None,
                 completion_tokens=getattr(usage, "completion_tokens", None) if usage else None,
-                cached_tokens=cached,
+                cached_tokens=cached, cost_usd=round(call_usd, 6),
                 reasoning=(reasoning or "")[:1500], content=(clean_content or "")[:500],
                 tool_calls=[[tc.function.name, tc.function.arguments]
                             for tc in (msg.tool_calls or [])])

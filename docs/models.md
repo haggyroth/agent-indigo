@@ -39,6 +39,16 @@ A decision step makes up to six model calls (the model may chain tool calls befo
 | `TOKEN_BUDGET` | N prompt + completion tokens |
 | `MAX_WALL_SECONDS` | N seconds of wall-clock time |
 
+**What a run cost.** The end-of-run summary ends with `cost=$…`, and every `llm` record in `run.jsonl` carries its `cost_usd` (the `end` record and the eval scorecard carry the total). No endpoint reports a price — Ollama's `/v1` and native replies, its headers and `/api/show` carry token counts only — so the agent computes it from the token counts at the provider's published rates (`agent/pricing.py`): uncached prompt tokens at the input rate, cached ones at the cached rate, completion (reasoning included) at the output rate.
+
+| Endpoint | Cost shown |
+|---|---|
+| Ollama Cloud model in the table (`deepseek-v4.1-flash`, `deepseek-v4-pro`, `glm-5.3-flash`, `gemma4`) | from ollama.com/pricing. DeepSeek has a cheaper off-peak rate; peak is read as weekdays 12:00–18:00 UTC (an inference from the page's wording), judged at each call's time |
+| A local model (LM Studio, a local Ollama model) | `$0.0000 (local)` |
+| Anything else (OpenAI, OpenRouter, …) | `n/a` until you set `PRICE_INPUT_PER_M` and `PRICE_OUTPUT_PER_M` (dollars per million tokens; `PRICE_CACHED_PER_M` defaults to the input rate) |
+
+The `gemma4` row is the family's: the pricing page lists no row for the `31b` tag itself. Rates change; the `PRICE_*` variables override the table.
+
 The agent warns at startup when `LLM_BASE_URL` is non-local and none of the first three is set. `LLM_TIMEOUT` bounds a single call, and `LLM_RETRIES` rides through transient failures (rate limits, resets, 5xx) with backoff before the error budget is charged.
 
 ## Comparing models
