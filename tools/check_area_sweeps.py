@@ -9,7 +9,6 @@ Staging is tests/live/sweep_stage.py: a L70 team, open roads, and every foe at 1
 import argparse
 import os
 import sys
-import tempfile
 import time
 from pathlib import Path
 
