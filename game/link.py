@@ -125,7 +125,7 @@ class TwoCoreLink:
         self.run(30)
 
     def run(self, frames: int, timeout_ms: int = 20000) -> None:
-        """Advance both cores by `frames` (to one shared frame count). A timeout means the lockstep deadlocked (the threads are stopped and joined before this raises)."""
+        """Advance both cores by at least `frames`; neither leads the other by more than a few frames (LEAD in _mgba_link_build). A timeout means the lockstep deadlocked (the threads are stopped and joined before this raises)."""
         self.press(0, 0, hold=0, rest=frames, timeout_ms=timeout_ms)
 
     def press(self, keys0: int = 0, keys1: int = 0, hold: int = 6, rest: int = 24, timeout_ms: int = 20000) -> None:
