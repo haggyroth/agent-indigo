@@ -9,8 +9,19 @@ def make_check(reader, ltm):
     status = None
     tower = None
 
+    fought = None
+
     def flag(n) -> bool:
         return bool(reader.read_flag(n))
+
+    def beat_trainer(n) -> bool:
+        """A trainer flag that means "this run fought them": a Gym trainer's is also set by the Leader's script, so those go by what was seen before the badge."""
+        nonlocal fought
+        if n not in sweeps.ALL_GYM_TRAINER_FLAGS:
+            return flag(n)
+        if fought is None:
+            fought = set((getattr(ltm, "data", None) or {}).get("gym_fought", [])) | sweeps.gym_trainers_beaten_now(reader.read_badges()[1], flag)
+        return n in fought
 
     def check(spec) -> bool:
         nonlocal status, tower
@@ -18,7 +29,7 @@ def make_check(reader, ltm):
         if kind in ("flag", "item", "badge"):
             return done(spec)
         if kind == "trainer":
-            return any(flag(f) for f in value)
+            return any(beat_trainer(f) for f in value)
         if kind == "caught":
             return bool(reader.read_dex_owned_national(value))
         if kind == "caught_any":
@@ -42,7 +53,7 @@ def make_check(reader, ltm):
                 status = story_status(reader, ltm)
             return status.get(value) == "done"
         if kind in ("sweep", "sweep_trainers", "sweep_items"):
-            prog = sweeps.progress(value, flag)
+            prog = sweeps.progress(value, beat_trainer if kind == "sweep_trainers" else flag)
             if kind == "sweep_trainers":
                 prog = {"trainers": prog["trainers"]}
             elif kind == "sweep_items":

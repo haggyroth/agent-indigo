@@ -89,6 +89,7 @@ Pokemon_LeafGreen.gba
    ├── game/link.py             TwoCoreLink: two emulator cores on a virtual link cable (Cable Club trades, #363); game/_mgba_link_build.py compiles it
    ├── agent/skills/victory.py  quest('victory_road'): Route 22/23 by go_to, then Victory Road's boulder puzzles (knowledge/boulder_puzzle.py + vr_route.py) to Indigo Plateau
    ├── agent/skills/silph.py    quest('silph_co'): Card Key → Lapras → Giovanni → Master Ball over knowledge/silph_route.py (floors × tiles, stairs, pads, card-key doors)
+   ├── agent/skills/sweep_routes.py  quest('sweep …') through Silph, the Mansion, Victory Road, the Hideout lift and Mt. Ember, on the quests' own planners
    ├── agent/skills/hideout.py  quest('rocket_hideout'): Game Corner poster → 4 floors (spinner maze, Lift Key, elevator) → Giovanni → Silph Scope
    ├── agent/lm_studio_client.py OpenAI-compat client (local OR cloud): the tool-calling loop, history fitting, usage accounting;
    │                            AgentClient mixes in the skills below
@@ -98,6 +99,8 @@ Pokemon_LeafGreen.gba
    ├── memory/short_term.py     Current context (in-process)
    ├── memory/long_term.py      Persistent progress → logs/progress.json
    ├── memory/battle_journal.py JSONL log + retrieval
+   ├── agent/objectives.py      Reads the game state for knowledge/objectives.py
+   ├── agent/nuzlocke.py        A live Nuzlocke run: knowledge/nuzlocke.py rules + memory/nuzlocke_ledger.py (never part of the journal, so no load rewinds it)
    ├── memory/journals.py       One journal per save/state (logs/journals/<save>/), checkpoint snapshots
    ├── memory/checkpoints.py    CheckpointManager: emulator states every N ticks + on badges
    ├── memory/atomic.py         Crash-safe writes (temp file, fsync, rename)
@@ -111,6 +114,7 @@ Pokemon_LeafGreen.gba
        ├── map_graph.py         Hand-written routing over it: region-aware graph, route_to, nearest_of_kind, and the
        │                        patches tiles can't show (Route 20, Cerulean Cave, Mt. Ember)
        ├── battle.py            Battle observation builder (best-move ranking)
+       ├── objectives.py        The completionist to-do list: areas, catches, quests, achievements, and what moving on loses (partner_stock.py: what the trade partner holds)
        └── system_prompt.py     Dynamic system prompt builder
    └── evals/                   Eval harness (python -m evals)
        ├── goals.py             Goal predicates (reach_map/badges_at_least/…) — pure
@@ -230,7 +234,7 @@ elsewhere). The table below is generated — `python tools/gen_tool_docs.py` —
 | `teach_move` | overworld | tm, pokemon?, forget?, confirm? | Teach a TM/HM to a party Pokémon via the TM Case. |
 | `forget_move` | overworld | pokemon, move, force? | Delete a move at the Move Deleter in Fuchsia (travels there): the only way to remove an HM move. |
 | `trade_evolve` | overworld | pokemon | Evolve a Kadabra/Machoke/Graveler/Haunter via a Cable Club partner at a Pokémon Center (travels there). |
-| `link_trade` | overworld | want, give | Trade a Pokémon of yours (it stays) for a FireRed-only one: Ekans, Oddish, Psyduck, Growlithe, Shellder, Scyther, Electabuzz. |
+| `link_trade` | overworld | want, give | Trade a spare for: Ekans, Oddish, Psyduck, Growlithe, Shellder, Scyther, Electabuzz, Bulbasaur, Charmander, Squirtle, Omanyte, Kabuto, Hitmonlee, Hitmonchan, Eevee, Mew. |
 | `rename_pokemon` | overworld | pokemon, nickname | Change a Pokémon's nickname at the Name Rater in Lavender Town (travels there). |
 | `daycare` | overworld | action, pokemon? | Route 5 Day Care (travels there): action='deposit' leaves one Pokémon (it gains 1 exp per step you walk; another must be able to fight); 'withdraw' takes it back for ¥100 + ¥100 per level gained. |
 | `tutor` | overworld | move, pokemon?, forget? | Learn a move from its Kanto or Sevii tutor (free, once each; travels there, by ferry to an island): Counter, Rock Slide, Explosion, Swords Dance, Substitute… `pokemon` optional. |
@@ -295,7 +299,7 @@ First time only: `python -m game._mgba_build` to compile the binding.
 Run controls (env vars): `START_FROM_SAVE=<path.sav>` boots from a
 battery save and drives to "Continue" (real gameplay instead of the new-game
 intro); `MAX_STEPS=<n>` bounds a run for smoke/eval; `CHECKPOINT_EVERY=<ticks>` (default 20) saves emulator states under
-`logs/runs/<ts>/checkpoints/` (each with a journal snapshot beside it); `PER_SAVE_JOURNALS=true` (default) gives every save/state its OWN journal under `logs/journals/<save>/` — `START_FROM_SAVE` / `START_FROM_STATE` select it, `RESUME` restores the one saved with that checkpoint, a journal that doesn't exist yet is derived from the cartridge (badges, starter, visited towns), and `false` = the old single global `logs/progress.json` (see `memory/journals.py`; `python -m tools.reset_journal --source <save>` resets one); `RESUME=latest` (or a `.ss1` path) continues from the last one; `BATTLE_STYLE=shift|set|` (default `shift` — the free switch after a trainer's Pokémon faints; see `game/options.py`); `LLM_RETRIES=<n>` (default 8 — transient LLM failures are retried with a 2→60 s backoff before the error budget is charged; `agent/llm_retry.py`); `LEAGUE_LOSS_RULE=advise|wall|off` + `LEAGUE_LOSS_BUMP=<levels>` (default `advise`, 2 — the optional rule that raises the Elite Four's recommended levels per loss in the League: `advise` nudges once per loss and then lets the model decide, `wall` refuses until the raised levels are met, `off` keeps the base levels only; the base level shortfall is always a wall — see `knowledge/beat_readiness.py`); `LOG_LEVEL=quiet|events|debug` (default `events`) sets how much of the live
+`logs/runs/<ts>/checkpoints/` (each with a journal snapshot beside it); `PER_SAVE_JOURNALS=true` (default) gives every save/state its OWN journal under `logs/journals/<save>/` — `START_FROM_SAVE` / `START_FROM_STATE` select it, `RESUME` restores the one saved with that checkpoint, a journal that doesn't exist yet is derived from the cartridge (badges, starter, visited towns), and `false` = the old single global `logs/progress.json` (see `memory/journals.py`; `python -m tools.reset_journal --source <save>` resets one); `RESUME=latest` (or a `.ss1` path) continues from the last one; `RUN_MODE=hall_of_fame|completionist|nuzlocke` (Nuzlocke rules are enforced in code — `agent/nuzlocke.py`; it needs a new game or a resumed Nuzlocke run; see `docs/configuration.md`); `BATTLE_STYLE=shift|set|` (default `shift` — the free switch after a trainer's Pokémon faints; see `game/options.py`); `LLM_RETRIES=<n>` (default 8 — transient LLM failures are retried with a 2→60 s backoff before the error budget is charged; `agent/llm_retry.py`); `LEAGUE_LOSS_RULE=advise|wall|off` + `LEAGUE_LOSS_BUMP=<levels>` (default `advise`, 2 — the optional rule that raises the Elite Four's recommended levels per loss in the League: `advise` nudges once per loss and then lets the model decide, `wall` refuses until the raised levels are met, `off` keeps the base levels only; the base level shortfall is always a wall — see `knowledge/beat_readiness.py`); `LOG_LEVEL=quiet|events|debug` (default `events`) sets how much of the live
 game-event stream prints (catches, KOs, level-ups, badges, battle results, heals, every tool call; `STATUS_EVERY=<ticks>` adds
 a status line) — see `agent/events.py`; `START_NEW_GAME=true` boots to the title screen with no save (the model starts the game with `quest('new_game')`; see CHANGELOG; `STARTER` / `PLAYER_NAME` / `RIVAL_NAME` — each one left blank is the MODEL's to choose — its starter, its name, its rival's name — and each one set is yours, independently; the starter's / Lapras's nicknames are always the model's (`quest('new_game')` asks; `new_game defaults` / `nonick` are for scripts and tests)); `USE_RUNNING_SHOES=false` makes the agent always walk (by default it holds B outdoors once it owns the Running Shoes); `USE_VISION=false` runs
 text-only (for text models or unstable vision). Example bounded text-only run:

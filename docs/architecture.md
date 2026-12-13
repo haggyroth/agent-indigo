@@ -57,6 +57,13 @@ Design rules every skill follows:
 
 The full list, generated from `agent/tools.py`, is in [tools.md](tools.md).
 
+## Run modes
+
+`RUN_MODE` picks `hall_of_fame`, `completionist` or `nuzlocke` (`knowledge/run_modes.py`); [configuration](configuration.md#run-control) has the options.
+
+- **Completionist** adds information, never a wall: `knowledge/objectives.py` builds the to-do list from what `agent/objectives.py` reads out of the game. The one rule of order is that a Gym's trainers are fought before its Leader, and the model can challenge anyway.
+- **Nuzlocke** is the one place the harness overrules the model on purpose. `knowledge/nuzlocke.py` holds the rules, `agent/nuzlocke.py` applies them in the skills (a refused catch, a dead Pokémon that cannot be switched in, tools that are not offered), and `memory/nuzlocke_ledger.py` keeps the areas used and the deaths apart from the journal, so loading a checkpoint cannot rewind them. Which moves to make is still the model's decision.
+
 ## The knowledge layer
 
 `knowledge/` is pure data and string construction — no I/O. A large part is **generated from the [pokefirered](https://github.com/pret/pokefirered) decompilation** by the scripts in `tools/gen_*.py`, so it describes *this* game rather than a half-remembered version: the map graph with every warp, wild encounters, shop stock, learnsets, TM/HM compatibility, gym and trainer teams, puzzle tiles, boulder layouts, escape routes. The hand-written parts are the judgement calls: catch policy, team composition, readiness checks for each gym and the League, type matchups and immunities (including foe abilities such as Levitate), the system prompt.

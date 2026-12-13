@@ -24,6 +24,7 @@ _VICTORY_ROAD = {(1, 39), (1, 40), (1, 41)}          # 1F / 2F / 3F: a cave with
 
 
 class OverworldMixin:
+    nuzlocke = None        # a live NuzlockeRun (agent.nuzlocke) in a Nuzlocke run; class default for runs without one
 
 
     def _bag_and_keys(self) -> tuple[dict, int]:
@@ -161,7 +162,29 @@ class OverworldMixin:
 
     def _healer_kinds(self):
         from knowledge.map_graph import HEAL_KINDS
-        return HEAL_KINDS if self._home_heals() else ("pokecenter",)
+        return HEAL_KINDS if self._home_heals() and not self.nuzlocke else ("pokecenter",)   # a Nuzlocke buries its dead at a Center's PC, which Mom's house lacks
+
+    def _dead_in_party(self) -> list:
+        return self.nuzlocke.dead_in(self.reader.read_party()) if self.nuzlocke else []
+
+    def _bury_dead(self) -> str:
+        """Nuzlocke: move the dead to the graveyard box (the last one) BEFORE the nurse can revive them. A note for the heal's result ('' when there was nothing to do). The ledger holds the
+        deaths either way, so a burial that fails costs tidiness, not the rule."""
+        if not self.nuzlocke:
+            return ""
+        self.nuzlocke_tick()
+        buried = []
+        for _ in range(6):
+            party = self.reader.read_party()
+            slot = next((i for i, p in enumerate(party) if self.nuzlocke.is_dead(p)), None)
+            if slot is None or len(party) < 2:
+                break
+            name = party[slot].nickname or party[slot].species_name
+            out = self._pc_deposit(str(slot + 1), force=True, graveyard=True)
+            if not out.startswith("Deposited"):
+                return f" Could not bury {name} ({out}) — it stays dead: it cannot fight; pc('deposit') it."
+            buried.append(name)
+        return f" Buried in the PC graveyard: {', '.join(buried)}." if buried else ""
 
     def _plateau_center_nearer(self, cave=None) -> bool:
         """Inside Victory Road 2F / 3F: is the Indigo Plateau's Center fewer cave-floor crossings away than the way back out? 3F and 2F's east half sit past the middle (the arrow exit
@@ -244,7 +267,7 @@ class OverworldMixin:
             sealed = False                                   # a half-loaded screen: not the League
         if sealed:
             return self._league_heal()                       # sealed in: no Center, so the Bag's cures count too (a status is not "full HP and PP")
-        if not force and not self._party_needs_heal():
+        if not force and not self._party_needs_heal() and not self._dead_in_party():
             return "Party is already at full HP and PP — no need to heal."
         # Inside Victory Road no Center is reachable (the way out south needs Surf over Route 23, the way on is the puzzle itself): a go_to from there only
         # wandered the cave pushing boulders out of place (chain run 8). Heal from the Bag and push on.
@@ -292,6 +315,7 @@ class OverworldMixin:
                 return f"On the way to a Pokémon Center to heal: {res}"
         if MAP_KIND.get(self.reader.read_current_map()) == "home":
             return self._heal_at_home(force)
+        buried = self._bury_dead()
         # Walk to the nurse's counter and face her.
         nx, ny = self._nurse_tile()
         self._walk_to(nx, ny)
@@ -316,7 +340,7 @@ class OverworldMixin:
                 self._advance_after_heal()
                 from agent import events
                 events.emit("heal", "party healed at the Pokémon Center")
-                return "Healed the party to full HP at the Pokémon Center."
+                return "Healed the party to full HP at the Pokémon Center." + buried
             settle = getattr(self.mgba, "wait_until_idle", None)
             if settle is not None and not settle(max_frames=90) and waits < 2:
                 waits += 1               # an animation is playing (the jingle, the balls): a key would be dropped
@@ -1079,6 +1103,8 @@ class OverworldMixin:
                 if shiny:                                     # never flee or autopilot a shiny: hand it to the model to catch
                     return (f"A SHINY {shiny.species_name} L{shiny.level} appeared while healing ({why})! Catch it: weaken it gently, sleep/paralyse it, "
                             "then catch() (load_state(9) retries if it faints). Then call heal() / grind() again.")
+                if self._protected_wild():
+                    return f"A wild Pokémon appeared while healing ({why}). {self.nuzlocke.line(self.reader.read_party(), True)}. Decide (catch or flee_battle), then call heal() / grind() again."
                 if not (self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER):
                     self._flee_battle()
                 if self.reader.detect_context() == GameContext.IN_BATTLE:
@@ -1365,6 +1391,11 @@ class OverworldMixin:
                 live["yielded"] = False                        # the encounter we handed over is finished
         balance = int(target_level or 0) <= 0
         target_level = 0 if balance else max(1, min(int(target_level), 100))
+        if self.nuzlocke and self.nuzlocke.options.level_cap and not balance:
+            from knowledge.nuzlocke import level_cap
+            cap = level_cap(self.reader.read_badges()[1])
+            if target_level > cap:
+                return f"NUZLOCKE level cap L{cap}: nobody may go past it before the next Leader — grind({cap}) at most."
         key = (balance, target_level)
         run = self._grind_run if (self._grind_run and self._grind_run["key"] == key) else None
         if run is None:
@@ -1522,7 +1553,7 @@ class OverworldMixin:
     def _grind_auto_ok(self, run, trainer: bool, party) -> bool:
         """May this encounter run on autopilot (auto_battles budget)? Only boring wild fights: a foe at most 2
         levels above the active Pokémon, and nothing worth a ball when catching is on."""
-        if trainer or run.get("auto_left", 0) <= 0:
+        if trainer or run.get("auto_left", 0) <= 0 or self._protected_wild():
             return False
         try:
             foe = self.reader.read_enemy_lead()

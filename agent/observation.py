@@ -24,6 +24,7 @@ from knowledge.battle import (battle_idle_nudge, battle_summary, overworld_pp_su
 from knowledge.catch_policy import evaluate as catch_evaluate
 from knowledge.escape import hint as escape_hint
 from knowledge.gym_advice import brief as gym_brief
+from knowledge.run_modes import COMPLETIONIST, HALL_OF_FAME
 from knowledge.game_corner import PRIZES
 from knowledge.game_corner_data import COIN_CASE, GAME_CORNER, PRIZE_ROOM
 from knowledge.held_items import holding_line, suggest as held_suggest
@@ -69,6 +70,8 @@ class Tick:
     map_key: tuple
     trip: dict | None = None
     grind: dict | None = None           # the live grind session (AgentClient._grind_run), if any
+    nuzlocke: object = None             # agent.nuzlocke.NuzlockeRun in a Nuzlocke run
+    run_mode: str = HALL_OF_FAME        # knowledge.run_modes
 
     @property
     def overworld(self) -> bool:
@@ -152,6 +155,19 @@ def _sweep_line(t: Tick) -> list[str]:
     if sweeps.complete(prog) and not note:
         return [f"AREA COMPLETE: {sweeps.line(area, prog)}"]
     return [f"AREA PROGRESS: {sweeps.line(area, prog)}" + (f"\n{note}" if note else "")]
+
+
+def _objective_line(t: Tick) -> list[str]:
+    """A completionist run: what is open where the player stands and what a step onward would lose (knowledge.objectives), shown when it changes."""
+    if t.run_mode != COMPLETIONIST:
+        return []
+    from agent import objectives as read
+    from knowledge import objectives
+    line = objectives.here_line(read.read(t.reader, t.ltm, achievements=False))
+    if line == t.run.todo_sig:
+        return []
+    t.run.todo_sig = line
+    return [line] if line else []
 
 
 def _side_quest_line(t: Tick) -> list[str]:
@@ -291,6 +307,13 @@ def _opening_line(t: Tick) -> str:
             "Shopping, grinding and the gyms wait until Oak has given you the Pokédex.")
 
 
+def _move_nudge(r, party) -> str:
+    """The one move upgrade (a Game Corner / gift TM or a tutor) worth doing right now, for the readiness block ('' when none)."""
+    from agent.move_plan_io import plan_inputs
+    from knowledge.move_plan import nudge
+    return nudge(party, **plan_inputs(r)) if party else ""
+
+
 def _readiness_and_bag(t: Tick) -> list[str]:
     """The fundamentals a good player sorts out BEFORE walking on (heal, restock, team, levels, TMs…) plus the bag digest."""
     r, party, out = t.reader, t.state.party, []
@@ -304,6 +327,8 @@ def _readiness_and_bag(t: Tick) -> list[str]:
     tms, items = _safe("bag_pockets", lambda: (r.read_tmhm_pocket(), r.read_items_pocket()), (None, []))
     # The PC contents are only read where the PC is: "you already own one — pc('swap') it in".
     boxes = _safe("boxes", lambda: r.read_boxes() if MAP_KIND.get(t.here) == "pokecenter" else None, None)
+    if boxes and t.nuzlocke:                                   # never suggest bringing back the dead
+        boxes = [m for m in boxes if not t.nuzlocke.is_dead_pid(m["personality"])]
     d = t.ltm.data
     broke = d.get("shop_broke_at")                 # a shop() visit that bought nothing for lack of money: no "shop()" nag until richer
     if broke is not None:
@@ -316,7 +341,8 @@ def _readiness_and_bag(t: Tick) -> list[str]:
     xp = _safe("trainer_xp", lambda: _trainer_xp_hint(r, party, d), "")
     block = readiness_render(readiness_assess(party, balls, pots, money, d.get("gyms_beaten", []),
                                               dex=dex, tms=tms, boxes=boxes, save_due=due, pokedex=not opening, trainer_hint=xp,
-                                              silph_done=_safe("silph_done", lambda: bool(r.read_flag(FLAG_SILPH_DONE)), True)))
+                                              silph_done=_safe("silph_done", lambda: bool(r.read_flag(FLAG_SILPH_DONE)), True),
+                                              move_nudge=_safe("move_plan", lambda: _move_nudge(r, party), "")))
     if block:
         out.append(block)
     if opening:
@@ -344,6 +370,7 @@ def _readiness_and_bag(t: Tick) -> list[str]:
         out.extend(_post_game_line(t))
     if t.overworld and not opening:
         out.extend(_sweep_line(t))
+        out.extend(_safe("objectives", lambda: _objective_line(t), []))
         out.extend(_safe("achievements", lambda: _achievement_line(t), []))
     if tms is not None:                  # shown when it changes, then every 30 ticks — the model forgot TMs picked up long ago
         sig = (tuple(tms), tuple((i, q) for i, q in items if i in BAG_SIG_ITEMS),
@@ -536,13 +563,14 @@ def _one_shot(t: Tick, enemy, move_names, pp_view) -> str:
     if not enemy or not enemy.max_hp or not is_one_shot(enemy.species_id, t.map_key, shiny):
         return ""
     key = (enemy.species_id, tuple(t.map_key))
-    if getattr(t.run, "one_shot_saved", None) != key:
+    nuzlocke = getattr(t, "nuzlocke", None)          # a Nuzlocke saves no state and offers no second try
+    if not nuzlocke and getattr(t.run, "one_shot_saved", None) != key:
         if t.reader.client.save_state(SAVE_SLOT):             # the very first look at this foe: nothing has hit it yet
             t.run.one_shot_saved = key
     balls = {b: n for b, n in t.reader.read_bag().items() if b in BALL_IDS}
     asleep = any(w in (enemy.status or "") for w in ("asleep", "paraly"))
     return protocol(enemy.species_id, enemy.current_hp, enemy.max_hp, balls, catch_setup_hint(move_names, pp_view),
-                    gentlest_move(move_names, pp_view, MOVE_POWER), asleep, map_key=t.map_key, shiny=shiny, species_name=enemy.species_name)
+                    gentlest_move(move_names, pp_view, MOVE_POWER), asleep, map_key=t.map_key, shiny=shiny, species_name=enemy.species_name, retry=not nuzlocke)
 
 
 def _volatiles(v: dict) -> list[str]:
@@ -774,12 +802,21 @@ def _new_game_hint() -> str:
             "It will also ask you to nickname your starter" + _env_choice_note())
 
 
+def _nuzlocke(t: Tick) -> list[str]:
+    """What the run's rules say right now: may this one be caught, is this area used up, who is dead."""
+    if not t.nuzlocke:
+        return []
+    line = _safe("nuzlocke", lambda: t.nuzlocke.line(t.state.party, t.in_battle), "")
+    return [line] if line else []
+
+
 def build_observation(*, state: "GameState", diff: "StateDiff", in_battle: bool, run, reader: "LeafGreenReader",
                       tilemap: "TilemapReader", ltm: "LongTermMemory", stm: "ShortTermMemory", map_key: tuple,
-                      trip: dict | None = None, grind: dict | None = None) -> str:
+                      trip: dict | None = None, grind: dict | None = None, nuzlocke=None, run_mode: str = HALL_OF_FAME) -> str:
     """The one-line observation the LLM sees each tick (sections joined with ' | ')."""
-    t = Tick(state, diff, in_battle, run, reader, tilemap, ltm, stm, map_key, trip, grind)
+    t = Tick(state, diff, in_battle, run, reader, tilemap, ltm, stm, map_key, trip, grind, nuzlocke, run_mode)
     parts = _header(t)
+    parts += _nuzlocke(t)          # early: it decides what the rest of the observation is allowed to suggest
     if not in_battle and t.overworld:
         parts += _safari_status(t)
     if state.party:

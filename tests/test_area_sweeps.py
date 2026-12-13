@@ -11,7 +11,7 @@ from knowledge.area_sweeps import AREAS
 COUNTS = {
     "Viridian Forest": (5, 4, 2), "Mt. Moon": (11, 10, 2), "Rock Tunnel": (15, 5, 0), "S.S. Anne": (16, 7, 4), "Rocket Hideout": (11, 12, 4), "Pokémon Tower": (16, 8, 2),
     "Silph Co.": (30, 17, 12), "Pokémon Mansion": (7, 12, 3), "Power Plant": (0, 7, 2), "Seafoam Islands": (0, 5, 2), "Safari Zone": (0, 12, 2), "Victory Road": (12, 8, 10),
-    "Cerulean Gym": (2, 0, 0), "Vermilion Gym": (3, 0, 0), "Celadon Gym": (7, 0, 0), "Fuchsia Gym": (6, 0, 0), "Saffron Gym": (7, 0, 0), "Cinnabar Gym": (7, 0, 0),
+    "Pewter Gym": (1, 0, 0), "Cerulean Gym": (2, 0, 0), "Vermilion Gym": (3, 0, 0), "Celadon Gym": (7, 0, 0), "Fuchsia Gym": (6, 0, 0), "Saffron Gym": (7, 0, 0), "Cinnabar Gym": (7, 0, 0),
     "Viridian Gym": (8, 0, 1), "Routes 2-4, Viridian, Pewter, Cerulean": (9, 4, 6), "Routes 24-25": (15, 2, 5), "Routes 9-10": (15, 2, 8),
     "Routes 6-8, Saffron, Vermilion": (18, 0, 7), "Routes 11-15, Fuchsia": (50, 6, 8), "Routes 16-18, Celadon (Cycling Road)": (20, 1, 7), "Routes 19-21": (30, 0, 0),
     # the Sevii Islands (#360); the Icefall Cave grunts and the Trainer Tower's trainers are scripted / built at run time, not object events, so they are not counted

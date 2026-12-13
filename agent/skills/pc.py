@@ -55,7 +55,13 @@ def resolve_boxed(who: str, boxes: list) -> tuple[dict | None, str]:
     return cands[0], ""
 
 
+def pick_grave_box(counts: dict) -> int | None:
+    """The box for a Nuzlocke's dead: the LAST one with room, so the graveyard stays apart from the living (which fill from the front)."""
+    return next((b for b in range(BOX_COUNT - 1, -1, -1) if counts.get(b, 0) < BOX_SLOTS), None)
+
+
 class PCMixin:
+    nuzlocke = None        # a live NuzlockeRun (agent.nuzlocke) in a Nuzlocke run; class default for runs without one
     # ── driving ──────────────────────────────────────────────────────────────
     def _pc_tile(self):
         self.tilemap.refresh()
@@ -282,7 +288,7 @@ class PCMixin:
                         "story). Teach it to someone else first, or pass force=true to deposit it anyway.")
         return None
 
-    def _pc_deposit(self, who: str, force: bool = False) -> str:
+    def _pc_deposit(self, who: str, force: bool = False, graveyard: bool = False) -> str:
         party = self.reader.read_party()
         i, err = self._pick_party(str(who), party)
         if i is None:
@@ -297,7 +303,7 @@ class PCMixin:
         counts: dict = {}
         for m in self.reader.read_boxes():
             counts[m["box"]] = counts.get(m["box"], 0) + 1
-        target = pick_deposit_box(counts, 0)
+        target = pick_grave_box(counts) if graveyard else pick_deposit_box(counts, 0)
         if target is None:
             return f"All {BOX_COUNT} PC boxes are full ({BOX_COUNT * BOX_SLOTS} Pokémon) — release some before depositing."
         err = self._open_pc(mode=1)
@@ -324,7 +330,7 @@ class PCMixin:
             self._pc_close()
         if len(self.reader.read_party()) != len(party) - 1:
             return f"The deposit of {name} didn't go through (box {target + 1} had room) — try pc('deposit') again."
-        where = f" into Box {target + 1}" + (" (the earlier boxes are full)" if target else "")
+        where = f" into Box {target + 1}" + (" (the earlier boxes are full)" if target and not graveyard else "")
         from agent import events
         events.emit("pc", f"deposited {name}{where}")
         return f"Deposited {name}{where}. Party now: {self._party_names()}."
@@ -334,6 +340,8 @@ class PCMixin:
         pick, why = resolve_boxed(who, boxes)
         if pick is None:
             return f"{why} {self._pc_boxes()}" if why.startswith(("No Pokémon", "Nothing")) else why
+        if self.nuzlocke and self.nuzlocke.is_dead_pid(pick["personality"]):
+            return f"NUZLOCKE: {pick['nickname'] or pick['species_name']} is dead. It stays in the graveyard."
         party = self.reader.read_party()
         if len(party) >= 6:
             return "Your party is full (6) — pc('deposit') one first, or use pc('swap')."
@@ -385,6 +393,8 @@ class PCMixin:
         pick, why = resolve_boxed(box_mon, boxes)
         if pick is None:
             return f"{why} Nothing was deposited." + (f" {self._pc_boxes()}" if why.startswith("No Pokémon") else "")
+        if self.nuzlocke and self.nuzlocke.is_dead_pid(pick["personality"]):
+            return f"NUZLOCKE: {pick['nickname'] or pick['species_name']} is dead. Nothing was deposited."
         party = self.reader.read_party()
         i, err = self._pick_party(str(party_mon), party)
         if i is None:

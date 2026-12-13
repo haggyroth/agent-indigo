@@ -66,7 +66,7 @@ That makes runs fast (~50× real time, headless), reproducible (deterministic fr
 | **Knowledge** | Maps, warps, shops, encounters, learnsets, gym teams, trainer flags and puzzle routes *generated from the [pokefirered](https://github.com/pret/pokefirered) decompilation* by the scripts in `tools/`, not remembered from another game version — and CI regenerates every table to prove the checked-in files still match |
 | **Models** | Anything OpenAI-compatible **with tool calling** — LM Studio, Ollama or a cloud endpoint ([models](docs/models.md)) |
 | **Memory** | Per-save long-term journal and battle journal; emulator checkpoints you can resume ([details](docs/memory-and-logs.md)) |
-| **Quality** | About 1,500 hardware-free unit tests on Python 3.11–3.14, a 234-test live suite against the real ROM that is a required check on every merge, a model-free end-to-end run, and a goal-based eval harness ([testing](docs/testing.md)) |
+| **Quality** | About 1,800 hardware-free unit tests on Python 3.11–3.14, a 255-test live suite against the real ROM that is a required check on every merge, a model-free end-to-end run, and a goal-based eval harness ([testing](docs/testing.md)) |
 
 ## Quickstart
 
@@ -94,6 +94,22 @@ Start a brand-new game with `START_NEW_GAME=true python main.py`, or continue a 
 
 A cloud model spends real money: set `MAX_LLM_CALLS` / `TOKEN_BUDGET` first ([models](docs/models.md#cost-and-spend-controls)).
 
+## Run modes
+
+`RUN_MODE` in `.env` picks the kind of run.
+
+| Mode | What it is |
+|---|---|
+| `hall_of_fame` (default) | The story, start to the Hall of Fame |
+| `completionist` | Keeps playing until all 151 are caught and every side quest is done. On the way, one to-do list (`quest('todo')`: areas, catches, quests, achievements and what moving on would lose), and a Gym's trainers are fought before its Leader |
+| `nuzlocke` | The story under Nuzlocke rules, **enforced by the harness**: one catch per area, a fainted Pokémon is dead, every catch is nicknamed, a blackout ends the run, no save states. The battle decisions stay the model's |
+
+```sh
+RUN_MODE=nuzlocke START_NEW_GAME=true python main.py
+```
+
+Neither `completionist` nor `nuzlocke` has had a full run with a model yet. The rules and options are in [configuration](docs/configuration.md#nuzlocke-runs); the design, and what is not built, in [run modes](docs/run-modes-design.md).
+
 ## What the agent can do
 
 | Area | Tools (examples) |
@@ -101,7 +117,7 @@ A cloud model spends real money: set `MAX_LLM_CALLS` / `TOKEN_BUDGET` first ([mo
 | **Navigate** | `go_to("Pewter City" / "Pokemon Center" / "Mart" / "Gym")` routes across map connections, doors and caves, flies when that is faster, and stops for anything worth the model's attention; `walk_to(x, y)`, `go_to_map(direction)`, `fly_to`, `use_hm` (Surf, Cut, Strength, Flash, Rock Smash), `fish` |
 | **Battle** | `use_move`, `switch_pokemon`, `use_item`, `catch`, `flee_battle`, `safari`; the observation ranks moves by type effectiveness, STAB, immunities and foe abilities |
 | **Build a team** | `team_report`, `inspect_pokemon` (IVs, nature, quality grade), `pc` (swap, deposit, withdraw), `reorder_party`, `teach_move`, `forget_move`, `tutor`, `daycare`, `give_item`, `rename_pokemon` |
-| **Trade** | `trade_evolve` (Kadabra, Machoke, Graveler, Haunter) and `link_trade` (Ekans, Oddish, Psyduck, Growlithe, Shellder, Scyther, Electabuzz) run the game's own Cable Club against a scripted partner — see [the trade partner](#the-trade-partner) |
+| **Trade** | `trade_evolve` (Kadabra, Machoke, Graveler, Haunter) and `link_trade` (FireRed exclusives, the other starter / fossil / Hitmon lines, Eevee and Mew) run the game's own Cable Club against a scripted partner — see [the trade partner](#the-trade-partner) |
 | **Keep going** | `heal`, `shop`, `grind(level)`, `pick_up_items`, `game_corner`, `save_game`, `save_state` |
 | **Play the story** | `quest(...)` — every beat from Oak's parcel to the Champion as a resumable driver: gyms, S.S. Anne, Rocket Hideout, Silph Co., Pokémon Tower, Safari Zone, Victory Road, the League; plus side quests, area sweeps, rematches, the Fame Checker and `quest('achievements')` |
 | **Recover** | `advance_dialog`, `close_menus`, `answer_prompt`, `open_menu`, `enter_name`, `read_game_state` |
@@ -113,6 +129,7 @@ Skills self-verify against memory, are resumable, and end on any encounter so th
 The aim is the whole game, not only the road to the Elite Four. What the harness tracks and drives, all of it information the model can act on or ignore:
 
 - **Side quests with deadlines.** Optional beats are shown with their payoff, their gate and what can be lost — the S.S. Anne sails once you take Cut, the Rocket Hideout trainers vanish when Giovanni falls. `quest()` lists them; the League prep *advises* about the ones still open.
+- **One to-do list** (completionist runs). `quest('todo')` puts what is open here, and what moving on would lose, in one place.
 - **Area sweeps.** Every trainer, item ball and hidden item of every named area, read from the game's own flags — `quest('sweep <area>')`.
 - **Post-game.** After the Hall of Fame: the National Pokédex, the Sevii Islands (the Seagallop ferry, the Network Machine, Berry Forest, Icefall Cave, the Tanoby Ruins, the move tutors), Mewtwo, Moltres, Zapdos and Articuno, the Trainer Tower, the second League run, VS Seeker rematches and the Fame Checker.
 - **The Pokédex.** `quest('dex')` shows what is missing and where each species can be had, including NPC trades, fossils, the Safari Zone and the Game Corner.
@@ -120,10 +137,10 @@ The aim is the whole game, not only the road to the Elite Four. What the harness
 
 ## The trade partner
 
-Some Pokémon only exist through trading: the four trade evolutions, and the version exclusives of the other game. Agent Indigo gets them by running the game's **own Cable Club** against a scripted partner — a second emulator core joined to the first by a virtual link cable (libmgba's SIO lockstep, `game/link.py`). Only buttons are pressed; the link protocol, the trade and the evolution scene are the game's.
+Some Pokémon only exist through trading: the four trade evolutions, the version exclusives of the other game, and the species one save cannot get. Agent Indigo gets them by running the game's **own Cable Club** against a scripted partner — a second emulator core joined to the first by a virtual link cable (libmgba's SIO lockstep, `game/link.py`). Only buttons are pressed; the link protocol, the trade and the evolution scene are the game's.
 
 - `trade_evolve` trades a Pokémon to the partner, lets it evolve on the receiving side and brings it back.
-- `link_trade` trades a Pokémon of yours for a FireRed-only one (the list is generated from the decomp's encounter tables). It needs **your own FireRed ROM** (`FIRERED_ROM_PATH`) and a partner state made by `python tools/make_live_fixtures.py --firered`.
+- `link_trade` trades a Pokémon of yours for one this save cannot get: a FireRed exclusive (the list is generated from the decomp's encounter tables), the two starter lines and the fossil line you did not choose, the other Hitmon, Eevee (for the other stones) or Mew. With it, all 151 Kanto species are reachable. It needs **your own FireRed ROM** (`FIRERED_ROM_PATH`) and a partner state made by `python tools/make_live_fixtures.py --firered`.
 - Setup: `python -m game._mgba_link_build` compiles the link module; `python tools/make_live_fixtures.py --only partner_counter` makes the LeafGreen partner. Until those exist the tools say what is missing instead of failing. If a trade ever goes wrong, the failure keeps its evidence (a state and a screenshot per core, and the last key presses) under `logs/link_failures/`.
 
 ## Watching, resuming and measuring
@@ -140,7 +157,7 @@ Some Pokémon only exist through trading: the four trade evolutions, and the ver
 Nothing in the test pipeline calls an LLM.
 
 - **Unit tests** (about 1,500, hardware-free) run in CI on Python 3.11, 3.12, 3.13 and 3.14, and fail if any test skips for a missing dependency. Alongside them: a macOS job that compiles the native binding and imports libmgba, and a job that regenerates every decomp-derived table from `pret/pokefirered` and fails on any difference.
-- **The live suite** (234 tests) replays real bugs against the real ROM from saved emulator states. It needs the ROM and local fixtures, so it cannot run in CI: `python tools/live_suite.py --changed origin/main --post-status` runs it (about 8 minutes on a 10-core Mac; about 25 with `--jobs 1`) and posts a `live-suite` commit status for the exact commit. `live-suite` is a **required check** on `main` — a PR that touches guarded code cannot merge until the status is posted, and the status refuses to post if anything was skipped or the tree is dirty. Fixtures are rebuilt from a starting save by `tools/make_live_fixtures.py` ([live CI](docs/live-ci.md)).
+- **The live suite** (255 tests) replays real bugs against the real ROM from saved emulator states. It needs the ROM and local fixtures, so it cannot run in CI: `python tools/live_suite.py --changed origin/main --post-status` runs it (about 10 minutes on a 10-core Mac; about 25 with `--jobs 1`) and posts a `live-suite` commit status for the exact commit. `live-suite` is a **required check** on `main` — a PR that touches guarded code cannot merge until the status is posted, and the status refuses to post if anything was skipped or the tree is dirty. Fixtures are rebuilt from a starting save by `tools/make_live_fixtures.py` ([live CI](docs/live-ci.md)).
 - **An end-to-end run without a model.** `python tools/scripted_run.py --goal clear --chain --state saves/live/route23_stuck.ss1` drives the real skills with a rule-based policy through the whole story chain. It reaches the Hall of Fame in 40–55 minutes of wall time, depending on machine load and on how many League fights it loses on the way (re-measured on v0.33.0, 2026-11-29). Where it stalls is where a model would too.
 - **Evals** (`python -m evals`) run the real decision loop against goals when you do want to measure a model.
 

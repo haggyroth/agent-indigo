@@ -20,7 +20,7 @@ def test_trades_gifts_and_version_exclusives_have_their_own_sources():
     assert sources(122, set())[0][0] == 5
     assert SPECIAL[133][0].startswith("gift") and sources(133, set())[0][0] == 3
     assert any(q == "hitmon" for _p, _t, q in sources(106, set())) and any(q == "magikarp" for _p, _t, q in sources(129, set()))      # quests that do them
-    assert any("version exclusive" in s[1] for s in sources(23, set()))                              # Ekans: the other game
+    assert any("link_trade('Ekans'" in s[1] for s in sources(23, set()))                            # Ekans: the other game, so the trade partner
 
 
 def test_next_targets_rank_wild_catches_then_evolutions_of_what_you_have_then_the_rest():
@@ -38,4 +38,5 @@ def test_the_report_line_counts_and_names_quests():
     line = dex_line({25, 16, 129})
     assert line.startswith("DEX: 3/151 caught. Easiest next: ") and line.endswith(".")
     assert dex_line(set(range(1, 152))) == "DEX: all 151 Kanto species caught."
-    assert "[quest('hitmon')]" in dex_line(set(range(1, 152)) - {106})
+    assert "[quest('silph_co')]" in dex_line(set(range(1, 152)) - {131})                           # Lapras: a gift with a driver
+    assert "link_trade('Hitmonlee'" in dex_line(set(range(1, 152)) - {106})                        # the Dojo choice was Hitmonchan

@@ -6,8 +6,9 @@ libmgba ships the cable protocol (`GBASIOLockstep`, exported, internal headers i
 useCycles / unusedCycles / unload) that lets one core sleep while the other catches up. mGBA's Qt frontend writes them on top of its core threads; here they are ~100 lines of pthread mutex +
 condition variables. The lock is the condition variable's mutex, so a core that sleeps inside `wait` / `useCycles` (called with the lock held, from the SIO timing event) releases it.
 
-Both cores run in their own thread (cffi drops the GIL for the call) and are coupled only through those callbacks. `link_run(n)` runs every attached core for n frames and returns when
-all are done; a stop flag releases a sleeper whose partner has finished. Core handles are `pycore_load()` handles of the main binding (its first member is the `struct mCore*`).
+Both cores run in their own thread (cffi drops the GIL for the call). The callbacks hold the slave to the master's cycles; a core more than LEAD frames ahead of a partner that can run
+also waits for it, so the two stay together on a loaded machine. `link_run(n)` runs every attached core for n frames and returns when all are done; a stop flag releases a sleeper whose
+partner has finished. Core handles are `pycore_load()` handles of the main binding (its first member is the `struct mCore*`).
 """
 import os
 
@@ -57,7 +58,7 @@ ffi.set_source(
         int32_t cyclesPosted;
         int frames, done, framesDone, waitReq;
         uint32_t keys, hold, start, target;
-        long tick;
+        long tick, total;            /* total: frames run since the link was made, over every run (a load_state moves a core's frameCounter, not this) */
         pthread_t thread;
     } Player;
 
@@ -171,6 +172,14 @@ ffi.set_source(
         return NP++;
     }
     static int all_done(void) { for (int i = 0; i < NP; ++i) if (!P[i].done) return 0; return 1; }
+    /* The lockstep gates the slave on the master's cycles, but nothing gates the master outside a transfer, and each run's target is relative to the core's own counter: a core the OS
+       schedules more often ran ahead and the lead added up run after run (#541: 60+ frames on a loaded machine). So a core LEAD frames ahead of a partner that can run waits for it.
+       Never for a partner that is asleep: that one is waiting for US. */
+    #define LEAD 4
+    static int too_far_ahead(const Player* p) {
+        for (int i = 0; i < NP; ++i) if (&P[i] != p && !P[i].waitReq && p->total - P[i].total > LEAD) return 1;
+        return 0;
+    }
     static void* runner(void* arg) {
         Player* p = (Player*) arg;
         struct mCore* core = p->core;
@@ -186,11 +195,22 @@ ffi.set_source(
                 if (all_done()) for (int k = 0; k < NP; ++k) pthread_cond_broadcast(&P[k].cv);   /* wake any sleeper so it sees that everyone is done */
             }
             int finished = all_done();
-            while (!finished && p->waitReq && !stopping) { pthread_cond_wait(&p->cv, &M); finished = all_done(); }
+            for (;;) {
+                while (!finished && p->waitReq && !stopping) { pthread_cond_wait(&p->cv, &M); finished = all_done(); }
+                if (finished || stopping || !too_far_ahead(p)) break;
+                pthread_mutex_unlock(&M);                     /* polled, not signalled: the partner changes state in too many places to miss none, and a missed wake would be a deadlock */
+                struct timespec nap = {0, 50000};
+                nanosleep(&nap, NULL);
+                pthread_mutex_lock(&M);
+                finished = all_done();
+            }
             pthread_mutex_unlock(&M);
             if (finished || stopping) break;
+            uint32_t before = core->frameCounter(core);
             core->runLoop(core);
-            p->framesDone = (int)(core->frameCounter(core) - p->start);
+            uint32_t after = core->frameCounter(core);
+            if (after != before) { pthread_mutex_lock(&M); p->total += (int32_t)(after - before); pthread_mutex_unlock(&M); }
+            p->framesDone = (int)(after - p->start);
         }
         if (p->keys) core->setKeys(core, 0);
         return NULL;

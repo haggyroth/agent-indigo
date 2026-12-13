@@ -17,6 +17,7 @@ from config import (LLM_BASE_URL, LLM_API_KEY, MODEL_NAME, TEMPERATURE, MAX_TOKE
                     ENABLE_THINKING, SCREENSHOT_PATH, LLM_TIMEOUT, LLM_RETRIES, prompt_token_budget)
 from agent import events
 from agent.skills.base import SkillBase
+from knowledge.run_modes import HALL_OF_FAME, NUZLOCKE_HIDDEN, hidden_tools
 from agent.skills.gamecorner import GameCornerMixin
 from agent.skills.selling import SellMixin
 from agent.skills.deleter import MoveDeleterMixin
@@ -81,12 +82,55 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
         self.total_prompt_tokens = 0
         self.total_completion_tokens = 0
         self.total_cached_tokens = 0         # prompt tokens the server served from its prompt cache (when it reports them)
+        self.total_cost_usd = 0.0            # dollars, from the token counts at the provider's published rates (agent/pricing.py); the API reports no price
+
+    total_cost_usd = 0.0                     # class default: tests build the client without __init__
+
+    def _price(self):
+        """The rates this run bills at (resolved once from MODEL_NAME / LLM_BASE_URL / the PRICE_* overrides); None when unknown."""
+        if not self._rates_resolved:
+            import config
+            from agent.pricing import resolve
+            self._rates, self._rates_note = resolve(config.MODEL_NAME, config.LLM_BASE_URL, config.PRICE_INPUT_PER_M,
+                                                    config.PRICE_OUTPUT_PER_M, config.PRICE_CACHED_PER_M)
+            self._rates_resolved = True
+        return self._rates
+
+    @property
+    def cost_usd(self):
+        """Dollars spent so far, or None when there is no price for the model (see cost_note)."""
+        return self.total_cost_usd if self._price() is not None else None
+
+    @property
+    def cost_note(self) -> str:
+        self._price()
+        return self._rates_note
 
     @property
     def total_tokens(self) -> int:
         return self.total_prompt_tokens + self.total_completion_tokens
 
     run_log = NullRunLog()   # class default; main.run_episode swaps in a real RunLog
+    run_mode = HALL_OF_FAME  # class default; main.build_runtime sets the run's mode (and `nuzlocke` with it)
+
+    def poll_state(self) -> None:
+        """What must be latched while it is still true: a Nuzlocke's deaths, and which Gym trainers were fought before the Leader's script marks them all beaten. Called after every tool and every tick."""
+        self.nuzlocke_tick()
+        try:
+            from knowledge.sweeps import gym_trainers_beaten_now
+            seen = gym_trainers_beaten_now(self.reader.read_badges()[1], self.reader.read_flag)
+            new = seen - set(self.ltm.data.get("gym_fought", []))
+            if new:
+                self.ltm.data["gym_fought"] = sorted(set(self.ltm.data.get("gym_fought", [])) | new)
+                self.ltm.save()
+        except Exception:
+            log_once("client.poll_state", "client.poll_state: could not read the gym trainers (will poll again)")
+
+    def nuzlocke_tick(self) -> None:
+        """Latch deaths / the first Poké Balls / a wipe, and announce what is new."""
+        if self.nuzlocke:
+            for line in self.nuzlocke.tick():
+                events.emit("nuzlocke", line)
 
     MAX_HISTORY = 20  # keep last ~10 user/assistant turns (text only for old turns)
     MAX_TOOL_ROUNDS = 6  # cap model tool-call rounds per decision step, then re-observe
@@ -218,6 +262,11 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                 self.total_completion_tokens += getattr(usage, "completion_tokens", 0) or 0
             cached = cached_prompt_tokens(usage)
             self.total_cached_tokens += cached or 0
+            call_usd = 0.0
+            if usage:
+                from agent.pricing import call_cost
+                call_usd = call_cost(self._price(), getattr(usage, "prompt_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0, cached or 0)
+                self.total_cost_usd += call_usd
             msg = resp.choices[0].message
 
             # Split thinking from the actual response BEFORE storing in history.
@@ -230,7 +279,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                 "llm", n=self.llm_calls, round=_round,
                 prompt_tokens=getattr(usage, "prompt_tokens", None) if usage else None,
                 completion_tokens=getattr(usage, "completion_tokens", None) if usage else None,
-                cached_tokens=cached,
+                cached_tokens=cached, cost_usd=round(call_usd, 6),
                 reasoning=(reasoning or "")[:1500], content=(clean_content or "")[:500],
                 tool_calls=[[tc.function.name, tc.function.arguments]
                             for tc in (msg.tool_calls or [])])
@@ -266,6 +315,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                                time.time() - _t0, cost=(_cost1[0] - _cost0[0], _cost1[1] - _cost0[1]))
                 events.tool(tc.function.name, tc.function.arguments, result, time.time() - _t0)
                 events.observe(getattr(self, "reader", None))
+                self.poll_state()
                 self.messages.append({
                     "role": "tool", "tool_call_id": tc.id, "content": str(result)
                 })
@@ -292,7 +342,8 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
         context overflow → shrink and resend (images, then old turns, then the observation) instead of repeating the identical request."""
         rung = 0
         while True:
-            tools = tools_for(self._tool_context())
+            hidden = hidden_tools(self.run_mode)
+            tools = [t for t in tools_for(self._tool_context()) if t["function"]["name"] not in hidden]
             tool_tokens = estimate_tokens(tools)
             budget = self._prompt_budget()
             if budget:
@@ -484,7 +535,19 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                                  "quest", "pc", "pick_up_items",
                                  "use_hm", "teach_move", "forget_move", "trade_evolve", "link_trade", "fish", "tutor", "rename_pokemon", "daycare", "load_state"})
 
+    def _refused_by_rules(self, name: str) -> str:
+        """Why the run's rules stop this tool before it starts ('' = go ahead)."""
+        if self.nuzlocke:
+            self.nuzlocke_tick()
+            if self.nuzlocke.over:
+                return f"NUZLOCKE OVER: {self.nuzlocke.over}. The run has ended — nothing more can be done."
+        if name in hidden_tools(self.run_mode):
+            return f"{name} does not exist in a Nuzlocke run: {NUZLOCKE_HIDDEN[name]}."
+        return ""
+
     def _execute_inner(self, name: str, args_json: str) -> str:
+        if refusal := self._refused_by_rules(name):
+            return refusal
         args = json.loads(args_json) if args_json else {}
         args, _problem = repair_args(name, args, tool_schema(name))       # a renamed / stringified argument is the model's habit, not an error; a truly missing one still raises (see _failure_text)
         events.observe(getattr(self, "reader", None))      # register a battle already under way before the tool runs
@@ -525,7 +588,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
             case "team_report":
                 from knowledge.team import team_report
                 return team_report(self.reader.read_party(), self.reader.read_boxes(),
-                                   self.ltm.data.get("gyms_beaten", []), "\n".join(n for n in (self._money_note(), self._tm_shop_note(), self._dex_note()) if n))
+                                   self.ltm.data.get("gyms_beaten", []), "\n".join(n for n in (self._money_note(), self._tm_shop_note(), self._move_plan_note(), self._dex_note()) if n))
             case "pc":
                 return self._pc_tool(str(args.get("action", "") or ""), str(args.get("pokemon", "") or ""),
                                      str(args.get("box_pokemon", "") or ""), bool(args.get("detail", False)),

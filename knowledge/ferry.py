@@ -47,6 +47,11 @@ def island_of_map(mp) -> int | None:
     return 0 if mp == VERMILION_SAILOR[0] else ISLAND_OF_MAP.get(mp)
 
 
+def side_of(mp) -> int:
+    """Which side of the water `mp` is on: 1-7 for a Sevii island, 0 for the Kanto mainland (Vermilion's pier included). No road joins two sides."""
+    return island_of_map(mp) or 0
+
+
 def page0(origin: int) -> list[int]:
     return [d for d in (0, 1, 2, 3, 4) if d != origin][:4]                # the drawn list holds four rows: from the islands Four is pushed to page 1
 

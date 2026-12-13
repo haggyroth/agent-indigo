@@ -49,6 +49,7 @@ def trash_can_tile(can: int) -> tuple[int, int]:
 
 
 class QuestMixin:
+    nuzlocke = None        # a live NuzlockeRun (agent.nuzlocke) in a Nuzlocke run; class default for runs without one
     def _quest_battle(self, call: str, label: str) -> str | None:
         """A walk or trip inside a quest was interrupted by a battle: hand it to the model (like go_to does) and
         say which tool resumes the quest. None when no battle is up."""
@@ -79,6 +80,26 @@ class QuestMixin:
             return line(self.reader.read_party(), owned, self.reader.read_money())
         except Exception:
             log_once("quests._tm_shop_note", "quests._tm_shop_note: tolerated failure (no TM shop line)")
+            return ""
+
+    def _move_plan_note(self) -> str:
+        """The MOVE PLAN block for team_report: TMs and tutors the party is missing that are within reach ('' when none / unreadable)."""
+        from agent.move_plan_io import plan_inputs
+        from knowledge.move_plan import line
+        try:
+            return line(self.reader.read_party(), **plan_inputs(self.reader))
+        except Exception:
+            log_once("quests._move_plan_note", "quests._move_plan_note: tolerated failure (no move plan)")
+            return ""
+
+    def _move_nudge(self, party) -> str:
+        """The readiness line for the one move upgrade worth doing right now ('' when none)."""
+        from agent.move_plan_io import plan_inputs
+        from knowledge.move_plan import nudge
+        try:
+            return nudge(party, **plan_inputs(self.reader)) if party else ""
+        except Exception:
+            log_once("quests._move_nudge", "quests._move_nudge: tolerated failure (no move nudge)")
             return ""
 
     def _dex_view(self) -> str:
@@ -141,6 +162,18 @@ class QuestMixin:
         except Exception:
             return ""
 
+    def _todo(self, arg: str = "") -> str:
+        """quest('todo [all]'): the one objective list (knowledge.objectives): areas, Pokédex, quests and achievements — open here, losable, lost. Information only."""
+        from agent import objectives as read
+        from knowledge import objectives
+        try:
+            objs = read.read(self.reader, self.ltm)
+            caught = len(self.reader.read_dex_owned_ids())
+        except Exception:
+            log_once("quests._todo", "quests._todo: tolerated failure")
+            return "The objective list could not be read right now (try again once the game is on the field)."
+        return objectives.listing(objs, show_all=arg.strip().lower() == "all") + f"\nPokédex {caught}/151 (quest('dex')); quest('achievements') has the checklist."
+
     def _achievements(self, arg: str = "") -> str:
         """quest('achievements [missable|done|all]'): the RetroAchievements LeafGreen set (knowledge/ra_set.py) read against this game: progress, the missables (they can be lost for good), then what is
         worth most. Local tracking only — Agent Indigo is not an RA client, nothing unlocks on retroachievements.org (#358)."""
@@ -176,6 +209,8 @@ class QuestMixin:
         if str(name or "").strip().lower().startswith("sweep"):
             return self._sweep(str(name).strip()[5:].strip())
         words = str(name or "").strip().lower().split()
+        if words and words[0] in ("todo", "objectives", "checklist"):
+            return self._todo(" ".join(words[1:]))
         if words and words[0] in ("achievements", "achievement", "ra"):
             return self._achievements(" ".join(words[1:]))
         if words and words[0] in ("rematch", "rematches"):
@@ -196,7 +231,7 @@ class QuestMixin:
         from agent.story import side_ctx
         ctx = side_ctx(self.reader)
         if not str(name or "").strip():
-            return sb.listing(status, ctx) + self._sweep_listing() + "\nquest('dex') shows the Kanto Pokédex: what is missing and where each species can be had; quest('rematch') runs the VS Seeker loop (charge, use, fight the trainers it flags); quest('fame') shows the Fame Checker (Gossip Checker); quest('trade') lists the in-game NPC trades; quest('achievements') shows the RetroAchievements checklist (progress, what can still be lost); quest('fossil') revives a fossil at Cinnabar; quest('safari <species>') hunts one in the Safari Zone."
+            return sb.listing(status, ctx) + self._sweep_listing() + "\nquest('dex') shows the Kanto Pokédex: what is missing and where each species can be had; quest('rematch') runs the VS Seeker loop (charge, use, fight the trainers it flags); quest('fame') shows the Fame Checker (Gossip Checker); quest('trade') lists the in-game NPC trades; quest('achievements') shows the RetroAchievements checklist (progress, what can still be lost); quest('todo') is the one list of everything left (here / losable / lost); quest('fossil') revives a fossil at Cinnabar; quest('safari <species>') hunts one in the Safari Zone."
         head, *self._quest_opts = str(name).split()                 # 'new_game squirtle name=KYLE': the words after the name are the driver's options
         name = head
         beat = sb.resolve(name)
@@ -225,7 +260,11 @@ class QuestMixin:
         losses = int(self.ltm.data.get("league_losses", 0)) if beat.key == "elite_four" and not rematch else 0
         if not inside_league:
             if (wall := "" if rematch else hard_wall(beat.key, self.reader.read_party(), losses, LEAGUE_LOSS_BUMP, LEAGUE_LOSS_RULE)):
-                return wall                                      # the League's level wall: every call, no "go anyway" (a run threw itself at it eleven times)
+                if not self.nuzlocke:
+                    return wall                                  # the League's level wall: every call, no "go anyway" (a run threw itself at it eleven times)
+                if "elite_four:wall" not in self._ready_warned:  # a Nuzlocke's dead can put five L46+ out of reach for good: advice there, said once
+                    self._ready_warned.add("elite_four:wall")
+                    return f"{wall} (Nuzlocke: this is advice — call quest('elite_four') again to go anyway.)"
             if beat.key == "elite_four" and (advice := loss_advice(self.reader.read_party(), losses, LEAGUE_LOSS_BUMP, LEAGUE_LOSS_RULE)):
                 if LEAGUE_LOSS_RULE == "wall":
                     return advice

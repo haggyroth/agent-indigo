@@ -1,11 +1,11 @@
 # Memory, journals and logs
 
-Agent Indigo keeps four kinds of state. Only the first two shape what the model knows; the rest exist so you can resume and analyse runs.
+Agent Indigo keeps four kinds of state. Only the first two shape what the model knows; the rest exist so you can resume and analyse runs. A Nuzlocke run adds [its ledger](#the-nuzlocke-ledger).
 
 | | What | Where | Lives |
 |---|---|---|---|
 | **Short-term memory** | The last actions, position-visit counts, steps without movement — what the loop uses to notice it is going in circles | in-process (`memory/short_term.py`) | one run |
-| **Long-term journal** | Session count, badges and gyms beaten, milestones, towns visited, battle counters (won / lost / fled / caught), League losses, what was last saved to the cartridge | `progress.json` (`memory/long_term.py`) | per save |
+| **Long-term journal** | Session count, badges and gyms beaten, milestones, towns visited, battle counters (won / lost / fled / caught), League losses, what was last saved to the cartridge, which Gym trainers were really fought (a Leader's defeat marks the rest beaten), the run mode | `progress.json` (`memory/long_term.py`) | per save |
 | **Battle journal** | One JSON line per battle — foe, level, lead, outcome, turns, moves, HP left — used to retrieve "loss lessons" against a foe that beat the team before | `battles.jsonl` (`memory/battle_journal.py`) | per save |
 | **Run logs and checkpoints** | Everything a run did, plus emulator states to resume from | `logs/runs/<timestamp>/` | per run |
 
@@ -30,6 +30,10 @@ python -m tools.reset_journal --bare                        # wipe everything, a
 ```
 
 The reset backs the old files up next to them first.
+
+## The Nuzlocke ledger
+
+`RUN_MODE=nuzlocke` keeps `logs/nuzlocke/<run id>.json`: the areas whose encounter is used up, the Pokémon that died, and whether the run is over. It is deliberately not part of the journal or of any checkpoint, so resuming an older state brings nothing back. The journal holds the run's id, which is how `RESUME=latest` finds the ledger; without the file the run cannot be resumed, and a damaged one stops startup rather than starting an empty one. Don't delete it while the run matters.
 
 ## Checkpoints
 

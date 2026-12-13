@@ -32,6 +32,7 @@ SAVE_SLOT = 3                            # the pre-door save. A loss needs no re
 
 
 class LeagueMixin:
+    nuzlocke = None        # a live NuzlockeRun (agent.nuzlocke) in a Nuzlocke run; class default for runs without one
     def _league_prep(self, call: str) -> str:
         """Before the first door: heal, restock, save. Returns a note for the final message."""
         notes = []
@@ -84,6 +85,8 @@ class LeagueMixin:
             return "You're in a battle — finish it first."
         if bin(int(self.reader.read_badges()[1])).count("1") < 8:
             return "The Pokémon League's door needs all eight badges."
+        if start not in ROOM_BY_MAP and (block := self._level_cap_block()):        # at the door only: inside, the rooms are sealed
+            return block
         prep = ""
         stuck, last = 0, None
         fly_tried = False

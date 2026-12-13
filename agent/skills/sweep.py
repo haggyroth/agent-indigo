@@ -2,6 +2,8 @@
 
 A driver, never an automatic one: the model asks for it. Travel, walking up to a trainer and picking up a ball are deterministic; every BATTLE is handed back to the model (the call ends,
 `quest('sweep …')` again resumes — the flags say where it stands). It stops on a hurt lead instead of walking into the next fight, and skips what it cannot reach with a note."""
+from agent.skills.sweep_routes import SweepRoutesMixin
+from knowledge.ferry import side_of
 from game.state import GameContext
 
 SWEEP_STEPS = 14               # targets handled per call: bounded, resumable
@@ -12,7 +14,7 @@ FAR_REGION_STEPS = 8           # a split map's other half this many routing step
 LOW_HP = 0.45                  # below this the lead is hurt: say so instead of walking into the next trainer
 
 
-class SweepMixin:
+class SweepMixin(SweepRoutesMixin):
     def _sweep_area(self, query: str):
         from knowledge.area_sweeps import AREAS
         q = str(query or "").strip().lower().replace("é", "e")
@@ -62,6 +64,8 @@ class SweepMixin:
                 break
             here = tuple(self.reader.read_current_map())
             px, py = self.reader.read_player_pos()
+            side = side_of(here)
+            targets = sorted(targets, key=lambda t: side_of(t[2]) != side)      # this side of the water first: each crossing is a ferry ride
             local = [t for t in targets if tuple(t[2]) == here]
             pool = [t for t in local if t[0] == "item"] or local              # the safe things first: a ball never fights back
             kept = next((t for t in targets if t[1] == self._sweep_goal), None)
@@ -70,7 +74,31 @@ class SweepMixin:
             if kind == "trainer" and lead and lead.hp_percent < LOW_HP:
                 notes.append(f"{lead.nickname or lead.species_name} is at {lead.hp_percent:.0%} — heal() before the next trainer")
                 break
-            why = self._gate_preview(mp, (x, y))
+            there = side_of(mp)
+            if there != side:                            # no road runs between the islands: go_to answers "no route", the Seagallop is the way
+                out = self._ferry(str(there) if there else "vermilion")
+                if self.reader.detect_context() == GameContext.IN_BATTLE:
+                    return self._sweep_handoff(area, done, notes, call)
+                if side_of(self.reader.read_current_map()) != there:
+                    return self._sweep_wrap(area, done, notes, out, call)
+                continue
+            routed = self._sweep_route(area, targets, (kind, f, mp, x, y), call)      # the puzzle dungeons: their own planners get us beside the target
+            if routed is not None:
+                status, target, note = routed
+                kind, f, mp, x, y = target
+                self._sweep_goal = f
+                if status == "battle":
+                    return self._sweep_handoff(area, done, notes, call)
+                if status == "wait":
+                    return self._sweep_wrap(area, done, notes, note, call)
+                if status == "moved":
+                    continue
+                if status == "no":
+                    skipped.add(f)
+                    self._sweep_goal = None
+                    notes.append(note)
+                    continue
+            why = None if routed else self._gate_preview(mp, (x, y))
             if why:                                              # the road there is shut (Snorlax, no Bicycle, no Surf…): say so once and move on, instead of travelling to the gate and back
                 from knowledge.navigation import MAP_NAMES
                 shut = {t[1] for t in targets if self._gate_preview(t[2], (t[3], t[4])) == why} | {f}
@@ -79,9 +107,9 @@ class SweepMixin:
                 notes.append(f"{len(shut)} left in {MAP_NAMES.get(tuple(mp), mp)} are not reachable yet: {why}")
                 out_of_reach.update({g: notes[-1] for g in shut})
                 continue
-            tgt_region = self._target_region(tuple(mp), x, y)
+            tgt_region = None if routed else self._target_region(tuple(mp), x, y)
             far_half = tuple(mp) == here and tgt_region is not None and self._region_steps(tuple(mp), x, y) >= FAR_REGION_STEPS
-            if tuple(mp) != here or far_half:
+            if not routed and (tuple(mp) != here or far_half):
                 # A target on a split map (Route 20's east sea, sealed from its west corridor) is reached through ITS half: aim at the region, or travel lands in the nearer, wrong one.
                 # (A pocket a few steps away on this same map — a ladder, a Cut tree — stays with _enter_pocket below.)
                 name = f"map:{mp[0]},{mp[1]}" + (f",{tgt_region}" if tgt_region is not None else "")

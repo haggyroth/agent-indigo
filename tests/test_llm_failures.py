@@ -252,6 +252,7 @@ def test_the_estimator_calibrates_against_the_servers_count():
 def test_context_tokens_must_exceed_max_tokens(monkeypatch):
     import importlib
     import config
+    monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: False)   # a reload reads .env again, which would put back a developer's own CONTEXT_TOKENS after the delenv below
     monkeypatch.setenv("MAX_TOKENS", "4096")
     monkeypatch.setenv("CONTEXT_TOKENS", "4000")
     with pytest.raises(SystemExit):

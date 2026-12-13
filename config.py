@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 from urllib.parse import urlsplit
+from knowledge.run_modes import COMPLETIONIST, NuzlockeOptions, resolve_mode
 
 load_dotenv()
 
@@ -142,9 +143,16 @@ LOG_LEVEL         = _env_choice("LOG_LEVEL", "events", ("quiet", "events", "debu
 STATUS_EVERY      = _env_int("STATUS_EVERY", 25, minimum=0)
 # RUN_GOAL: when a run is DONE. "hall_of_fame" (default) = the Hall of Fame is recorded (bounded runs, the evals); "completion" = keep playing past it until the completion target
 #   (the Kanto Pokédex and every side quest, knowledge/completion.py) is reached — or a budget (MAX_STEPS, TOKEN_BUDGET, MAX_WALL_SECONDS …) ends the run.
-RUN_GOAL          = os.getenv("RUN_GOAL", "hall_of_fame").strip().lower()
-if RUN_GOAL not in ("hall_of_fame", "completion"):
-    raise SystemExit(f"Invalid RUN_GOAL {RUN_GOAL!r}: use 'hall_of_fame' or 'completion'")
+# RUN_MODE: what KIND of run this is (knowledge/run_modes.py). "hall_of_fame" (default) | "completionist" (same as RUN_GOAL=completion) | "nuzlocke" (the story under Nuzlocke rules,
+#   enforced by the harness; starts from START_NEW_GAME=true or RESUME of a Nuzlocke run). A typo stops startup: it must not quietly start a different kind of run.
+try:
+    RUN_MODE      = resolve_mode(os.getenv("RUN_MODE", ""), os.getenv("RUN_GOAL", ""))
+except ValueError as e:
+    raise SystemExit(str(e))
+RUN_GOAL          = "completion" if RUN_MODE == COMPLETIONIST else "hall_of_fame"
+# The optional Nuzlocke rules (RUN_MODE=nuzlocke only; the core rules are not optional).
+NUZLOCKE_OPTIONS  = NuzlockeOptions(dupes=_env_bool("NUZLOCKE_DUPES", True), shiny=_env_bool("NUZLOCKE_SHINY", True),
+                                    level_cap=_env_bool("NUZLOCKE_LEVEL_CAP", False), battle_items=_env_bool("NUZLOCKE_BATTLE_ITEMS", True))
 # IV_PEEK_BEFORE_CATCH: show a WILD Pokémon's IV quality in the battle observation before the catch. Off by default — a human
 #   player has no IV readout in Gen III, so the model judges a specimen after catching it (inspect_pokemon / the catch
 #   report). Turn on for selective-catching experiments; runs with it on are not comparable to runs with it off.
@@ -262,6 +270,11 @@ def prompt_token_budget() -> int:
 #   TOKEN_BUDGET:  stop once cumulative (prompt+completion) tokens reach this.
 MAX_LLM_CALLS     = _env_int("MAX_LLM_CALLS", 0, minimum=0)
 TOKEN_BUDGET      = _env_int("TOKEN_BUDGET", 0, minimum=0)
+# Dollar rates per MILLION tokens, for the cost in the end-of-run summary (agent/pricing.py). Unset (-1): Ollama Cloud models use the published table, a local endpoint is free,
+# anything else shows "n/a". Set INPUT and OUTPUT together to price any other provider (CACHED defaults to the input rate).
+PRICE_INPUT_PER_M  = _env_float("PRICE_INPUT_PER_M", -1.0)
+PRICE_OUTPUT_PER_M = _env_float("PRICE_OUTPUT_PER_M", -1.0)
+PRICE_CACHED_PER_M = _env_float("PRICE_CACHED_PER_M", -1.0)
 
 # ── Operational guardrails (keep a long run from hanging) ──────────────────────
 # LLM_TIMEOUT: per chat-completion request timeout in seconds. A local model can

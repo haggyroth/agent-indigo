@@ -156,8 +156,8 @@ class Live:
             b = Addr.PARTY_DATA + 100 * i
             self.m.write16(b + 0x56, self.m.read16(b + 0x58))
 
-    def patch_mon(self, slot, moves=None, pps=None, level=None, exp=None, species=None) -> None:
-        """Rewrite a party member's moves / PP / level / exp / species in the encrypted struct (and its checksum).
+    def patch_mon(self, slot, moves=None, pps=None, level=None, exp=None, species=None, fateful=None) -> None:
+        """Rewrite a party member's moves / PP / level / exp / species / fateful-encounter bit in the encrypted struct (and its checksum).
         Keep exp consistent with level, or the game hangs on the 'gained EXP' text."""
         m = self.m
         b = Addr.PARTY_DATA + 100 * slot
@@ -177,6 +177,9 @@ class Live:
             enc[ai + i * 2:ai + i * 2 + 2] = mv.to_bytes(2, "little")
         for i, pp in enumerate(pps or []):
             enc[ai + 8 + i] = pp
+        if fateful is not None:
+            mi = order.index("M") * 12
+            enc[mi + 11] = (enc[mi + 11] & 0x7F) | (0x80 if fateful else 0)          # modernFatefulEncounter: bit 31 of the ribbons word
         chk = sum(int.from_bytes(enc[i:i + 2], "little") for i in range(0, 48, 2)) & 0xFFFF
         out = bytearray(enc)
         for i in range(0, 48, 4):

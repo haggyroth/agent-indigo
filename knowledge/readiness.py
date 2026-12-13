@@ -62,7 +62,7 @@ FLAG_POKEDEX = 0x829            # FLAG_SYS_POKEDEX_GET: Oak has the parcel — t
 
 
 def assess(party, balls: int = 0, potions: int = 0, money: int = 0, gyms_beaten=(), dex=None, tms=None,
-           boxes=None, save_due: str = "", pokedex: bool = True, trainer_hint: str = "", silph_done: bool = True) -> list[Need]:
+           boxes=None, save_due: str = "", pokedex: bool = True, trainer_hint: str = "", silph_done: bool = True, move_nudge: str = "") -> list[Need]:
     """What to sort out before travelling on. `pokedex=False` is the opening (before Oak's Pokédex): the Viridian Mart sells nothing, Oak hands out the first Poké Balls, Brock is far away and
     the road north is shut — so the only advice is to heal. (A watched new-game run read "shop(), catch more, grind(13) first" at the Mart, shopped fruitlessly a dozen times and then
     grinded on Route 22 instead of taking the parcel to Oak.)"""
@@ -137,6 +137,8 @@ def assess(party, balls: int = 0, potions: int = 0, money: int = 0, gyms_beaten=
         from knowledge.bag import tm_advice
         for adv in tm_advice(party, tms):
             needs.append(Need("should", "teach", f"TM upgrade — {adv.text}"))
+    if move_nudge and not blocking(needs):
+        needs.append(Need("should", "teach", move_nudge))
     if save_due and not blocking(needs):
         needs.append(Need("should", "save", f"save_game() — {save_due}; a real cartridge save survives a crash or a restart "
                                             "(save_state only keeps emulator slots)"))

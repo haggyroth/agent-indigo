@@ -260,9 +260,9 @@ TOOLS = [
     }},
     {"type": "function", "function": {
         "name": "link_trade",
-        "description": "Trade a Pokémon of yours (it stays) for a FireRed-only one: Ekans, Oddish, Psyduck, Growlithe, Shellder, Scyther, Electabuzz. Cable Club at a Pokémon Center (travels there).",
+        "description": "Trade a spare for: Ekans, Oddish, Psyduck, Growlithe, Shellder, Scyther, Electabuzz, Bulbasaur, Charmander, Squirtle, Omanyte, Kabuto, Hitmonlee, Hitmonchan, Eevee, Mew.",
         "parameters": {"type": "object", "properties": {
-            "want": {"type": "string", "description": "the FireRed exclusive"}, "give": {"type": "string", "description": "species or slot"}}, "required": ["want", "give"]},
+            "want": {"type": "string", "description": "species wanted"}, "give": {"type": "string", "description": "species or slot"}}, "required": ["want", "give"]},
     }},
     {"type": "function", "function": {
         "name": "rename_pokemon",

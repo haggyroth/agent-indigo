@@ -28,6 +28,9 @@ class lazy:
 
 class SkillState:
     # ── llm: context budget (agent/lm_studio_client.py _chat, #372) ───────────────────────────────
+    _rates = None                # the dollar rates this run bills at (agent.pricing.Rates), resolved once; None = no price known
+    _rates_note = ""             # why there is none
+    _rates_resolved = False
     _tok_ratio = 1.0             # the server's reported prompt_tokens ÷ our estimate (smoothed): how far estimate_tokens is off for this model
     _learned_budget = 0          # prompt-token ceiling learned from a context-overflow error (0 = none yet); only ever lowered
     # ── nav: travel (go_to / go_to_map / challenge_leader) ───────────────────────────────────────
@@ -48,6 +51,7 @@ class SkillState:
     _ready_warned = lazy(set)    # story beats whose 'party not ready' warning was already given (a 2nd quest() call proceeds)
     _gym_warned = None           # gym map where the under-levelled warning was already given (a 2nd call proceeds)
     _balance_warned = None       # …and the lopsided-team warning
+    _gym_order_told = None       # completionist: gym map where "these trainers can't be reached" was already said (a 2nd call challenges)
     _trainer_losses = lazy(dict)  # {map: n} lost trainer battles per map (a mandatory trainer beating an under-levelled team)
     _surf_search = 0              # >0 while _surf's second pass (the elevation-3 shores) walks to a shore: walk_to must not start Surf itself then (it would recurse into the search)
     _nick_pending = False         # a quest left a nickname box open for the model (Lapras): the quest returns the hand-off message

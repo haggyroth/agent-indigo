@@ -44,7 +44,7 @@ def run_scenario(sc: Scenario, *, verbose: bool = False, trial: int = 1) -> dict
     try:
         rt = agent.build_runtime(
             start_save=sc.start_save or "", start_state=sc.start_state or "",
-            ltm_path=str(ltm_path), journal_path=str(journal_path), verbose=verbose,
+            ltm_path=str(ltm_path), journal_path=str(journal_path), verbose=verbose, run_mode=sc.run_mode,
         )
     except agent.StartPointError as e:
         return _skipped(sc, f"start_point_failed: {e}")
@@ -82,7 +82,7 @@ def _skipped(sc: Scenario, why: str) -> dict:
     console.print(f"[yellow]  SKIPPED {sc.name}: {why}[/]")
     return dict(scenario=sc.name, status="SKIPPED", reason=why, passed=False, steps=0, llm_calls=0, total_tokens=0,
                 prompt_tokens=0, completion_tokens=0, final_map=(0, 0), final_pos=(0, 0), badges=0, stats={}, milestones=[],
-                stuck_ratio=0.0, goal_desc=sc.goal.desc, cached_tokens=0, elapsed_s=0.0, xfail=sc.xfail)
+                stuck_ratio=0.0, goal_desc=sc.goal.desc, cached_tokens=0, run_mode=sc.run_mode, elapsed_s=0.0, xfail=sc.xfail)
 
 
 def _status(passed: bool, xfail: str) -> str:
