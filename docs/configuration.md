@@ -40,6 +40,16 @@ Booleans accept `true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off` (any case). A va
 | `USE_RUNNING_SHOES` | `true` | Hold B outdoors once the Running Shoes are owned (twice the speed); `false` = always walk. |
 | `IV_PEEK_BEFORE_CATCH` | `false` | Show a wild Pokémon's IV quality before the catch. Off because a human player has no such readout in Gen III; turn on only for selective-catching experiments (runs are not comparable with it on). |
 
+## Trade partner
+
+For `trade_evolve` and `link_trade` ([the trade partner](../README.md#the-trade-partner)). Both need the link module (`python -m game._mgba_link_build`).
+
+| Variable | Default | Description |
+|---|---|---|
+| `PARTNER_STATE` | `saves/partner/partner_counter.ss1` | The LeafGreen partner: a state at a Pokémon Center 2F counter. Absolute path (`~` is not expanded). |
+| `PARTNER_FIRERED_DIR` | `saves/partner/` | Folder holding the FireRed partner states, `partner_firered_<group>.ss1` (`link_trade` only). Absolute path (`~` is not expanded). |
+| `FIRERED_ROM_PATH` | `~/mgba-http/Pokemon_FireRed.gba` | Your own FireRed ROM (`link_trade` only). |
+
 ## Model and endpoint
 
 | Variable | Default | Description |
@@ -76,6 +86,10 @@ See [models](models.md) for how to choose and size a model.
 | `LIVE_DIR` | live tests, `tools/live_suite.py` | Where the live-test fixtures live (default `saves/live/`). |
 | `EVAL_START_SAVE` | `python -m evals` | The `.sav` the eval scenarios boot from. |
 | `RUN_NAV_EVALS` | `tests/test_nav_scenarios.py` | `1` to enable the LLM-free navigation scenarios (they boot a real emulator). |
+| `WORK_SAV` | `tools/make_live_fixtures.py` | The battery save fixtures are built from (default `work.sav` in `LIVE_DIR`). |
+| `FIRERED_STATE` | `tools/make_live_fixtures.py --firered` | A FireRed state at the Cable Club counter, the base for the FireRed partner states (default `~/mgba-http/firered_trade_counter.ss0`). Set it in the shell. |
+| `LINK_FAILURE_DIR` | `game/link.py` | Where a failed trade leaves its evidence (default `logs/link_failures/`). |
+| `RA_USERNAME`, `RA_API_KEY` | `tools/gen_ra_set.py`, `tools/ra_sync.py` | RetroAchievements username and Web API key; on macOS the Keychain item `retroachievements` is read when they are unset. |
 
 ## Typical setups
 
