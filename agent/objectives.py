@@ -1,0 +1,22 @@
+"""Reads the game into the completionist objective list (knowledge/objectives.py). No I/O beyond what the reader already exposes."""
+from agent import ra
+from agent.story import side_ctx, story_status
+from knowledge import objectives, story_beats, sweeps
+
+
+def gym_fought(reader, ltm) -> frozenset:
+    """Gym trainer flags this run really fought: latched in the journal while the badge was still missing, plus those set right now without the badge."""
+    seen = set((getattr(ltm, "data", None) or {}).get("gym_fought", []))
+    return frozenset(seen | sweeps.gym_trainers_beaten_now(reader.read_badges()[1], reader.read_flag))
+
+
+def snapshot(reader, ltm, achievements: bool = True) -> objectives.Game:
+    """`achievements=False` skips the RetroAchievements checklist (a few hundred reads) for the every-tick line."""
+    status = story_status(reader, ltm)
+    quests = tuple((b.key, b.title, b.where) for b in story_beats.side_quests(status, side_ctx(reader))["now"])
+    return objectives.Game(flag=reader.read_flag, var=reader.read_var, badges=int(reader.read_badges()[1]), owned=frozenset(reader.read_dex_owned_ids()),
+                           here=tuple(reader.read_current_map()), fought=gym_fought(reader, ltm), achievements=ra.states(reader, ltm) if achievements else {}, quests=quests)
+
+
+def read(reader, ltm, achievements: bool = True) -> list:
+    return objectives.objectives(snapshot(reader, ltm, achievements))

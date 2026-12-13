@@ -65,6 +65,18 @@ def rules_text(o: NuzlockeOptions) -> str:
     return "\n".join(lines)
 
 
+def completionist_text() -> str:
+    """The system-prompt section of a completionist run. Information, never a wall: only the Gym order is a default of the harness, and the model can still walk up to a Leader."""
+    return "\n".join((
+        "## COMPLETIONIST RUN — the Hall of Fame is not the end",
+        "- The target is every area (trainers and items), all 151 Kanto species, every side quest and the achievements. `quest('todo')` is the one list of them: what is open where you stand, "
+        "what can be lost by moving on, and what is already lost.",
+        "- Finish an area while you are in it with `quest('sweep <area>')`. Do what can be LOST before the point of no return (the observation says so).",
+        "- Fight a Gym's trainers BEFORE its Leader: beating the Leader marks them all beaten and they are gone. challenge_leader() (and quest('<gym>')) does them first for you.",
+        "- Species one save cannot get (other starters and fossil, the other Hitmon, more Eevee, FireRed exclusives, Mew) come from the trade partner with `link_trade`; give it a spare.",
+    ))
+
+
 def hidden_tools(mode: str) -> frozenset:
     """Tools the model is not offered (and is refused) in `mode`."""
     return frozenset(NUZLOCKE_HIDDEN) if mode == NUZLOCKE else frozenset()

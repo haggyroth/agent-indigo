@@ -293,3 +293,85 @@ def _plan_back(here, pos, boulders, pressed, all_pressed, limit):
     _BACK[key] = result
     return result
 
+
+
+_NO_WAY: set = set()                             # (goal, floor, switches) an exhaustive search found nothing for: it is slow, and pushing a boulder or two will not change the answer
+_WAY: dict = {}                                  # {(goal, state before a step): action} along the pushes last found, so a re-plan after each push is a lookup
+
+
+def plan_to(here, pos, boulders, pressed, goal_floor, goals, all_pressed=None, limit: int = 1500):
+    """The first action toward standing on one of `goals` on `goal_floor` (an item ball or a trainer off the cave's main path, for quest('sweep Victory Road')):
+    ("warp", tile, button) · ("push", stand, direction) · None when no route is found. A search over floor hops like plan_back: every floor starts from its
+    decomp boulders (they reset on entry), the switches `all_pressed` says are down stay down."""
+    goals = frozenset(map(tuple, goals))
+    ap = {fl: frozenset((all_pressed or {}).get(fl, ())) for fl in FLOORS}
+    ap[here] = frozenset(pressed)
+    switches = tuple(sorted((k, tuple(sorted(v))) for k, v in ap.items()))
+    goal = (goal_floor, tuple(sorted(goals)))
+    f0 = floor(here)
+    hit = _WAY.get((goal, _state_key(here, f0, pos, boulders, pressed)))
+    if hit is not None:
+        return hit
+    if (goal, here, switches) in _NO_WAY:
+        return None
+    start = (here, tuple(pos), tuple(sorted(map(tuple, boulders))), switches, None)
+    queue, seen = deque([start]), set()
+    while queue:
+        fl, at, bl, prs, first = queue.popleft()
+        if (fl, at, prs) in seen:
+            continue
+        seen.add((fl, at, prs))
+        prd = {k: frozenset(v) for k, v in prs}
+        f = floor(fl)
+        cur_b = set(bl) if first is None else set(initial_boulders(fl))
+        if fl == goal_floor:
+            k = (fl, tuple(at), tuple(sorted(cur_b)), tuple(sorted(prd[fl])), goal[1], limit)
+            if k not in _SOLVED:
+                _SOLVED[k] = solve(f, at, cur_b, prd[fl], goals, limit=limit)
+            sol = _SOLVED[k]
+            if sol is not None:
+                return _keep(goal, here, pos, boulders, pressed, first or (sol, ("walk", sol[-1][1])))
+        for w in sorted(f.warps):
+            dest = WARPS[(fl, w[0], w[1])]
+            if dest is None:
+                continue
+            sol = _solve_cached(f, fl, at, cur_b, prd[fl], w, limit)
+            if sol is None:
+                continue
+            _b, pr2, _end = _apply(f, cur_b, prd[fl], at, sol)
+            nprd = dict(prd)
+            nprd[fl] = frozenset(pr2)
+            queue.append((dest[0], (dest[1], dest[2]), (), tuple(sorted((k, tuple(sorted(v))) for k, v in nprd.items())), first or (sol, ("warp", w, button(fl, w)))))
+    _NO_WAY.add((goal, here, switches))
+    return None
+
+
+def _keep(goal, here, pos, boulders, pressed, hop):
+    """Index the first hop's pushes by the state before each one, and return its first action. `hop` = (push sequence, the action at its end)."""
+    sol, last = hop
+    f = floor(here)
+    b, pr, at = set(map(tuple, boulders)), set(pressed), tuple(pos)
+    first = None
+    for step in sol:
+        action = last if step[0] == "goto" else ("push", step[1], step[2])
+        first = first or action
+        _WAY[(goal, _state_key(here, f, at, b, pr))] = action
+        if step[0] == "goto":
+            return first
+        dx, dy = _DIRS[step[2]]
+        old = (step[1][0] + dx, step[1][1] + dy)
+        new = (old[0] + dx, old[1] + dy)
+        b.discard(old)
+        if new not in f.holes:
+            b.add(new)
+        if new in f.switch_at:
+            pr.add(f.switch_at[new])
+        at = old
+    return first or last
+
+
+def walkable(here, pos, boulders, pressed, goals):
+    """The tile of `goals` the player can walk to on this floor as the boulders stand, or None — instant, so a sweep checks every open target it passes."""
+    goals = frozenset(map(tuple, goals))
+    hit = _region(floor(here), tuple(pos), frozenset(map(tuple, boulders)), frozenset(pressed), goals) & goals
+    return min(hit, key=lambda t: abs(t[0] - pos[0]) + abs(t[1] - pos[1])) if hit else None

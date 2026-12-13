@@ -3,7 +3,7 @@ from datetime import datetime
 from config import (endpoint_host, is_local_url, PER_SAVE_JOURNALS, START_NEW_GAME, RESUME, CHECKPOINT_EVERY, MODEL_NAME, TEMPERATURE, START_FROM_SAVE, START_FROM_STATE, SAVE_IN_PLACE, MAX_STEPS,
                     USE_VISION, BATTLE_STYLE, PROGRESS_PATH, MAX_LLM_CALLS, TOKEN_BUDGET,
                     LLM_BASE_URL, MAX_WALL_SECONDS, LOG_LEVEL, STATUS_EVERY, RUN_GOAL, RUN_MODE, NUZLOCKE_OPTIONS)
-from knowledge.run_modes import HALL_OF_FAME, NUZLOCKE, NuzlockeOptions, rules_text
+from knowledge.run_modes import COMPLETIONIST, HALL_OF_FAME, NUZLOCKE, NuzlockeOptions, completionist_text, rules_text
 from agent.nuzlocke import NuzlockeRun
 from memory.nuzlocke_ledger import NuzlockeLedger, new_run_id
 from game.memory_reader import LeafGreenReader
@@ -444,6 +444,7 @@ class _RunState:
     rematch_sig: Optional[tuple] = None    # the VS Seeker rematch line as last shown (agent.observation._rematch_line)
     sweep_sig: Optional[tuple] = None      # the area-progress line as last shown (agent.observation._sweep_line)
     achv_sig: Optional[tuple] = None       # (achievements, points) as last shown (agent.observation._achievement_line)
+    todo_sig: str = ""                     # the completionist objective line as last shown (agent.observation._objective_line)
     achv_seen: Optional[frozenset] = None  # the achievements held when that line last looked: a new one is named when it appears
     bag_sig: Optional[tuple] = None
     sidequest_sig: Optional[tuple] = None  # (open side quests, locked count) as last shown: the digest line only reappears when it changes
@@ -860,7 +861,8 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
             obs = build_observation(state=state, diff=diff, in_battle=in_battle,
                                     run=run, reader=reader, tilemap=tilemap,
                                     ltm=ltm, stm=stm, map_key=map_key,
-                                    trip=getattr(client, "_trip", None), grind=getattr(client, "_grind_run", None), nuzlocke=nz)
+                                    trip=getattr(client, "_trip", None), grind=getattr(client, "_grind_run", None), nuzlocke=nz,
+                                    run_mode=getattr(client, "run_mode", HALL_OF_FAME))
             events.emit("note", f"OBS: {obs[:140]}", debug=True, log=False)
 
             # ── Blackout check ───────────────────────────────────────────────
@@ -881,7 +883,8 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
             # ── LLM decision step ────────────────────────────────────────────
             client.set_system(build_system_prompt(ltm, journal, state,
                                                    current_enemy=run.current_enemy,
-                                                   nuzlocke=rules_text(nz.options) if nz else ""))
+                                                   nuzlocke=rules_text(nz.options) if nz else "",
+                                                   completionist=completionist_text() if getattr(client, "run_mode", "") == COMPLETIONIST else ""))
             screenshot = client.capture_screenshot() if USE_VISION else None
             reasoning, actions = client.step(obs, screenshot)
             if actions:

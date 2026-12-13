@@ -74,6 +74,20 @@ def deck_step_ok(decks: set, ramps: set):
     return ok
 
 
+# One-sided edges (MB_IMPASSABLE_EAST … SOUTHWEST): a floor tile one side of which cannot be crossed — the foot of a cliff in Mt. Moon or Mt. Ember.
+BLOCKED_SIDES = {0x30: "E", 0x31: "W", 0x32: "N", 0x33: "S", 0x34: "NE", 0x35: "NW", 0x36: "SE", 0x37: "SW"}
+_SIDE_OF_STEP = {(1, 0): ("E", "W"), (-1, 0): ("W", "E"), (0, -1): ("N", "S"), (0, 1): ("S", "N")}     # step -> (side left by, side entered by)
+
+
+def side_step_ok(sides_at):
+    """edge_ok(a, b) for one-sided edges, given `sides_at((x, y))` -> that tile's blocked sides ("" for none). The game's own rule (IsMetatileDirectionallyImpassable): not out
+    through a blocked side of `a`, not in through a blocked side of `b`. True for anything that is not a single step (a ledge hop)."""
+    def ok(a, b):
+        sides = _SIDE_OF_STEP.get((b[0] - a[0], b[1] - a[1]))
+        return sides is None or (sides[0] not in sides_at(a) and sides[1] not in sides_at(b))
+    return ok
+
+
 @dataclass
 class TileInfo:
     tile_u16:    int
@@ -87,6 +101,7 @@ class TileInfo:
 class TilemapReader:
     decks: set = frozenset()       # bridge-deck / ramp tiles of the map last read by passable_grid (see bridge_tiles)
     ramps: set = frozenset()
+    _sides: dict | None = None     # (x, y) -> the sides of that tile the game will not let a step cross, filled as paths ask (refresh() empties it)
 
     def __init__(self, client: "NativeMGBAClient"):
         self.client = client
@@ -102,6 +117,7 @@ class TilemapReader:
         Re-read MapLayout from gMapHeader. Call after every map transition
         (i.e. whenever map_bank or map_id changes between state reads).
         """
+        self._sides = {}
         try:
             layout_ptr = self.client.read32(Addr.MAP_HEADER)
             if not (0x08000000 <= layout_ptr < 0x0A000000):
@@ -188,6 +204,17 @@ class TilemapReader:
         except Exception:
             logger.warning("metatile behavior read failed at (%d, %d)", x, y, exc_info=True)
             return None
+
+    def side_ok(self, a: tuple, b: tuple) -> bool:
+        """May a step go from tile `a` to the adjacent tile `b`, as far as one-sided edges go? See side_step_ok."""
+        if self._sides is None:
+            self._sides = {}
+
+        def at(tile):
+            if tile not in self._sides:
+                self._sides[tile] = BLOCKED_SIDES.get(self.metatile_behavior(*tile), "")
+            return self._sides[tile]
+        return side_step_ok(at)(a, b)
 
     def is_tall_grass(self, x: int, y: int) -> bool:
         return self.metatile_behavior(x, y) == self._TALL_GRASS

@@ -18,6 +18,9 @@ console = Console()
 logger = logging.getLogger(__name__)
 
 
+CLEAR_TRIES = 8                # trees / rocks one walk may clear on its way (Kindle Road stacks three rocks in a row)
+
+
 class NavMixin:
     nuzlocke = None        # a live NuzlockeRun (agent.nuzlocke) in a Nuzlocke run; class default for runs without one
     # go_to stall detection: consecutive travel calls that end at the same map
@@ -93,41 +96,59 @@ class NavMixin:
                 pass
         return out
 
-    def _cut_through(self, start, goal, grid, w, h, npcs, blocked, trees) -> str:
-        """The only route to `goal` runs THROUGH Cut tree(s)? '' = no (not a tree problem), 'needs_cut' = yes but we cannot Cut,
-        'cut' = we walked up to the first tree on that route and cut it (the caller replans)."""
-        from game.pathfinding import find_path
-        if not trees:
-            return ""
-        others = npcs - trees
+    def _rock_tiles(self, w: int, h: int) -> set:
+        """Rock Smash rocks on THIS map that are still in place — only when the party can smash them: a rock nobody can break is just a wall."""
+        from game.constants import Addr
+        if not (self._party_knows(249) and self._has_hm_badge("Rock Smash")):
+            return set()
+        try:
+            return {(x, y) for x, y in self.reader.read_map_objects_by_gfx([Addr.OBJ_GFX_ROCK_SMASH]) if 0 <= x < w and 0 <= y < h}
+        except Exception:
+            return set()
 
+    def _edge_ok(self):
+        """edge_ok(a, b) for the path finder on the current map: bridge decks are joined by their ramps only, and a one-sided edge is a wall from that side."""
         from game.tilemap_reader import deck_step_ok
+        deck = deck_step_ok(self.tilemap.decks, self.tilemap.ramps)
+        side = getattr(self.tilemap, "side_ok", None)
+        return (lambda a, b: deck(a, b) and side(a, b)) if side else deck
+
+    def _cut_through(self, start, goal, grid, w, h, npcs, blocked, trees, rocks=frozenset()) -> str:
+        """The only route to `goal` runs THROUGH Cut tree(s) / breakable rock(s)? '' = no, 'needs_cut' = a tree is in the way and we cannot Cut,
+        'cut' = we walked up to the first obstacle on that route and cleared it (the caller replans)."""
+        from game.pathfinding import find_path
+        if not (trees or rocks):
+            return ""
+        obstacles = trees | rocks
+        others = npcs - obstacles
 
         def passable(x, y):
-            return (x, y) == goal or (x, y) in trees or (grid[y][x] and (x, y) not in others and (x, y) not in blocked)
+            return (x, y) == goal or (x, y) in obstacles or (grid[y][x] and (x, y) not in others and (x, y) not in blocked)
         # Plan like walk_to does — ledge hops and elevation included. Without them Route 9's grass (a ledge hop east of the tree) read as
         # "no path" even though a Cut tree was the only thing in the way: grind() then walked the whole map back and forth to it.
         path = find_path(start, goal, passable, w, h, ledge=lambda x, y: None if (x, y) in blocked else self.tilemap.ledge_dir(x, y),
-                         edge_ok=deck_step_ok(self.tilemap.decks, self.tilemap.ramps))
+                         edge_ok=self._edge_ok())
         if not path:
             return ""
         x, y = start
         for mv in path:
             dx, dy = self._MOVE_DELTA[mv]
             n = (x + dx, y + dy)
-            if n in trees:
+            if n in obstacles:
                 break
             hop = 0 <= n[0] < w and 0 <= n[1] < h and not grid[n[1]][n[0]] and self.tilemap.ledge_dir(*n) == mv
             x, y = (x + 2 * dx, y + 2 * dy) if hop else n               # a ledge hop lands two tiles on
         else:
-            return ""                                           # the route needs no tree after all
-        if not self._can_use_cut():
+            return ""                                           # the route needs nothing cleared after all
+        rock = n in rocks
+        if not rock and not self._can_use_cut():
             return "needs_cut"
         if (x, y) != tuple(self.reader.read_player_pos()):
             self._walk_to(x, y)                                 # the tile in front of the tree (tree-free by construction)
             if tuple(self.reader.read_player_pos()) != (x, y):
                 return ""
-        return "cut" if self._use_hm("cut").startswith("Used Cut") else ""
+        label = "Rock Smash" if rock else "Cut"
+        return "cut" if self._use_hm(label.lower()).startswith(f"Used {label}") else ""
 
     def _press_on_tile(self, stand: tuple, face: str, yesno: bool = False, idle: bool = False) -> bool:
         """Walk to `stand`, face `face`, press A, then clear the result (a 'press the switch?' YES/NO,
@@ -418,8 +439,7 @@ class NavMixin:
                 if (x, y) in blocked:
                     return None
                 return self.tilemap.ledge_dir(x, y)
-            from game.tilemap_reader import deck_step_ok
-            edge_ok = deck_step_ok(self.tilemap.decks, self.tilemap.ramps)
+            edge_ok = self._edge_ok()
             spin_dirs = getattr(self.tilemap, "spin_map", dict)()
             spin = set(spin_dirs) - {(px, py), (tx, ty)}
             expected = None                       # where each press should leave the player (only on a path through arrow tiles)
@@ -446,6 +466,8 @@ class NavMixin:
                 # If the ONLY thing in the way is an NPC standing in a chokepoint (a
                 # trainer in Mt. Moon's 2-wide B2F corridor), go talk to it / fight it
                 # rather than reporting the target unreachable forever.
+                trees = self._cut_tree_tiles(w, h)
+                rocks = self._rock_tiles(w, h)
                 if (not self._surfing() and not surf_tried and not self._surf_search and self._can_surf()):
                     surf_tried = True
                     sg, _w, _h = self.tilemap.passable_grid(surf=True)
@@ -453,17 +475,22 @@ class NavMixin:
                         res = self._use_hm("surf")        # only water in the way and we can Surf
                         if self._surfing():
                             continue
-                        return res
-                trees = self._cut_tree_tiles(w, h)
-                if trees and cut_tries < 3:
-                    cr = self._cut_through((px, py), (tx, ty), grid, w, h, npcs, blocked, trees)
+                        # Surf did not start. The way may still be through a tree or a rock (Route 16's north road has water AND a Cut tree between): clear one only if that opens a route.
+                        cr = self._cut_through((px, py), (tx, ty), grid, w, h, npcs, blocked, trees, rocks)
+                        if cr == "cut":
+                            cut_tries += 1
+                            continue
+                        if cr != "needs_cut":
+                            return res
+                if (trees or rocks) and cut_tries < CLEAR_TRIES:
+                    cr = self._cut_through((px, py), (tx, ty), grid, w, h, npcs, blocked, trees, rocks)
                     if cr == "cut":
                         cut_tries += 1
                         continue
                     if cr == "needs_cut":
                         return (f"No walkable path from ({px},{py}) to ({tx},{ty}) — a Cut tree blocks the only way and nobody "
                                 "in the party can Cut yet (HM01 + the Cascade Badge). Choose another target.")
-                npcs = npcs - trees                     # a tree is not a talkable NPC: never "engage" it
+                npcs = npcs - trees - rocks             # neither a tree nor a rock is a talkable NPC: never "engage" it
                 if puzzle_tries < 1 and not self._in_puzzle and self._solve_puzzle_tiles(
                         (px, py), (tx, ty), grid, w, h, npcs, blocked):
                     puzzle_tries += 1
@@ -564,6 +591,10 @@ class NavMixin:
         _kind, stand, direction = sol[0]
         self._in_puzzle = True
         try:
+            needed = self._rocks_in_the_way(sol[:1], self._rock_tiles(w, h))
+            if needed:                                                       # the solver counts a breakable rock as floor: break what the NEXT push needs gone (a later one may only be reachable after it), then replan
+                rock = min(needed, key=lambda r: abs(r[0] - start[0]) + abs(r[1] - start[1]))
+                return self._approach_adjacent(*rock) and self._use_hm("rock smash").startswith("Used Rock Smash")
             self._walk_to(*stand)
         finally:
             self._in_puzzle = False
@@ -579,6 +610,15 @@ class NavMixin:
             self.mgba.hold(direction, 12)                                    # one step is 16 frames: a longer press would push twice
             self.mgba.tick(30)
         return True
+
+    def _rocks_in_the_way(self, sol: list, rocks: set) -> set:
+        """Breakable rocks a push solution stands on or pushes over: the player's tile, the boulder's and the tile the boulder is pushed to."""
+        needed = set()
+        for step in sol:
+            if step[0] == "push":
+                (x, y), (dx, dy) = step[1], self._MOVE_DELTA[step[2]]
+                needed |= {(x, y), (x + dx, y + dy), (x + 2 * dx, y + 2 * dy)} & rocks
+        return needed
 
     @staticmethod
     def _facing_dir(px: int, py: int, tx: int, ty: int) -> str | None:
@@ -1579,6 +1619,15 @@ class NavMixin:
             real = [w for w in warps if self.tilemap.is_real_warp(*w)]
         except Exception:
             return warp
+        # Only tiles that lead where `warp` does may stand in for it: the S.S. Anne B1F's room door at (18,2) touches the staircase at (19,3), and the snap sent go_to back up and down forever.
+        reader = getattr(self, "reader", None)
+        if reader is not None:
+            from knowledge.map_graph import MAP_WARPS
+            leads = {(x, y): dest for x, y, dest in MAP_WARPS.get(tuple(reader.read_current_map()), [])}
+            want = leads.get(tuple(warp))
+            if want is not None:
+                real = [w for w in real if leads.get(tuple(w), want) == want]
+                warps = [w for w in warps if leads.get(tuple(w), want) == want]
         # The warp event list can name tiles the game never warps from (the Dept. Store 1F lists (1,15) and (3,15) next to the real exit (2,14), an arrow mat): aim for the
         # real mat — walking into the listed wall tile pressed Down about seventy times.
         wx, wy = warp
@@ -1625,6 +1674,8 @@ class NavMixin:
         if not approach:
             return ("I don't have this gym's Leader position — walk_to the Leader at "
                     "the top of the gym and press A to challenge them.")
+        if (first := self._gym_trainers_first(tuple(cur))):
+            return first
         # A previous loss in THIS gym (a blackout inside it, recorded by main._handle_blackout): do not walk in again until the team
         # has actually grown. A watched run lost to Erika, reloaded its pre-gym save and could only have repeated the same fight.
         lost_at = ((getattr(getattr(self, "ltm", None), "data", None) or {}).get("gym_losses") or {}).get(f"{cur[0]}/{cur[1]}")
@@ -1675,6 +1726,38 @@ class NavMixin:
             return "The Gym Leader battle started — attack with use_move."
         return ("Approached the Leader but the battle didn't start — make sure you're "
                 f"at {approach} facing them, then press A.")
+
+    def _gym_trainers_first(self, gym: tuple) -> str:
+        """Completionist: fight this Gym's trainers before its Leader — beating the Leader marks them all beaten and they are gone. Sweeps them (each battle is handed back to the
+        model; challenge_leader() again resumes); '' when there are none left, in any other mode, or when they cannot be reached and the model has been told once. Never a wall: the
+        model can still walk to the Leader and press A."""
+        from agent.skills.sweep import LOW_HP
+        from game.state import GameContext
+        from knowledge import sweeps
+        from knowledge.objectives import GYM_MAPS, LEADERS
+        from knowledge.run_modes import COMPLETIONIST
+        if self.run_mode != COMPLETIONIST or gym not in GYM_MAPS or self._gym_order_told == gym:
+            return ""
+        bit = GYM_MAPS.index(gym)
+
+        def unfought() -> list:
+            return [f for f in sweeps.GYM_TRAINER_FLAGS[bit] if not self.reader.read_flag(f)]
+        if self.reader.read_badges()[1] >> bit & 1 or not unfought() or self.reader.detect_context() != GameContext.OVERWORLD:
+            return ""
+        area, leader = sweeps.GYM_AREAS[bit], LEADERS[bit]
+        out = self._sweep(area)
+        self.poll_state()                                         # latch who was fought while the badge is still missing
+        left = len(unfought())
+        if self.reader.detect_context() == GameContext.IN_BATTLE:
+            return (f"This Gym's trainers come first ({left} still unfought: beating {leader} marks them all beaten and they are gone). Play this battle, then call "
+                    "challenge_leader() again.")
+        if not left:
+            return ""
+        lead = next((p for p in self.reader.read_party() if p.max_hp), None)
+        if lead and lead.hp_percent < LOW_HP:
+            return f"{out} Then call challenge_leader() again (the Gym's trainers come before {leader})."
+        self._gym_order_told = gym
+        return (f"{left} of this Gym's trainers are still unfought and were not reached. {out} Beating {leader} would lose them: call challenge_leader() again to challenge anyway.")
 
     def _go_to_map(self, direction: str, dest: tuple | None = None) -> str:
         """Cross the map connection on the given edge (walk to the edge gap, then

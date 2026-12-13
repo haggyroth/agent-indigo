@@ -162,6 +162,18 @@ class QuestMixin:
         except Exception:
             return ""
 
+    def _todo(self, arg: str = "") -> str:
+        """quest('todo [all]'): the one objective list (knowledge.objectives): areas, Pokédex, quests and achievements — open here, losable, lost. Information only."""
+        from agent import objectives as read
+        from knowledge import objectives
+        try:
+            objs = read.read(self.reader, self.ltm)
+            caught = len(self.reader.read_dex_owned_ids())
+        except Exception:
+            log_once("quests._todo", "quests._todo: tolerated failure")
+            return "The objective list could not be read right now (try again once the game is on the field)."
+        return objectives.listing(objs, show_all=arg.strip().lower() == "all") + f"\nPokédex {caught}/151 (quest('dex')); quest('achievements') has the checklist."
+
     def _achievements(self, arg: str = "") -> str:
         """quest('achievements [missable|done|all]'): the RetroAchievements LeafGreen set (knowledge/ra_set.py) read against this game: progress, the missables (they can be lost for good), then what is
         worth most. Local tracking only — Agent Indigo is not an RA client, nothing unlocks on retroachievements.org (#358)."""
@@ -197,6 +209,8 @@ class QuestMixin:
         if str(name or "").strip().lower().startswith("sweep"):
             return self._sweep(str(name).strip()[5:].strip())
         words = str(name or "").strip().lower().split()
+        if words and words[0] in ("todo", "objectives", "checklist"):
+            return self._todo(" ".join(words[1:]))
         if words and words[0] in ("achievements", "achievement", "ra"):
             return self._achievements(" ".join(words[1:]))
         if words and words[0] in ("rematch", "rematches"):
@@ -217,7 +231,7 @@ class QuestMixin:
         from agent.story import side_ctx
         ctx = side_ctx(self.reader)
         if not str(name or "").strip():
-            return sb.listing(status, ctx) + self._sweep_listing() + "\nquest('dex') shows the Kanto Pokédex: what is missing and where each species can be had; quest('rematch') runs the VS Seeker loop (charge, use, fight the trainers it flags); quest('fame') shows the Fame Checker (Gossip Checker); quest('trade') lists the in-game NPC trades; quest('achievements') shows the RetroAchievements checklist (progress, what can still be lost); quest('fossil') revives a fossil at Cinnabar; quest('safari <species>') hunts one in the Safari Zone."
+            return sb.listing(status, ctx) + self._sweep_listing() + "\nquest('dex') shows the Kanto Pokédex: what is missing and where each species can be had; quest('rematch') runs the VS Seeker loop (charge, use, fight the trainers it flags); quest('fame') shows the Fame Checker (Gossip Checker); quest('trade') lists the in-game NPC trades; quest('achievements') shows the RetroAchievements checklist (progress, what can still be lost); quest('todo') is the one list of everything left (here / losable / lost); quest('fossil') revives a fossil at Cinnabar; quest('safari <species>') hunts one in the Safari Zone."
         head, *self._quest_opts = str(name).split()                 # 'new_game squirtle name=KYLE': the words after the name are the driver's options
         name = head
         beat = sb.resolve(name)

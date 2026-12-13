@@ -1,6 +1,6 @@
 # Run modes — design (2026-12-12)
 
-Status: phases 0 and 1 are built (problems 2-3 and the Nuzlocke mode), except one full Nuzlocke run with a model. Problem 1 and the completionist phases are not started.
+Status: phases 0 and 1 are built (problems 2-3 and the Nuzlocke mode), except one full Nuzlocke run with a model. Phase 2 is built (problem 1, the objective list, the gym order rule, the pre-League sweeps); no completionist run with a model has been made. Phases 3 and 4 are not started.
 
 Goal: pick the kind of run in `.env`. Today the only full run is "reach the Hall of Fame".
 
