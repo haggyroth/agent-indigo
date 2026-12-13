@@ -6,6 +6,7 @@ import re
 
 
 class BattleMixin:
+    nuzlocke = None        # a live NuzlockeRun (agent.nuzlocke) in a Nuzlocke run; class default for runs without one
 
 
     def _battle_press(self, button: str) -> None:
@@ -76,6 +77,10 @@ class BattleMixin:
         party = self.reader.read_party()
         if not party:
             return "No active Pokémon."
+        if self.nuzlocke and self.reader.detect_context() == GameContext.IN_BATTLE:        # only reachable if something revived it (a healing spot on the way)
+            fighting = [q for q in party if q.species_id == self.reader.read_active_battle_species()]
+            if fighting and all(self._nuzlocke_dead(q) for q in fighting) and any(q.current_hp > 0 and not self._nuzlocke_dead(q) for q in party):
+                return f"NUZLOCKE: {fighting[0].nickname or fighting[0].species_name} died — it cannot fight. switch_pokemon to someone else."
         # Validate + index against the ACTIVE battler's moves (gBattleMons[0]) — the set
         # the FIGHT menu shows and MOVE_CURSOR indexes. Using the lead (party[0]) here is
         # wrong once another mon is out (switch / forced send-out after a faint): its slot
@@ -632,6 +637,11 @@ class BattleMixin:
             return "You can't catch a trainer's Pokémon — only wild ones. Win with use_move."
         if self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_GHOST:        # a watched run threw 18 Poké Balls at it ("It broke free!" every time) until the watchdog fired
             return "That's the Pokémon Tower's ghost Marowak: it dodges every ball (it can't be caught), so a ball is wasted and nothing is learned. Defeat it with use_move (or switch_pokemon / use_item), then carry on."
+        if self.nuzlocke:
+            if refusal := self.nuzlocke.refuse_catch():
+                return refusal
+            if not nickname.strip():
+                return "NUZLOCKE: every catch gets a nickname — call catch(nickname='...') (in the Safari Zone: safari('ball', nickname='...')). No ball was thrown."
         safari = bool(self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_SAFARI)
         balls0 = self.mgba.read8(Addr.SAFARI_BALLS) if safari else self._ball_count()
         if balls0 <= 0:
@@ -758,6 +768,8 @@ class BattleMixin:
                     f"switch_pokemon('<name or slot>'), then weaken it more and catch() again. Healthy: {_healthy_roster(self.reader)}.")
         self._exit_battle_menus()            # clear any prompt; never strand in a menu
         if caught or self.mgba.read8(OUTCOME) == Addr.B_OUTCOME_CAUGHT or named.startswith("Named"):
+            if self.nuzlocke:
+                self.nuzlocke.caught()
             extra = f" {named}" if named else ""
             extra += shortened
             quality = self._caught_quality(foe_pid)
@@ -973,6 +985,7 @@ class BattleMixin:
         alive = [(i, p) for i, p in enumerate(party) if p.current_hp > 0]
         if not alive:
             return None
+        alive = [(i, p) for i, p in alive if not self._nuzlocke_dead(p)] or alive      # (only dead ones left standing: the game insists on a choice)
         from game.constants import Addr
         if self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_DOUBLE:      # two battlers are out (party slots 1-2 at the start): bring in someone on the bench
             alive = [(i, p) for i, p in alive if i >= 2] or alive
@@ -1086,6 +1099,8 @@ class BattleMixin:
         if mon.current_hp == 0:
             return (f"{mon.species_name} has fainted — it cannot be sent out. "
                     f"{switch_options(party, self.mgba.read16(Addr.BATTLE_MON0_SPECIES))}")
+        if self._nuzlocke_dead(mon) and any(q.current_hp > 0 and not self._nuzlocke_dead(q) for q in party):
+            return f"NUZLOCKE: {mon.nickname or mon.species_name} died — it cannot fight again. Send out someone else."
         active_species = self.mgba.read16(Addr.BATTLE_MON0_SPECIES)
         if mon.species_id == active_species and not forced:
             return f"{mon.species_name} is already the one battling. {switch_options(party, active_species)}"
@@ -1184,6 +1199,8 @@ class BattleMixin:
             iid = hits[0] if len(hits) == 1 else None
         if iid is None:
             return f"Don't recognise the item '{item}'. Try e.g. Potion, Super Potion, Antidote."
+        if self.nuzlocke and (refusal := self.nuzlocke.refuse_item(iid, in_battle=True)):
+            return refusal
         pocket = self.reader.read_items_pocket()
         order = [i for i, _ in pocket]
         if iid not in order:
@@ -1407,7 +1424,7 @@ class BattleMixin:
         a faint (a grind used to pause at 3% HP — one hit from losing the mon). Capped per
         battle, cheapest potion first. Returns True if it spent the turn on an item."""
         from game.constants import Addr
-        if len(used) >= self._POTIONS_PER_BATTLE:
+        if len(used) >= self._POTIONS_PER_BATTLE or (self.nuzlocke and not self.nuzlocke.options.battle_items):
             return False
         hp = self.reader.read_active_battle_hp()
         mx = self.mgba.read16(Addr.BATTLE_MON0_SPECIES + 0x2C)
@@ -1434,6 +1451,13 @@ class BattleMixin:
         except Exception:
             return None
 
+    def _protected_wild(self) -> bool:
+        """Nuzlocke: the wild Pokémon here may be caught, so — like a shiny — no code fights or flees it."""
+        return bool(self.nuzlocke) and self.nuzlocke.protected_encounter()
+
+    def _nuzlocke_dead(self, mon) -> bool:
+        return bool(self.nuzlocke) and self.nuzlocke.is_dead(mon)
+
     def _auto_fight(self) -> None:
         """Fight the current battle to the end with the best damaging move each turn."""
         from game.constants import Addr
@@ -1443,6 +1467,8 @@ class BattleMixin:
         if foe and foe.max_hp and foe.current_hp > 0 and is_one_shot(foe.species_id, self.reader.read_current_map()) \
                 and not self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER:
             return                             # a Snorlax / a legend: the autopilot would knock it out — leave it to the model (callers hand a battle that is still on to it)
+        if foe and self._protected_wild():
+            return                             # a Nuzlocke's catchable encounter: same
         if foe and self._wild_shiny():
             return                             # a SHINY: same — it must be caught, never knocked out (a watched run ice-beamed one)
         potions_used: list = []

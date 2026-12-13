@@ -49,6 +49,7 @@ def trash_can_tile(can: int) -> tuple[int, int]:
 
 
 class QuestMixin:
+    nuzlocke = None        # a live NuzlockeRun (agent.nuzlocke) in a Nuzlocke run; class default for runs without one
     def _quest_battle(self, call: str, label: str) -> str | None:
         """A walk or trip inside a quest was interrupted by a battle: hand it to the model (like go_to does) and
         say which tool resumes the quest. None when no battle is up."""
@@ -245,7 +246,11 @@ class QuestMixin:
         losses = int(self.ltm.data.get("league_losses", 0)) if beat.key == "elite_four" and not rematch else 0
         if not inside_league:
             if (wall := "" if rematch else hard_wall(beat.key, self.reader.read_party(), losses, LEAGUE_LOSS_BUMP, LEAGUE_LOSS_RULE)):
-                return wall                                      # the League's level wall: every call, no "go anyway" (a run threw itself at it eleven times)
+                if not self.nuzlocke:
+                    return wall                                  # the League's level wall: every call, no "go anyway" (a run threw itself at it eleven times)
+                if "elite_four:wall" not in self._ready_warned:  # a Nuzlocke's dead can put five L46+ out of reach for good: advice there, said once
+                    self._ready_warned.add("elite_four:wall")
+                    return f"{wall} (Nuzlocke: this is advice — call quest('elite_four') again to go anyway.)"
             if beat.key == "elite_four" and (advice := loss_advice(self.reader.read_party(), losses, LEAGUE_LOSS_BUMP, LEAGUE_LOSS_RULE)):
                 if LEAGUE_LOSS_RULE == "wall":
                     return advice

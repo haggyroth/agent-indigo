@@ -14,6 +14,9 @@ DEFAULTS = {
     "gyms_beaten": [],    "pokemon_caught": 0,
     "towns_visited": [],  "milestones": [],
     "starter": None,
+    "gym_fought": [],      # Gym trainer flags seen set before that Gym's badge (knowledge.sweeps: the Leader's script sets the rest without a fight)
+    "run_mode": "",        # the RUN_MODE this journal was played in ("" = from before modes)
+    "nuzlocke_id": "",     # which ledger (memory.nuzlocke_ledger) a Nuzlocke run writes to; the ledger itself is never part of the journal, so no load can rewind it
     "total_battles": 0,   "battles_won": 0,
     "battles_lost": 0,
     "battles_fled": 0,    "battles_caught": 0,

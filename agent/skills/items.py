@@ -24,6 +24,7 @@ _NO_TARGET = {86, 83, 84, 85}                 # Repels, Escape Rope
 
 
 class FieldItemMixin:
+    nuzlocke = None        # a live NuzlockeRun (agent.nuzlocke) in a Nuzlocke run; class default for runs without one
 
     def _bag_pocket_open(self, pocket: int = 0) -> bool:
         """Switch the open Bag to `pocket` (0 Items, 1 Key Items, 2 Poké Balls; L/R cycles)."""
@@ -86,7 +87,7 @@ class FieldItemMixin:
             bag = dict(self.reader.read_items_pocket())
             dead = [p for p in party if p.current_hp == 0]
             hurt = [p for p in party if 0 < p.current_hp < below * p.max_hp]
-            if dead and bag.get(24):
+            if dead and bag.get(24) and not self.nuzlocke:
                 item = 24
             elif hurt:
                 worst = min(hurt, key=lambda p: p.current_hp / max(p.max_hp, 1))
@@ -185,6 +186,8 @@ class FieldItemMixin:
             return f"Don't recognise the item '{item}'. Try e.g. Potion, Revive, Antidote, Repel."
         if iid in (1, 2, 3, 4):
             return "Poké Balls are thrown in battle with catch()."
+        if self.nuzlocke and (refusal := self.nuzlocke.refuse_item(iid, in_battle=False)):
+            return refusal
         pocket = self.reader.read_items_pocket()
         order = [i for i, _ in pocket]
         if iid not in order:

@@ -92,10 +92,27 @@ Islands, the legendaries and roamers) in the order it is available. Choose what 
 """
 
 
+SAVE_RULE = "save_state before every gym leader and every Elite Four member."
+LOSS_RULE = "After a loss you wake up healed at a Pokémon Center with the Exp you earned: do NOT load_state (it throws that Exp away) — train or change strategy, then try again."
+NUZLOCKE_SAVE_RULE = "Before every Gym Leader and the Elite Four: full HP and PP, over-levelled, and a way to switch out — there are no retries."
+NUZLOCKE_LOSS_RULE = "A blackout ends the run. Flee a wild fight that could faint someone you care about."
+
+
+def _without_states(gym_prep: str) -> str:
+    """GYM_PREP minus its save-state and after-a-loss advice (a Nuzlocke has neither)."""
+    for old, new in (("then go to the Gym and `save_state` before the leader.", "then go to the Gym."),
+                     ("If you faint you black out, wake up healed at the last\n  Pokémon Center and keep every level and Exp the fight gave you: grind a bit more.",
+                      "A Pokémon that faints is DEAD and a blackout ends the run: go in over-levelled."),
+                     ("- After a loss, do NOT `load_state` — that rewinds the Exp the loss earned. Either grind more or\n  try again.\n", "")):
+        gym_prep = gym_prep.replace(old, new)
+    return gym_prep
+
+
 def build_system_prompt(ltm: LongTermMemory, journal: BattleJournal,
                         state: GameState | None = None,
                         current_enemy: str = "",
-                        use_vision: bool | None = None) -> str:
+                        use_vision: bool | None = None,
+                        nuzlocke: str = "") -> str:
     p        = ltm.data
     lessons  = journal.get_loss_lessons(current_enemy) if current_enemy else ""
     milestones = p.get("milestones", [])
@@ -119,6 +136,11 @@ def build_system_prompt(ltm: LongTermMemory, journal: BattleJournal,
     screenshot   = SCREENSHOT if vision else ""
     orientation  = ORIENTATION if vision else ""
     gym_prep     = GYM_PREP if badges == 0 else ""                 # Brock-specific: stale after the first badge
+    save_rule, loss_rule = SAVE_RULE, LOSS_RULE
+    if nuzlocke:                                                    # no states to save or load, and no "after a loss": the rules section replaces that advice
+        gym_prep = _without_states(gym_prep)
+        save_rule, loss_rule = NUZLOCKE_SAVE_RULE, NUZLOCKE_LOSS_RULE
+        nuzlocke += "\n\n"
     corner       = GAME_CORNER if badges >= 3 else ""             # Celadon is the 4th gym town
     safari       = SAFARI if badges >= 4 else ""
     pp_rules     = PP_RULES
@@ -276,15 +298,15 @@ You can never deposit your last battle-ready Pokémon.
    `shop(item='…')` buys ONE specific thing from the nearest clerk that sells it — a TM ('TM28'/'Dig'), a stone, a vitamin
    (Protein…), an X-item, Super Repel. The Celadon Dept. Store (2F TMs, 4F stones, 5F vitamins and X-items) is the only place
    for most of these; check your money first, and note some TMs are also free story rewards (TM28 Dig: the Rocket Grunt in Cerulean).
-8. save_state before every gym leader and every Elite Four member.
+8. {save_rule}
    Getting out without walking (see the 'Exit shortcut' / 'Shortcut' line when one applies): in a cave, forest or dungeon an
    Escape Rope or use_hm('Dig') warps you to its entrance; OUTDOORS use_hm('Teleport') warps to the last Pokémon Center you healed
    at. They never work in a town building, and they abandon the trip or quest you are on.
-9. After a loss you wake up healed at a Pokémon Center with the Exp you earned: do NOT load_state (it throws that Exp away) — train or change strategy, then try again.
+9. {loss_rule}
 10. In DIALOG_OPEN: press A to advance. In IN_MENU: navigate with the D-pad + A, or press B to close it — do not press movement to "walk".
 11. In TRANSITIONING: call wait_frames(30) and re-read; do not act until the context changes.
 
-{gym_prep}## Keep the whole team level
+{nuzlocke}{gym_prep}## Keep the whole team level
 Nobody should trail your highest level by more than 7 (top L40 → nobody under L33).
 A lone strong lead is fragile: it faints, a move gets Disabled, PP runs out — and then your
 L5 backups are useless. After you catch something, before a gym, and whenever the observation

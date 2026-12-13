@@ -2,7 +2,10 @@ from agent.skills.base import log_once
 from datetime import datetime
 from config import (endpoint_host, is_local_url, PER_SAVE_JOURNALS, START_NEW_GAME, RESUME, CHECKPOINT_EVERY, MODEL_NAME, TEMPERATURE, START_FROM_SAVE, START_FROM_STATE, SAVE_IN_PLACE, MAX_STEPS,
                     USE_VISION, BATTLE_STYLE, PROGRESS_PATH, MAX_LLM_CALLS, TOKEN_BUDGET,
-                    LLM_BASE_URL, MAX_WALL_SECONDS, LOG_LEVEL, STATUS_EVERY, RUN_GOAL)
+                    LLM_BASE_URL, MAX_WALL_SECONDS, LOG_LEVEL, STATUS_EVERY, RUN_GOAL, RUN_MODE, NUZLOCKE_OPTIONS)
+from knowledge.run_modes import HALL_OF_FAME, NUZLOCKE, NuzlockeOptions, rules_text
+from agent.nuzlocke import NuzlockeRun
+from memory.nuzlocke_ledger import NuzlockeLedger, new_run_id
 from game.memory_reader import LeafGreenReader
 from game.options import apply_battle_style
 from game.state import GameContext, GameState, StateDiff
@@ -109,7 +112,7 @@ class AgentRuntime:
 @dataclass
 class EpisodeResult:
     """Outcome of one run_episode() call — the eval scorecard for a scenario."""
-    reason:            str            # goal | max_steps | max_wall | max_llm_calls | token_budget | stalled | interrupted | error_budget | llm_error
+    reason:            str            # goal | nuzlocke_over | max_steps | max_wall | max_llm_calls | token_budget | stalled | interrupted | error_budget | llm_error
     passed:            bool           # goal predicate satisfied
     steps:             int
     llm_calls:         int
@@ -128,6 +131,8 @@ class EpisodeResult:
     dex_owned:         int = 0        # Kanto species caught at the end
     achievements:      int = 0        # RetroAchievements of the LeafGreen set unlocked here at the end (local tracking, #358)
     achievement_points: int = 0       # their points (of 781)
+    run_mode:          str = HALL_OF_FAME    # knowledge.run_modes
+    nuzlocke:          dict = field(default_factory=dict)    # a Nuzlocke's deaths, area encounters and why it ended
 
     @property
     def total_tokens(self) -> int:
@@ -288,13 +293,18 @@ def build_runtime(*, start_save: str = START_FROM_SAVE,
                   ltm_path: Optional[str] = None,
                   journal_path: Optional[str] = None,
                   fresh_session: bool = True,
-                  verbose: bool = True) -> Optional[AgentRuntime]:
+                  verbose: bool = True,
+                  run_mode: str = HALL_OF_FAME,
+                  nuzlocke_options: NuzlockeOptions = NuzlockeOptions()) -> Optional[AgentRuntime]:
     """Connect to the emulator, load the requested start point, and build every
     component the decision loop needs. Returns None if the emulator isn't ready; raises StartPointError if a requested
     start_state / start_save is missing or cannot be loaded (the run never falls back to a new game on its own).
 
     The battery save is file-backed (an in-game save rewrites the file), so `start_save` is booted from a throw-away COPY unless `save_in_place` is True —
     only a real play-through (main() with SAVE_IN_PLACE) asks for that. Evals, tests and scripted runs can never modify the save they start from (#464).
+
+    run_mode (knowledge.run_modes) is passed in, not read from the environment, so evals and tests are unaffected by the maintainer's .env; main() passes RUN_MODE. A Nuzlocke run starts from a new
+    game or resumes a Nuzlocke run (StartPointError otherwise).
 
     ltm_path / journal_path isolate persistent state — the eval harness points
     them at a scratch dir so a scenario never touches the real logs/progress.json.
@@ -356,6 +366,8 @@ def build_runtime(*, start_save: str = START_FROM_SAVE,
                 f"control ({where}) — may still be in the quest recap[/]")
 
     tilemap = TilemapReader(mgba)
+    # A Nuzlocke's ledger lives beside the real logs, not beside a per-save journal; an explicit ltm_path (evals, tests) keeps it in that scratch directory.
+    ledger_root = (Path(ltm_path).parent if ltm_path else Path(PROGRESS_PATH).parent) / "nuzlocke"
     # The journal belongs to the save/state we just loaded (memory.journals): an old fixture must not inherit the milestones of the newest run. Explicit paths (the eval
     # harness, tests) and a new game keep what they were given / the global journal.
     journal_origin, journal_src = "", (start_state or start_save) if not new_game else ""
@@ -368,6 +380,10 @@ def build_runtime(*, start_save: str = START_FROM_SAVE,
         backup = ltm.start_fresh()                  # stale milestones would make quest('new_game') say "already done" at the title
         say("[yellow]New game: the journal starts blank" + (f" (the old one is saved as {backup.name})" if backup else "") + "[/]")
     client  = AgentClient(mgba, reader, ltm)
+    client.run_mode = run_mode
+    client.nuzlocke = _start_mode(run_mode, ltm, reader, new_game, ledger_root, nuzlocke_options)
+    if client.nuzlocke:
+        say(f"[bold red]Nuzlocke run {client.nuzlocke.ledger.data['id']}[/] — {len(client.nuzlocke.ledger.deaths)} death(s) so far")
     from config import CONTEXT_TOKENS, MAX_TOKENS, prompt_token_budget
     if CONTEXT_TOKENS:
         say(f"[cyan]Context: {CONTEXT_TOKENS} tokens loaded − {MAX_TOKENS} reply cap → history is fitted to ~{prompt_token_budget()} prompt tokens[/]")
@@ -656,6 +672,14 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
     client.run_log = rlog
     events.configure(console if verbose else None, rlog, LOG_LEVEL)
     events.on_battle_end(lambda s: _record_battle(s, run, reader, ltm, journal))
+    nz = getattr(client, "nuzlocke", None)
+    if nz:
+        def _nuzlocke_battle_end(s):
+            client.nuzlocke_tick()
+            if s.get("outcome") == "lost" or s.get("wiped"):       # a loss inside a skill: the party is already healed again, so the HP can't say it
+                for line in nz.end(f"blackout — lost to {s.get('foe_name') or 'the foe'}"):
+                    events.emit("nuzlocke", line)
+        events.on_battle_end(_nuzlocke_battle_end)
     ckpt = None
     if getattr(rlog, "dir", None) and hasattr(mgba, "save_state_file"):      # (also with CHECKPOINT_EVERY=0: the run's final state below is always saved)
         from memory.checkpoints import CheckpointManager
@@ -693,6 +717,8 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
             milestones=list(ltm.data.get("milestones", [])),
             stuck_ratio=round(run.stuck_ticks / run.decision_ticks, 3) if run.decision_ticks else 0.0,
             goal_desc=goal_desc,
+            run_mode=getattr(client, "run_mode", HALL_OF_FAME),
+            nuzlocke=({"over": nz.over, "deaths": nz.ledger.deaths, "areas": nz.ledger.data["areas"]} if nz else {}),
             post_game_steps=run.post_game_steps, dex_owned=int(ltm.data.get("dex_owned", 0) or 0),
             achievements=int(ltm.data.get("achievements", 0) or 0), achievement_points=int(ltm.data.get("achievement_points", 0) or 0),
         )
@@ -724,6 +750,16 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
                         console.print(f"[yellow]Stopping — stalled: {why}[/]")
                     ltm.save()
                     return _result("stalled", False, state)
+
+            poll = getattr(client, "poll_state", None)
+            if poll:
+                poll()
+            if nz:
+                if nz.over:                                   # before the whiteout handling below: there is no comeback to play out
+                    if verbose:
+                        console.print(f"[red bold]NUZLOCKE OVER — {nz.over}. {_run_summary(client, run.step_count)}[/]")
+                    ltm.save()
+                    return _result("nuzlocke_over", False, state)
 
             hit = _guard_stop(run, client, wall_deadline, max_steps)
             if hit:                                   # before ANY `continue` path below can skip the caps
@@ -824,7 +860,7 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
             obs = build_observation(state=state, diff=diff, in_battle=in_battle,
                                     run=run, reader=reader, tilemap=tilemap,
                                     ltm=ltm, stm=stm, map_key=map_key,
-                                    trip=getattr(client, "_trip", None), grind=getattr(client, "_grind_run", None))
+                                    trip=getattr(client, "_trip", None), grind=getattr(client, "_grind_run", None), nuzlocke=nz)
             events.emit("note", f"OBS: {obs[:140]}", debug=True, log=False)
 
             # ── Blackout check ───────────────────────────────────────────────
@@ -844,7 +880,8 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
 
             # ── LLM decision step ────────────────────────────────────────────
             client.set_system(build_system_prompt(ltm, journal, state,
-                                                   current_enemy=run.current_enemy))
+                                                   current_enemy=run.current_enemy,
+                                                   nuzlocke=rules_text(nz.options) if nz else ""))
             screenshot = client.capture_screenshot() if USE_VISION else None
             reasoning, actions = client.step(obs, screenshot)
             if actions:
@@ -937,7 +974,7 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
 
 # Process exit status by EpisodeResult.reason. 0 = the goal, or a cap the operator asked for (MAX_STEPS / MAX_LLM_CALLS / TOKEN_BUDGET / MAX_WALL_SECONDS: a bounded smoke run
 # that reaches its bound is a success). 1 = the run broke (stalled, error budget, the LLM endpoint refused). 2 = it could not start (see StartPointError). 130 = Ctrl-C.
-EXIT_CODES = {"goal": 0, "max_steps": 0, "max_llm_calls": 0, "token_budget": 0, "max_wall": 0,
+EXIT_CODES = {"goal": 0, "max_steps": 0, "nuzlocke_over": 0, "max_llm_calls": 0, "token_budget": 0, "max_wall": 0,
               "stalled": 1, "error_budget": 1, "llm_error": 1, "interrupted": 130}
 
 
@@ -972,6 +1009,30 @@ def _cleared_this_run(ltm):
     return lambda _s, l: not had and "hall_of_fame" in l.data.get("milestones", [])
 
 
+def _start_mode(run_mode: str, ltm, reader, new_game: bool, ledger_root: Path, options: NuzlockeOptions) -> Optional[NuzlockeRun]:
+    """Tie the journal to the run's mode and, for a Nuzlocke, open its ledger. A Nuzlocke cannot be entered or left mid-game: its first encounters and deaths would be unknown (entering), or
+    forgotten (leaving). hall_of_fame and completionist differ only in where they stop, so a journal moves freely between them."""
+    saved = "" if new_game else ltm.data.get("run_mode", "")
+    if saved == NUZLOCKE and run_mode != NUZLOCKE:
+        raise StartPointError(f"this journal belongs to a Nuzlocke run: set RUN_MODE=nuzlocke to resume it (RUN_MODE is {run_mode})")
+    if run_mode == NUZLOCKE and not new_game and saved != NUZLOCKE:
+        raise StartPointError("a Nuzlocke run starts from a new game (START_NEW_GAME=true) or resumes a Nuzlocke run (RESUME=latest)")
+    if run_mode != NUZLOCKE:
+        ltm.data["run_mode"] = run_mode
+        ltm.save()
+        return None
+    run_id = new_run_id() if new_game else ltm.data.get("nuzlocke_id", "")
+    if not new_game and not (run_id and (ledger_root / f"{run_id}.json").is_file()):
+        raise StartPointError(f"the ledger of this Nuzlocke run is missing ({ledger_root}): without it the dead would return, so the run cannot be resumed")
+    ledger = NuzlockeLedger(run_id, ledger_root)
+    if ledger.over:
+        raise StartPointError(f"this Nuzlocke run is over ({ledger.over}): start a new game")
+    ledger.save()
+    ltm.data.update(run_mode=run_mode, nuzlocke_id=run_id)
+    ltm.save()
+    return NuzlockeRun(reader, ledger, options)
+
+
 def _completion_goal(rt):
     """Goal predicate for RUN_GOAL=completion: the Hall of Fame, the whole Kanto Pokédex and every side quest (knowledge.completion.reached). Evaluated from the live game
     each tick; any unreadable value counts as 'not yet', so a read hiccup never ends a run early."""
@@ -990,7 +1051,8 @@ def _completion_goal(rt):
 def main():
     try:
         resume = _resume_state()
-        rt = build_runtime(verbose=True, save_in_place=SAVE_IN_PLACE, **({"start_state": resume} if resume else {}))
+        rt = build_runtime(verbose=True, save_in_place=SAVE_IN_PLACE, run_mode=RUN_MODE, nuzlocke_options=NUZLOCKE_OPTIONS,
+                           **({"start_state": resume, "new_game": False} if resume else {}))     # RESUME outranks a START_NEW_GAME left in .env
     except StartPointError as e:
         console.print(f"[red bold]Cannot start: {e}[/]")
         sys.exit(2)
@@ -998,7 +1060,7 @@ def main():
         sys.exit(1)
     from memory.run_log import RunLog
     rlog = RunLog(PROGRESS_PATH.parent / "runs")
-    rlog.write_meta(model=MODEL_NAME, backend="native", run_goal=RUN_GOAL, max_steps=MAX_STEPS,
+    rlog.write_meta(model=MODEL_NAME, backend="native", run_mode=RUN_MODE, run_goal=RUN_GOAL, max_steps=MAX_STEPS,
                     max_llm_calls=MAX_LLM_CALLS, token_budget=TOKEN_BUDGET,
                     start_from_save=START_FROM_SAVE, use_vision=USE_VISION,
                     temperature=TEMPERATURE, started=time.strftime("%Y-%m-%d %H:%M:%S"))

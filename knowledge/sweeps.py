@@ -18,6 +18,18 @@ VANISH_WHEN = {
 MAP_AREA = {m: area for area, d in AREAS.items() for m in d["maps"]}      # (bank, id) -> area name (a map belongs to at most one named area)
 
 
+# The Gym trainers per badge bit. Beating a Leader runs `set_gym_trainers`, which sets EVERY one of that Gym's trainer flags, fought or not, so after the badge the flag no longer says who was
+# fought. (Pewter's one trainer is not a swept area of its own; its flag is TRAINER_CAMPER_LIAM's.)
+GYM_TRAINER_FLAGS: dict[int, tuple[int, ...]] = {0: (1422,), **{bit: tuple(AREAS[f"{town} Gym"]["trainers"]) for bit, town in
+                                                              enumerate(("Cerulean", "Vermilion", "Celadon", "Fuchsia", "Saffron", "Cinnabar", "Viridian"), start=1)}}
+ALL_GYM_TRAINER_FLAGS = frozenset(f for flags in GYM_TRAINER_FLAGS.values() for f in flags)
+
+
+def gym_trainers_beaten_now(badge_bits: int, flag_set) -> set[int]:
+    """Gym trainer flags that are set while their Gym's badge is NOT yet held: those trainers were really fought (the Leader sets the badge before `set_gym_trainers`, in the same frame)."""
+    return {f for bit, flags in GYM_TRAINER_FLAGS.items() if not badge_bits >> bit & 1 for f in flags if flag_set(f)}
+
+
 def area_of_map(map_key) -> str | None:
     return MAP_AREA.get(tuple(map_key))
 

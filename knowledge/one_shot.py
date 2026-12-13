@@ -40,8 +40,8 @@ def gentlest_move(move_names, pp, power) -> str:
 
 
 def protocol(species_id: int, hp: int, max_hp: int, balls: dict, setup_hint: str = "", chip: str = "", asleep_or_para: bool = False, slot: int = SAVE_SLOT, map_key=None,
-             shiny: bool = False, species_name: str = "") -> str:
-    """The ONE-SHOT block for the battle observation, or '' for any other foe."""
+             shiny: bool = False, species_name: str = "", retry: bool = True) -> str:
+    """The ONE-SHOT block for the battle observation, or '' for any other foe. `retry` False (a Nuzlocke): there is no state to load."""
     if not is_one_shot(species_id, map_key, shiny) or not max_hp or hp <= 0:
         return ""                                            # not one of them, or it already fainted (nothing left to protect)
     name = one_shot_name(species_id, map_key, species_name, shiny)
@@ -51,9 +51,9 @@ def protocol(species_id: int, hp: int, max_hp: int, balls: dict, setup_hint: str
     head = ((f"✨ SHINY {species_name or 'Pokémon'}! A 1-in-8192 find — it must be CAUGHT whatever its species or level (even one you own or 'not worth a ball'): "
              "do NOT knock it out, flee, or let it flee. ") if shiny else f"ONE-SHOT: {name} appears once — do NOT knock it out or let it flee. ")
     head += (f"The battle-start state is saved in slot {slot}: if it faints or runs, "
-             f"load_state({slot}) and try again, more gently.")
+             f"load_state({slot}) and try again, more gently.") if retry else "There is NO second try: weaken it with care."
     if not ball:
-        return head + " You have no Poké Balls: load_state, buy Ultra Balls (shop), and come back."
+        return head + (" You have no Poké Balls: load_state, buy Ultra Balls (shop), and come back." if retry else " You have no Poké Balls.")
     if frac <= RED:
         step = (f"It is in the red ({hp}/{max_hp}): STOP attacking. " + ("It is already asleep / paralysed — " if asleep_or_para else "A status move first if you have one, then ")
                 + f"throw {ball} with catch().")

@@ -21,6 +21,11 @@ Booleans accept `true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off` (any case). A va
 
 | Variable | Default | Description |
 |---|---|---|
+| `RUN_MODE` | `hall_of_fame` | What kind of run. `hall_of_fame` = the story. `completionist` = the same as `RUN_GOAL=completion`. `nuzlocke` = the story under [Nuzlocke rules](#nuzlocke-runs), enforced by the harness. Any other value stops startup, as does `RUN_GOAL=completion` together with another mode. |
+| `NUZLOCKE_DUPES` | `true` | Nuzlocke only: a species whose evolution line is already caught does not use up the area (and cannot be caught there). |
+| `NUZLOCKE_SHINY` | `true` | Nuzlocke only: a shiny may always be caught. |
+| `NUZLOCKE_LEVEL_CAP` | `false` | Nuzlocke only: no Pokémon above the next Gym Leader's strongest (the Champion's after eight badges) may go into that fight; `grind(level)` above the cap is refused. |
+| `NUZLOCKE_BATTLE_ITEMS` | `true` | Nuzlocke only: `false` = no Bag items in battle except Poké Balls. |
 | `RUN_GOAL` | `hall_of_fame` | When a run is done. `hall_of_fame` = the Hall of Fame is recorded (bounded runs, evals). `completion` = keep playing past it until the completion target (the Kanto Pokédex, 151 caught, and every side quest) is reached — or a budget (`MAX_STEPS`, `TOKEN_BUDGET`, `MAX_WALL_SECONDS`, …) ends the run. After the Hall of Fame the observation carries a POST-GAME line (information only). The end record has `post_game_steps` and `dex_owned`. |
 | `MAX_STEPS` | `0` | Stop after N decision steps (`0` = until interrupted). |
 | `MAX_LLM_CALLS` | `0` | Stop after N chat-completion calls (`0` = unlimited). |
@@ -101,3 +106,23 @@ RESUME=latest python main.py
 | `130` | interrupted (Ctrl-C) |
 
 The stop reason is also in the run's `meta.json` and `run.jsonl` `end` record.
+
+## Nuzlocke runs
+
+`RUN_MODE=nuzlocke` starts from `START_NEW_GAME=true`, or resumes a Nuzlocke run (`RESUME=latest`). It cannot be switched on or off in the middle of a game.
+
+The harness enforces these; the model is told them and makes every battle decision itself.
+
+- Only the first wild Pokémon met in each area may be caught, counted from the first Poké Balls. An area is what the game's region map calls a place, so every floor of Mt. Moon is one area. No code flees or auto-fights a catchable encounter.
+- Gifts and one-off static Pokémon (Snorlax, the legendaries, the roamer) use up no area.
+- A fainted Pokémon is dead. `heal()` moves it to the graveyard (the last PC box) before the nurse, it cannot be withdrawn or revived, and Mom's free heal is not used.
+- Every catch needs a nickname.
+- A blackout ends the run (`nuzlocke_over`).
+- `save_state`, `load_state` and `link_trade` are not offered.
+- The Elite Four's level wall is advice (once), since deaths can put it out of reach.
+
+For the traditional "set" battle style add `BATTLE_STYLE=set`.
+
+The areas used and the deaths are kept in `logs/nuzlocke/<run id>.json`, apart from the journal and the checkpoints, so resuming an older checkpoint undoes neither. If that file is missing the run cannot be resumed.
+
+Not handled: if every Pokémon that can learn a required HM is dead, the run is not detected as stuck. The level cap is checked at `challenge_leader`, the gym quests, `grind(level)` and the League's door, not when the Leader is talked to with button presses.
