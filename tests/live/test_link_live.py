@@ -16,10 +16,10 @@ needs_link = pytest.mark.skipif(not (link.available() and os.path.exists(ROM)), 
 @needs_link
 def test_two_linked_cores_run_in_lockstep_without_deadlock():
     with link.TwoCoreLink(ROM) as pair:
-        for _ in range(12):                                       # many short runs: the thread handoff is where a deadlock would show
+        for i in range(12):                                       # many short runs: the thread handoff is where a deadlock would show
             pair.run(100, timeout_ms=15000)
-        a, b = pair.frame_counters()
-        assert min(a, b) >= 1200 and abs(a - b) < 60              # a shared frame target: the counters stay together (a core may run a few frames on while its partner finishes a transfer)
+            a, b = pair.frame_counters()
+            assert min(a, b) >= 100 * (i + 1) and abs(a - b) <= 8, (i, a, b, "old build? python -m game._mgba_link_build")   # after EVERY run: the leading core waits after 4 frames (LEAD in _mgba_link_build), so a lead cannot add up
         assert pair.sio_modes() == [2, 2]                         # the game's own boot code selected the multi-player (link cable) mode on both
 
 
