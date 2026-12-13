@@ -1,6 +1,6 @@
-"""Run quest('sweep <area>') over pre-League areas on the real game and report what is left (no model, no cost).
+"""Run quest('sweep <area>') over sweep areas on the real game and report what is left (no model, no cost).
 
-    python tools/check_area_sweeps.py                       # every pre-League area (about half an hour)
+    python tools/check_area_sweeps.py                       # every area (about half an hour)
     python tools/check_area_sweeps.py "Silph Co." "Routes 19-21"
     python tools/check_area_sweeps.py --verbose "Victory Road"
 
@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("areas", nargs="*", help="area names (default: every pre-League area)")
+    parser.add_argument("areas", nargs="*", help="area names (default: every area)")
     parser.add_argument("--live-dir", default=str(ROOT / "saves" / "live"))
     parser.add_argument("--verbose", action="store_true", help="print every call's answer")
     args = parser.parse_args()

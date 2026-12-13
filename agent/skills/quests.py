@@ -69,6 +69,11 @@ class QuestMixin:
                "tea": self._has_tea()}
         # still inside the hideout: quest('rocket_hideout') walks you out
         out["rocket_hideout"] = self._has_silph_scope() and tuple(self.reader.read_current_map()) not in HIDEOUT_MAPS
+        # the Sevii chain: the game's flags come before the story's last step (the island visited ≠ the detour over; Lostelle found ≠ home; the Ruby held ≠ delivered)
+        out["sevii_one_island"] = self._sevii_detour_done()
+        out["berry_forest"] = self._lostelle_done()
+        out["sevii_ruby"] = self._rainbow_pass_held()
+        out["sevii_sapphire"] = self._sapphire_done()
         return out
 
     def _tm_shop_note(self) -> str:
@@ -167,7 +172,7 @@ class QuestMixin:
         from agent import objectives as read
         from knowledge import objectives
         try:
-            objs = read.read(self.reader, self.ltm)
+            objs = read.read(self.reader, self.ltm, hidden=self._completion_run())
             caught = len(self.reader.read_dex_owned_ids())
         except Exception:
             log_once("quests._todo", "quests._todo: tolerated failure")
@@ -292,6 +297,9 @@ class QuestMixin:
                 "poke_flute": self._get_poke_flute, "snorlax": self._get_snorlax, "snorlax_16": self._get_snorlax_16,
                 "pokemon_mansion": self._get_secret_key, "silph_co": self._get_silph_co,
                 "victory_road": self._get_victory_road, "elite_four": self._get_elite_four,
+                "sevii_one_island": self._get_sevii_one_island, "berry_forest": self._get_berry_forest, "national_dex": self._get_national_dex,
+                "sevii_ruby": self._get_sevii_ruby, "sevii_sapphire": self._get_sevii_sapphire, "network_machine": self._get_network_machine,
+                "icefall_cave": self._get_icefall_cave, "tanoby_ruins": self._get_tanoby_ruins,
                 "flash": self._get_flash, "fly": self._get_fly, "dig": self._get_dig, "hitmon": self._get_hitmon, "copycat": self._get_copycat,
                 "magikarp": self._get_magikarp, "eevee": self._get_eevee, "old_amber": self._get_old_amber, "mt_moon_fossil": self._get_mt_moon_fossil, "itemfinder": self._get_itemfinder, "exp_share": self._get_exp_share,
                 "old_rod": lambda a: self._get_rod("old", a), "good_rod": lambda a: self._get_rod("good", a),

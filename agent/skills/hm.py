@@ -1,6 +1,6 @@
 """HM field use: Surf (water), Cut (trees), Rock Smash (rocks), Strength (boulders).
 
-All four are "face the thing, press A, answer YES" in FRLG: the game itself checks that a party
+All of them are "face the thing, press A, answer YES" in FRLG: the game itself checks that a party
 Pokémon knows the move and that the badge is held, and says so if not. The driver does the
 approach/facing, answers the prompt (MenuDriver) and CONFIRMS the outcome (surfing flag set /
 the object despawned), like every other skill. Teaching an HM is teach_move (agent/skills/tmhm.py); Fly / Flash (party
@@ -20,7 +20,9 @@ _HMS = {
     "strength": (70, "Strength"),
     "flash": (148, "Flash"), "fly": (19, "Fly"),
     "dig": (91, "Dig"), "teleport": (100, "Teleport"),
+    "waterfall": (127, "Waterfall"),
 }
+MB_WATERFALL = 0x13
 # Moves that appear in the party sub-menu, in the game's own order (party_menu.h sFieldMoves).
 _FIELD_MOVE_IDS = (148, 15, 19, 70, 57, 249, 127, 100, 91, 208, 135, 230)
 # Fly destinations: name -> ((map bank, id), region-map grid cell (x, y), world-map flag).
@@ -29,8 +31,8 @@ _OBJECT_GFX = {"Cut": Addr.OBJ_GFX_CUT_TREE, "Rock Smash": Addr.OBJ_GFX_ROCK_SMA
 
 
 # Badge bit (read_badges()[1]) each field move needs outside battle (party_menu.c: FLAG_BADGE01_GET + the field-move index; Surf's prompt: field_control_avatar.c).
-_HM_BADGE_BIT = {"Flash": 0, "Cut": 1, "Fly": 2, "Strength": 3, "Surf": 4, "Rock Smash": 5}
-_HM_BADGE_NAME = {"Flash": "Boulder", "Cut": "Cascade", "Fly": "Thunder", "Strength": "Rainbow", "Surf": "Soul", "Rock Smash": "Marsh"}
+_HM_BADGE_BIT = {"Flash": 0, "Cut": 1, "Fly": 2, "Strength": 3, "Surf": 4, "Rock Smash": 5, "Waterfall": 6}
+_HM_BADGE_NAME = {"Flash": "Boulder", "Cut": "Cascade", "Fly": "Thunder", "Strength": "Rainbow", "Surf": "Soul", "Rock Smash": "Marsh", "Waterfall": "Volcano"}
 
 
 class HMMixin:
@@ -74,7 +76,7 @@ class HMMixin:
     def _use_hm(self, name: str) -> str:
         key = str(name).strip().lower()
         if key not in _HMS:
-            return (f"'{name}' isn't supported. Field moves here: Surf, Cut, Rock Smash, Strength, Flash, Dig, Teleport "
+            return (f"'{name}' isn't supported. Field moves here: Surf, Cut, Rock Smash, Strength, Flash, Waterfall, Dig, Teleport "
                     f"(Fly is fly_to).")
         move_id, label = _HMS[key]
         if self.reader.detect_context() != GameContext.OVERWORLD:
@@ -92,6 +94,8 @@ class HMMixin:
                     f"(teaching it is fine; it works once you win that badge).")
         if label == "Flash":
             return self._flash()
+        if label == "Waterfall":
+            return self._waterfall()
         if label == "Fly":
             return "Use fly_to('<town>') — Fly needs a destination."
         if label in ("Dig", "Teleport"):
@@ -105,6 +109,25 @@ class HMMixin:
             finally:
                 self._surf_active = False
         return self._use_on_object(label)
+
+    def _waterfall(self) -> str:
+        """Climb the waterfall straight ahead of a surfing player (the game only offers it facing north): face it, press A, answer YES."""
+        px, py = self.reader.read_player_pos()
+        self.tilemap.refresh()
+        if not self._surfing() or self.tilemap.metatile_behavior(px, py - 1) != MB_WATERFALL:
+            return "Waterfall climbs a fall from the water directly below it: use_hm('Surf'), walk_to the tile just under the falls, then use_hm('Waterfall')."
+        self.mgba.tap("Up")
+        self.mgba.tick(8)
+        self.mgba.tap("A")
+        self.mgba.tick(40)
+        # The Yes/No opens on YES and the climb plays itself: A turns the text over, takes the YES and is ignored during the climb
+        for _ in range(60):
+            if self.reader.detect_context() == GameContext.OVERWORLD:
+                break
+            self.mgba.tap("A")
+            self.mgba.tick(30)
+        x, y = self.reader.read_player_pos()
+        return f"Climbed the waterfall to ({x},{y})." if y < py else "The waterfall wasn't climbed — try use_hm('Waterfall') again."
 
     # ── party sub-menu field moves (Flash, Fly) ─────────────────────────────
     def _party_field_move(self, move_id: int, who: str = "") -> str | None:
@@ -261,6 +284,15 @@ class HMMixin:
         return f"Selected {key.title()} but didn't arrive (map {self.reader.read_current_map()})."
 
     # ── Surf ────────────────────────────────────────────────────────────────
+    def _same_water(self, a: tuple, b: tuple, land: list, w: int, h: int) -> bool:
+        """Do the two (shore tile, direction into the water) spots open onto the same body of water? Unknown reads as yes, which keeps the nearest shore."""
+        from game.pathfinding import find_path
+        both = self.tilemap.passable_grid(surf=True)[0]
+        if both is None:
+            return True
+        start, goal = ((x + self._MOVE_DELTA[d][0], y + self._MOVE_DELTA[d][1]) for (x, y), d in (a, b))
+        return find_path(start, goal, lambda x, y: both[y][x] and not land[y][x], w, h) is not None
+
     def _surf(self) -> str:
         if self._surfing():
             return "Already surfing."
@@ -285,6 +317,9 @@ class HMMixin:
                         spots.append((abs(x - px) + abs(y - py), (x, y), face, here is not None and here.elevation == 3))
                         break
         nearest = sorted(spots)[:6]
+        if self._surf_prefer and nearest and not self._same_water(nearest[0][1:3], self._surf_prefer, grid, w, h):
+            tile, face = self._surf_prefer               # the nearest water is another body than the one the route crosses: board where the route does
+            nearest = [(0, tile, face, True)] + [sp for sp in nearest if sp[1:3] != (tile, face)]
         # The game only offers Surf from elevation-3 land (IsPlayerFacingSurfableFishableWater). Seafoam B4F's raised floor is elevation 4 almost everywhere, so its nearest shores never
         # show the prompt: once the nearest six fail, try the elevation-3 shores (a Victory Road / Route 23 crossing never gets here — its nearest shore works, exactly as before).
         extra = [sp for sp in sorted(spots) if sp[3] and sp not in nearest][:6]

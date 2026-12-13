@@ -129,10 +129,11 @@ SCENARIOS += [
         name="post_game_national_dex",
         goal=goals.has_milestone("national_dex"),
         max_steps=600,
-        xfail="needs 60 species caught and One Island (the Sevii Islands) visited; nothing scripts either yet (#357, #360)",
+        run_mode="completionist",
+        xfail="needs 39 more species caught and the Sevii Islands reached; the Sevii part is scripted now, but no model run has passed this yet",
         start_state=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "saves", "live", "post_hof.ss1"),
-        notes="Pallet Town after the Hall of Fame and the credits (21 species caught). With RUN_GOAL=completion the model is told what is left; the National Pokédex needs 60 caught, "
-              "the Sevii Islands reached and a talk with Prof. Oak. Measures how far a post-game run gets with no scripted help.",
+        notes="Pallet Town after the Hall of Fame and the credits (21 species caught). A completionist run: the National Pokédex needs 60 caught, One Island reached "
+              "(quest('sevii_one_island')) and a talk with Prof. Oak (quest('national_dex')). The catching is the model's.",
     ),
 ]
 SCENARIOS += [
@@ -157,7 +158,8 @@ SCENARIOS += [
         name="achievements_post_game_points",
         goal=goals.achievement_points_at_least(450),
         max_steps=1500,
-        xfail="most of the remaining points are area sweeps and Sevii quests nothing scripts end to end yet (#358, #366)",
+        run_mode="completionist",
+        xfail="the area sweeps and the Sevii quests are scripted now, but no model run has passed this yet",
         start_state=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "saves", "live", "post_hof.ss1"),
         notes="Pallet Town after the Hall of Fame: how many of the set's 781 points a post-game run reaches with quest('achievements') as its checklist.",
     ),

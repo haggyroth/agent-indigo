@@ -163,7 +163,7 @@ def _objective_line(t: Tick) -> list[str]:
         return []
     from agent import objectives as read
     from knowledge import objectives
-    line = objectives.here_line(read.read(t.reader, t.ltm, achievements=False))
+    line = objectives.here_line(read.read(t.reader, t.ltm, achievements=False, hidden=True))
     if line == t.run.todo_sig:
         return []
     t.run.todo_sig = line
@@ -692,6 +692,11 @@ def _field(t: Tick) -> list[str]:
     if balls:
         where = ", ".join(f"({x},{y})" for x, y in balls[:5])
         out.append(f"Items on the ground: item ball(s) at {where} — call pick_up_items() to collect them before leaving.")
+    if t.run_mode == COMPLETIONIST:
+        from knowledge import sweeps
+        buried = len(sweeps.open_hidden(t.here, t.reader.read_flag))
+        if buried:
+            out.append(f"Hidden items here: {buried} not yet found — pick_up_items() collects them.")
     direction = get_travel_direction(state)
     if direction:
         passable = tm.passable_directions(state.player_x, state.player_y)

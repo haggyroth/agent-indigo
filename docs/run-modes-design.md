@@ -1,6 +1,6 @@
 # Run modes — design (2026-12-12)
 
-Status: phases 0 and 1 are built (problems 2-3 and the Nuzlocke mode), except one full Nuzlocke run with a model. Phase 2 is built (problem 1, the objective list, the gym order rule, the pre-League sweeps); no completionist run with a model has been made. Phases 3 and 4 are not started.
+Status: phases 0 and 1 are built (problems 2-3 and the Nuzlocke mode), except one full Nuzlocke run with a model. Phase 2 is built (problem 1, the objective list, the gym order rule, the pre-League sweeps); no completionist run with a model has been made. Phase 3 is built (problems 4-5: the Sevii drivers and hidden items); the post-game evals stay marked as expected to fail until a model run passes them. Phase 4 is not started.
 
 Goal: pick the kind of run in `.env`. Today the only full run is "reach the Hall of Fame".
 
@@ -89,8 +89,8 @@ A Nuzlocke run must start from `START_NEW_GAME=true` or resume an earlier Nuzloc
 1. **A reachable target.** Add the missing lines and Mew to the partner, so 151 can be reached.
 2. **One objective list.** Areas, Pokédex, quests and achievements in one place: what is open here, and what is lost by moving on (the set has 24 missable achievements).
 3. **Order rules.** Fight a gym's trainers before its Leader.
-4. **Missing drivers.** Guide-only today: One Island, Ruby, Sapphire, Network Machine, National Dex, Berry Forest, Icefall Cave, Tanoby Ruins.
-5. **Hidden items.** `pick_up_items` only takes the ones judged worthwhile.
+4. **Sevii drivers** (built): One Island, Ruby, Sapphire, Network Machine, National Dex, Berry Forest, Icefall Cave and Tanoby Ruins each have a `quest()` script (`agent/skills/sevii.py`). Battles, and teaching HM07 Waterfall, stay with the model. The sweep also clears the four far islands and Cerulean Cave.
+5. **Hidden items** (built): in this mode `pick_up_items` and `quest('sweep …')` take every one, read from the game's flags. The few underfoot need the Itemfinder, the Game Corner's coins the Coin Case. Other modes still take only the worthwhile ones.
 6. **Long tail.** The roaming beast, the 4 achievements with no check, the Pokédex sources past Kanto.
 
 Expect most of the effort and the bugs after the Hall of Fame: the `post_game_national_dex` eval is still marked as expected to fail. A run like this is also many times longer, and costlier, than a story run.

@@ -32,10 +32,11 @@ class Game(NamedTuple):
     fought: frozenset = frozenset()          # Gym trainers this run really fought (the Leader's script marks the rest beaten)
     achievements: dict = {}                  # {id: 'yes' | 'probably' | 'no' | 'unknown'}
     quests: tuple = ()                       # (key, title, where) of the side quests open now
+    hidden: bool = False                     # hidden items count too (a completionist run)
 
 
 class Objective(NamedTuple):
-    kind: str                                # 'area' | 'catch' | 'quest' | 'achievement'
+    kind: str                                # 'area' | 'hidden' | 'catch' | 'quest' | 'achievement'
     name: str
     left: str                                # what is still to do
     call: str = ""                           # the call that does it
@@ -78,7 +79,8 @@ def area_objective(area: str, g: Game) -> Objective | None:
     beaten = (lambda f: f in g.fought) if bit is not None else g.flag            # a Gym's flags stop meaning "fought" once the Leader is beaten
     trainers = [f for f in d["trainers"] if not beaten(f)]
     items = [f for f in d["items"] if not g.flag(f)]
-    if not trainers and not items:
+    buried = [f for f in d["hidden"] if not g.flag(f)] if g.hidden else []
+    if not trainers and not items and not buried:
         return None
     loses, lost, gone = "", False, 0
     if bit is not None:
@@ -95,7 +97,7 @@ def area_objective(area: str, g: Game) -> Objective | None:
                 gone += len(at_risk)
             else:
                 loses = sweeps.VANISH_WHEN[name].split(" — ")[0]
-    left = ", ".join(_count(len(v), noun) for v, noun in ((trainers, "trainer"), (items, "item")) if v)
+    left = ", ".join(_count(len(v), noun) for v, noun in ((trainers, "trainer"), (items, "item"), (buried, "hidden item")) if v)
     if not left and gone:                                            # only the vanished trainers were left
         lost, left, loses = True, _count(gone, "trainer"), "they left"
     here = sweeps.area_of_map(g.here) == area or (bit is not None and tuple(g.here) in (GYM_TOWNS[bit], GYM_MAPS[bit]))
@@ -119,6 +121,9 @@ def catch_here(g: Game) -> list:
 
 def objectives(g: Game) -> list:
     out = [o for area in AREAS if (o := area_objective(area, g))]
+    if g.hidden:                                                      # maps no named area covers: a sweep never goes there
+        out += [Objective("hidden", MAP_NAMES.get(m) or f"map {m}", _count(n, "hidden item"), "pick_up_items()", tuple(g.here) == m)
+                for m, n in sweeps.hidden_outside_areas(g.flag)]
     if (wild := catch_here(g)):
         out.append(Objective("catch", MAP_NAMES.get(tuple(g.here)) or "this map", ", ".join(n + ("" if m == "grass" else f" ({m})") for n, m in wild), "", True))
     town = MAP_NAMES.get(tuple(g.here), "")
@@ -172,12 +177,12 @@ def listing(objs: list, show_all: bool = False, limit: int = 8) -> str:
 
 def here_line(objs: list, limit: int = 3) -> str:
     """The observation's line: what is open here and what a step onward would lose; '' when there is nothing."""
-    here = [o for o in objs if o.here and not o.lost and o.kind in ("area", "catch", "quest")]
+    here = [o for o in objs if o.here and not o.lost and o.kind in ("area", "hidden", "catch", "quest")]
     if not here:
         return ""
     bits = []
     for o in here[:limit]:
-        if o.kind == "area":
+        if o.kind in ("area", "hidden"):
             bits.append(f"{o.name} {o.left}" + (f" — GONE once {o.loses}" if o.loses else ""))
         elif o.kind == "catch":
             bits.append(f"uncaught here: {o.left}")

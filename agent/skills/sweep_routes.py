@@ -1,5 +1,5 @@
 """How quest('sweep <area>') gets next to a target the ordinary walker and go_to cannot reach: Silph Co.'s card-key doors and teleport pads, the
-Pokémon Mansion's statue switch, Victory Road's boulders, the Rocket Hideout's lift and Mt. Ember's Summit Path. The first four use the planner the story quest for that dungeon already runs on
+Pokémon Mansion's statue switch, Victory Road's boulders, the Rocket Hideout's lift, Mt. Ember's Summit Path and the ladders and thin ice of Cerulean Cave and Icefall Cave (knowledge.cave_route). The first four use the planner the story quest for that dungeon already runs on
 (knowledge.silph_route / mansion_route / vr_route, agent.skills.hideout); the sweep only supplies the goal: a tile beside the item ball or trainer.
 
 `_sweep_route` returns None where the ordinary travel is enough, else (status, target, note):
@@ -11,7 +11,7 @@ Pokémon Mansion's statue switch, Victory Road's boulders, the Rocket Hideout's 
 """
 from agent.skills.mansion import FLAG_SWITCH_STATE, MANSION_1F
 from game.state import GameContext
-from knowledge import mansion_route, silph_route, vr_route
+from knowledge import cave_route, mansion_route, silph_route, vr_route
 from knowledge.mansion_data import FLOORS as MANSION_FLOORS
 from knowledge.silph_data import FLOORS as SILPH_FLOORS
 from knowledge.vr_data import FLOORS as VR_FLOORS
@@ -29,7 +29,7 @@ class SweepRoutesMixin:
     def _sweep_route(self, area: str, targets: list, target: tuple, call: str):
         router = {"Silph Co.": self._route_silph, "Pokémon Mansion": self._route_mansion,
                   "Victory Road": self._route_victory, "Rocket Hideout": self._route_hideout,
-                  "Kindle Road / Mt. Ember": self._route_ember}.get(area)
+                  "Kindle Road / Mt. Ember": self._route_ember, "Cerulean Cave": self._route_cave, "Four Island / Icefall Cave": self._route_cave}.get(area)
         return router(targets, target, call) if router else None
 
     def _route_travel(self, dest: tuple, call: str, target: tuple):
@@ -134,6 +134,8 @@ class SweepRoutesMixin:
 
     def _route_victory(self, targets: list, target: tuple, call: str):
         from agent.skills.victory import FLAG_HIDE_2F_BOULDER, STRENGTH_MOVE
+        if tuple(target[2]) not in VR_FLOORS:
+            return None                                                   # Route 23's own balls and hidden items: ordinary travel, out of the cave if need be
         if tuple(self.reader.read_current_map()) not in VR_FLOORS:
             return self._route_travel(vr_route.VR_1F, call, target)
         if not self._knows_move(STRENGTH_MOVE):
@@ -237,4 +239,45 @@ class SweepRoutesMixin:
             return "battle", target, ""
         if (tuple(self.reader.read_current_map()), tuple(self.reader.read_player_pos())) == before:
             return "no", target, f"no way up the Summit Path to the {kind} at ({x},{y}): {msg}"
+        return "moved", target, ""
+
+    # ── Cerulean Cave and Icefall Cave ─────────────────────────────────────────
+    def _route_cave(self, targets: list, target: tuple, call: str):
+        """Ladders and holes in the ice: take them one at a time until the target is on a part of a floor the walker can cross by itself."""
+        kind, _f, mp, x, y = target
+        here = tuple(self.reader.read_current_map())
+        cave = cave_route.cave_of(mp)
+        inside = cave_route.cave_of(here)
+        if inside and inside != cave:                                     # the target is outside: out by the front door first, from whatever floor we are on
+            goal_floor, goal = cave_route.entrance(inside), cave_route.way_out(inside)
+        elif cave is None:
+            return None
+        elif inside != cave:
+            return self._route_travel(cave_route.entrance(cave), call, target)
+        else:
+            goal_floor, goal = mp, (x, y)
+        pos = tuple(self.reader.read_player_pos())
+        broken = {(here, t) for t in self.tilemap.cracked_ice_tiles()}
+        leg = cave_route.leg(here, pos, goal_floor, goal, broken)
+        if leg == ():
+            return None                                                   # this floor, this side: the ordinary walk
+        cave = cave or inside
+        if leg is None:
+            return "no", target, f"no ladder or drop leads to the {kind} at ({x},{y}) in {cave}"
+        if not self._route_ready():
+            return self._route_stopped(target, "something on screen stopped the walk")
+        how, _floor, tile, button = leg
+        if how == "drop":
+            msg = self._sv_drop((tile, button), call, f"the {kind} at ({x},{y})")
+        else:
+            # A ladder fires on the step ONTO it (and a stairway on its arrow), so stand beside it first — also when we are on it, having just arrived by it.
+            dx, dy = {"Up": (0, -1), "Down": (0, 1), "Left": (-1, 0), "Right": (1, 0)}[button]
+            beside = (tile[0] - dx, tile[1] - dy)
+            msg = "" if pos == beside else self._walk_to(*beside)
+            if tuple(self.reader.read_current_map()) == here and tuple(self.reader.read_player_pos()) == beside:
+                self._take_warp(beside, tile, self.tilemap.warp_press(*tile), here)
+        if self.reader.detect_context() == GameContext.IN_BATTLE:
+            return "battle", target, ""
+        if (tuple(self.reader.read_current_map()), tuple(self.reader.read_player_pos())) == (here, pos):
+            return "no", target, f"stuck on the way to the {kind} at ({x},{y}) in {cave}: {msg}"
         return "moved", target, ""

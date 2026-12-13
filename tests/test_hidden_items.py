@@ -48,3 +48,34 @@ def test_hidden_pickups_are_marked_taken_when_collected_or_empty_but_not_when_un
     c2, _ = client({(15, 7): ("", "the item at (15,7) didn't respond"), (63, 2): ("Rare Candy", "")})
     assert c2._pick_hidden_here() == ["Rare Candy (hidden)"]
     assert sorted(c2.ltm.data["hidden_taken"]) == ["3/27/15/7", "3/27/63/2"]      # an empty tile is remembered too
+
+
+def test_every_hidden_item_of_an_area_has_a_tile():
+    from knowledge import sweeps
+    from knowledge.area_sweeps import AREAS
+    for area, d in AREAS.items():
+        assert sorted(f for f, *_ in sweeps.area_hidden(area)) == sorted(d["hidden"]), area
+
+
+def test_the_game_flags_say_what_still_lies_on_a_map():
+    from knowledge import sweeps
+    assert [(x, y, item) for _f, x, y, item, _u in sweeps.open_hidden((3, 47), lambda f: False) if item == "Pp Max"] == [(16, 28, "Pp Max")]
+    assert sweeps.open_hidden((3, 47), lambda f: True) == []
+    assert sum(1 for r in sweeps.open_hidden((10, 14), lambda f: False) if r[3] == "Coins") == 12
+    assert ((10, 14), 12) in sweeps.hidden_outside_areas(lambda f: False) and sweeps.hidden_outside_areas(lambda f: True) == []
+
+
+def test_hidden_items_join_the_objective_list_only_when_they_count():
+    from knowledge import objectives, sweeps
+    area = "Viridian Forest"
+    from knowledge.area_sweeps import AREAS
+    done = set(AREAS[area]["trainers"]) | set(AREAS[area]["items"])                 # everything but its two hidden items
+
+    def game(hidden):
+        return objectives.Game(flag=lambda f: f in done, var=lambda v: 0, badges=0, owned=frozenset(), here=(1, 0), hidden=hidden)
+
+    assert objectives.area_objective(area, game(False)) is None
+    assert objectives.area_objective(area, game(True)).left == "2 hidden items"
+    assert not [o for o in objectives.objectives(game(False)) if o.kind == "hidden"]
+    outside = [o for o in objectives.objectives(game(True)) if o.kind == "hidden"]
+    assert len(outside) == len(sweeps.hidden_outside_areas(lambda f: f in done)) and all(o.call == "pick_up_items()" for o in outside)

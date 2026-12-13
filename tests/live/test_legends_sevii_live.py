@@ -25,11 +25,10 @@ def test_quest_moltres_ferries_to_one_island_and_reaches_mt_ember(live):
     for _ in range(60):
         live.repel()
         out = c._execute("quest", json.dumps({"name": "moltres", "auto_trainers": False}))
+        if tuple(live.r.read_current_map()) == (1, 97):                        # MtEmber_Exterior — stop here: the summit holds Moltres, and _end_battle would knock it out
+            break
         if live.r.detect_context().name == "IN_BATTLE":
             _end_battle(live)
-            continue
-        if tuple(live.r.read_current_map()) == (1, 97):                        # MtEmber_Exterior
-            break
     assert tuple(live.r.read_current_map()) == (1, 97), out                    # ferried to Kindle Road, walked on, and reached Mt. Ember's exterior without a crash
 
 

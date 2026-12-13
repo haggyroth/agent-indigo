@@ -72,6 +72,7 @@ def completionist_text() -> str:
         "- The target is every area (trainers and items), all 151 Kanto species, every side quest and the achievements. `quest('todo')` is the one list of them: what is open where you stand, "
         "what can be lost by moving on, and what is already lost.",
         "- Finish an area while you are in it with `quest('sweep <area>')`. Do what can be LOST before the point of no return (the observation says so).",
+        "- Hidden items count: the sweep and `pick_up_items` take every one on the map. A few are buried underfoot and need the Itemfinder (quest('itemfinder')); Game Corner coins need the Coin Case.",
         "- Fight a Gym's trainers BEFORE its Leader: beating the Leader marks them all beaten and they are gone. challenge_leader() (and quest('<gym>')) does them first for you.",
         "- Species one save cannot get (other starters and fossil, the other Hitmon, more Eevee, FireRed exclusives, Mew) come from the trade partner with `link_trade`; give it a spare.",
     ))

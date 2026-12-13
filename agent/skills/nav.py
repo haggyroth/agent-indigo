@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 
 
 CLEAR_TRIES = 8                # trees / rocks one walk may clear on its way (Kindle Road stacks three rocks in a row)
+APPROACH_ROUNDS = 3              # walks to the tiles beside a target, again while boulders are still being moved out of the way
+_ICE_MAPS = frozenset({(1, 110), (1, 111), (1, 112), (1, 113)})     # Four Island's Icefall Cave: slippery ice and thin ice that cracks
 
 
 class NavMixin:
@@ -371,6 +373,7 @@ class NavMixin:
         saw_path = False                        # ever found a route this call?
         npc_tried = False                       # already engaged a blocking NPC this call
         surf_tried = False                      # already tried to start Surfing this call
+        surf_failed = ""                        # why, when it did not start: reported only if no other way (rock, boulder) is found either
         puzzle_tries = 0                        # card-key door / mansion switch uses this call
         cut_tries = 0                           # Cut trees opened this call
         push_tries = 0                          # Strength pushes made this call to open a way
@@ -442,6 +445,10 @@ class NavMixin:
             edge_ok = self._edge_ok()
             spin_dirs = getattr(self.tilemap, "spin_map", dict)()
             spin = set(spin_dirs) - {(px, py), (tx, ty)}
+            ice = getattr(self.tilemap, "ice_tiles", set)() if (start_map in _ICE_MAPS) else set()
+            slides = spin | (ice - {(px, py), (tx, ty)})
+            if start_map in _ICE_MAPS:                # a second step on thin ice drops the player a floor: walk round what is cracked
+                blocked |= getattr(self.tilemap, "cracked_ice_tiles", set)() - {(px, py), (tx, ty)}
             expected = None                       # where each press should leave the player (only on a path through arrow tiles)
             path = None
             if self._surfing():
@@ -451,11 +458,14 @@ class NavMixin:
                 if land is not None:
                     path = find_path((px, py), (tx, ty), lambda x, y: _passable(x, y) and (not land[y][x] or (x, y) == (tx, ty)), w, h)
             if path is None:
-                path = find_path((px, py), (tx, ty), (lambda x, y: _passable(x, y) and (x, y) not in spin) if spin else _passable,
-                                 w, h, ledge=_ledge, edge_ok=edge_ok)     # arrow tiles slide the player: avoid them while a way round exists
-            if path is None and spin_dirs:
-                # No way round: the only route runs through the arrows (Rocket Hideout B3F). Plan with the slides simulated.
-                planned = find_path_spin((px, py), (tx, ty), _passable, w, h, spin_dirs, getattr(self.tilemap, "spin_stops", set)())
+                path = find_path((px, py), (tx, ty), (lambda x, y: _passable(x, y) and (x, y) not in slides) if slides else _passable,
+                                 w, h, ledge=_ledge, edge_ok=edge_ok)     # arrow tiles and ice slide the player: avoid them while a way round exists
+            if path is None:
+                # A hill: the way climbs stairs to raised ground and down again (Ruin Valley on Six Island). Only when the ground floor alone has no route.
+                path = self._level_path((px, py), (tx, ty), w, h, npcs | blocked | set(avoid) | slides, _ledge, edge_ok)
+            if path is None and (spin_dirs or ice):
+                # No way round: the only route runs through the arrows (Rocket Hideout B3F) or across ice (Icefall Cave B1F). Plan with the slides simulated.
+                planned = find_path_spin((px, py), (tx, ty), _passable, w, h, spin_dirs, getattr(self.tilemap, "spin_stops", set)(), ice=ice)
                 if planned is not None:
                     path, expected = planned
             if path is None:
@@ -471,8 +481,13 @@ class NavMixin:
                 if (not self._surfing() and not surf_tried and not self._surf_search and self._can_surf()):
                     surf_tried = True
                     sg, _w, _h = self.tilemap.passable_grid(surf=True)
-                    if sg is not None and self._has_water(grid, sg, w, h) and find_path((px, py), (tx, ty), lambda x, y: sg[y][x], w, h):
-                        res = self._use_hm("surf")        # only water in the way and we can Surf
+                    route = find_path((px, py), (tx, ty), lambda x, y: sg[y][x], w, h) if sg is not None and self._has_water(grid, sg, w, h) else None
+                    if route:
+                        self._surf_prefer = self._launch_spot((px, py), route, grid)
+                        try:
+                            res = self._use_hm("surf")    # only water in the way and we can Surf
+                        finally:
+                            self._surf_prefer = None
                         if self._surfing():
                             continue
                         # Surf did not start. The way may still be through a tree or a rock (Route 16's north road has water AND a Cut tree between): clear one only if that opens a route.
@@ -481,7 +496,7 @@ class NavMixin:
                             cut_tries += 1
                             continue
                         if cr != "needs_cut":
-                            return res
+                            surf_failed = res                 # not the last word: a rock or a boulder may be the real way (Sevault Canyon's pocket has both, beside water)
                 if (trees or rocks) and cut_tries < CLEAR_TRIES:
                     cr = self._cut_through((px, py), (tx, ty), grid, w, h, npcs, blocked, trees, rocks)
                     if cr == "cut":
@@ -506,7 +521,7 @@ class NavMixin:
                 continue
             saw_path = True
             goal_wall = False                   # the step that failed was INTO the goal, and the goal is a wall / counter: no replan can get there
-            run = expected is None and not spin_dirs and self._can_run(start_map)
+            run = expected is None and not spin_dirs and not ice and self._can_run(start_map)
             for step_i, mv in enumerate(path):
                 before = self.reader.read_player_pos()
                 # Gen III turn-vs-step: the FIRST press of a direction you aren't
@@ -534,6 +549,10 @@ class NavMixin:
                         break   # stepped
                 if expected is not None and self.reader.read_player_pos() != before and tuple(self.reader.read_player_pos()) != expected[step_i]:
                     break                            # the slide ended somewhere else than planned: replan from here
+                if getattr(self.mgba, "braking", False) is True and self.reader.read_player_pos() != before:
+                    dx, dy = self._MOVE_DELTA.get(mv, (0, 0))
+                    if tuple(self.reader.read_player_pos()) != (before[0] + dx, before[1] + dy):
+                        break                        # a downhill press on a braked bike can carry two tiles: look again before the next one
                 if self.reader.read_player_pos() == before:
                     # Two presses and still on the same tile → genuinely blocked
                     # (not just a turn): an obstacle the tilemap can't see (object
@@ -553,6 +572,8 @@ class NavMixin:
         if (px, py) == (tx, ty):
             return f"Arrived at ({tx},{ty})."   # e.g. a warp target we couldn't step through
         if not saw_path:
+            if surf_failed:
+                return surf_failed
             hint = ""
             try:
                 from knowledge.vr_data import FLOORS as _VR
@@ -564,6 +585,30 @@ class NavMixin:
             return (f"No walkable path from ({px},{py}) to ({tx},{ty}) — "
                     f"the target may be blocked or off this map.{hint}")
         return f"Stopped at ({px},{py}) while heading to ({tx},{ty})."
+
+    def _launch_spot(self, start: tuple, route: list, land: list) -> tuple | None:
+        """(shore tile, direction into the water) where `route` (moves over land and water from `start`) first leaves the land: the place to Surf from. The nearest water is often a
+        pond that leads nowhere (Four Island: the way to the cave's lake starts at the far end of town)."""
+        x, y = start
+        for mv in route:
+            dx, dy = self._MOVE_DELTA[mv]
+            if not land[y + dy][x + dx]:
+                return (x, y), mv
+            x, y = x + dx, y + dy
+        return None
+
+    def _level_path(self, start, goal, w, h, closed, ledge, edge_ok):
+        """A route that also uses raised ground, obeying the game's elevation rule; None when there is none (or the tilemap cannot say). `closed` = tiles not to step on."""
+        from game.pathfinding import find_path
+        try:
+            raised, _w, _h = self.tilemap.passable_grid(surf=self._surfing(), levels=True)
+        except TypeError:                                # a tilemap without heights
+            return None
+        if raised is None:
+            return None
+        step = self.tilemap.level_step_ok
+        return find_path(start, goal, lambda x, y: (x, y) == goal or (raised[y][x] and (x, y) not in closed), w, h,
+                         ledge=ledge, edge_ok=lambda a, b: edge_ok(a, b) and step(a, b))
 
     def _strength_step(self, start, goal, grid, w, h, npcs, warps) -> bool:
         """No walkable path, a Pokémon that knows Strength and loaded boulders: solve the floor as a push puzzle (knowledge.boulder_puzzle.solve, the Victory Road solver) and make the FIRST push,
@@ -585,6 +630,8 @@ class NavMixin:
         if key in failed:
             return False
         sol = solve(floor, start, boulders, goal=[goal], limit=60000)
+        if not sol:                                                          # boulders up on raised ground (Ruin Valley): the ground floor alone cannot see them
+            sol = self._solve_on_levels(solid, floor.warps, start, boulders, goal)
         if not sol or sol[0][0] != "push":
             failed.add(key)                                                  # an unsolvable floor is not searched again until something moves
             return False
@@ -611,6 +658,19 @@ class NavMixin:
             self.mgba.tick(30)
         return True
 
+    def _solve_on_levels(self, solid: set, warps, start: tuple, boulders: set, goal: tuple):
+        from knowledge.boulder_puzzle import Floor, solve
+        try:
+            grid, w, h = self.tilemap.passable_grid(levels=True)
+            elev = ["".join(format(self.tilemap.elevation[y][x], "x") for x in range(w)) for y in range(h)] if grid is not None else []
+        except Exception:
+            log_once("nav.level_boulders", "nav._strength_step: could not read the raised floor (ignored)")
+            return None
+        if grid is None:
+            return None
+        rows = ["".join("." if grid[y][x] else "#" for x in range(w)) for y in range(h)]
+        return solve(Floor(rows, solid=solid, warps=warps, elev=elev), start, boulders, goal=[goal], limit=60000)
+
     def _rocks_in_the_way(self, sol: list, rocks: set) -> set:
         """Breakable rocks a push solution stands on or pushes over: the player's tile, the boulder's and the tile the boulder is pushed to."""
         needed = set()
@@ -630,7 +690,7 @@ class NavMixin:
         if (tx, ty) == (px, py - 1): return "Up"
         return None
 
-    def _approach_adjacent(self, tx: int, ty: int) -> bool:
+    def _approach_adjacent(self, tx: int, ty: int, cut: bool = True) -> bool:
         """Walk to a walkable tile orthogonally adjacent to (tx,ty) — used to stand
         next to a solid object (item ball) so we can face it and press A. Already-
         adjacent is success. Tries the nearest reachable neighbour. Returns whether
@@ -645,6 +705,9 @@ class NavMixin:
             return True
         cand = [(nx, ny) for nx, ny in neighbours
                 if 0 <= nx < w and 0 <= ny < h and grid[ny][nx]]
+        if not cand:                             # it stands on raised ground (Ruin Valley): the tiles beside it are not ground floor either
+            raised = self.tilemap.passable_grid(levels=True)[0]
+            cand = [(nx, ny) for nx, ny in neighbours if 0 <= nx < w and 0 <= ny < h and raised and raised[ny][nx]]
         cand.sort(key=lambda t: abs(t[0] - px) + abs(t[1] - py))
         if self._can_surf() and not self._surf_active:
             # A swimmer / fisherman out on the water (Routes 19-21 hold ~19) has only water beside it: with Surf, stand on that water — walk_to surfs the way (#sweep)
@@ -653,11 +716,28 @@ class NavMixin:
                 wet = [(nx, ny) for nx, ny in neighbours if 0 <= nx < w and 0 <= ny < h and sg[ny][nx] and (nx, ny) not in cand]
                 wet.sort(key=lambda t: abs(t[0] - px) + abs(t[1] - py))
                 cand += wet
-        for nx, ny in cand:
-            self._walk_to(nx, ny)
-            if self.reader.read_player_pos() == (nx, ny):
-                return True
+        moved = self._boulders_seen()
+        for _ in range(APPROACH_ROUNDS):
+            for nx, ny in cand:
+                self._walk_to(nx, ny)
+                if self.reader.read_player_pos() == (nx, ny):
+                    return True
+            after = self._boulders_seen()
+            if after == moved:                   # nothing shifted: another round would only walk the same way
+                break
+            moved = after                        # a walk spent itself pushing boulders (Ruin Valley needs three pushes): from here the way may be open
+        # The only tile beside it may be a Cut tree (Route 10's buried Super Potion): cut the tree, then stand where it was.
+        for tree in [t for t in neighbours if cut and 0 <= t[0] < w and 0 <= t[1] < h and t in self._cut_tree_tiles(w, h)]:
+            if self._approach_adjacent(*tree, cut=False) and self._use_hm("cut").startswith("Used Cut"):
+                self._walk_to(*tree)
+                if tuple(self.reader.read_player_pos()) == tree:
+                    return True
         return False
+
+    def _boulders_seen(self) -> frozenset:
+        from game.constants import Addr
+        read = getattr(self.reader, "read_objects_by_gfx", None)
+        return frozenset(map(tuple, read([Addr.OBJ_GFX_BOULDER]))) if read else frozenset()
 
     _EDGE = {  # direction -> (border-cell generator, step button)
         "North": ("top",    "Up"),
@@ -1759,7 +1839,20 @@ class NavMixin:
         self._gym_order_told = gym
         return (f"{left} of this Gym's trainers are still unfought and were not reached. {out} Beating {leader} would lose them: call challenge_leader() again to challenge anyway.")
 
-    def _go_to_map(self, direction: str, dest: tuple | None = None) -> str:
+    def _edge_into(self, edge: list, direction: str, dest: tuple, region: str) -> list:
+        """The edge tiles of this map whose step lands in part `region` of map `dest` (knowledge.map_regions; a connection shifts the far map by its offset)."""
+        from knowledge.map_graph import region_at
+        from knowledge.map_regions import REGION_GRIDS
+        rows = REGION_GRIDS.get(dest)
+        shift = next((c["offset"] for c in self.tilemap.read_connections() if c["direction"] == direction and (c["map_bank"], c["map_id"]) == dest), None)
+        if rows is None or shift is None:
+            return []
+        h, w = len(rows), len(rows[0])
+        land = {"West": lambda x, y: (w - 1, y - shift), "East": lambda x, y: (0, y - shift),
+                "North": lambda x, y: (x - shift, h - 1), "South": lambda x, y: (x - shift, 0)}[direction]
+        return [c for c in edge if 0 <= land(*c)[0] < w and 0 <= land(*c)[1] < h and region_at(dest, *land(*c)) == region]
+
+    def _go_to_map(self, direction: str, dest: tuple | None = None, region: str | None = None) -> str:
         """Cross the map connection on the given edge (walk to the edge gap, then
         step off). direction is a compass word/letter (N/S/E/W)."""
         direction = self._DIR_ALIAS.get(str(direction).strip().lower(), str(direction).title())
@@ -1793,6 +1886,12 @@ class NavMixin:
             along = (lambda c: c[0]) if direction in ("North", "South") else (lambda c: c[1])
             narrowed = [c for c in edge if any(lo <= along(c) <= hi for lo, hi in spans)]
             edge = narrowed or edge
+        from knowledge.map_graph import SEA_CROSSINGS
+        safe = SEA_CROSSINGS.get((tuple(here[:2]), direction))
+        if safe:                                          # water with dead ends behind it: cross only where the far side leads on
+            edge = [c for c in edge if any(lo <= c[0] <= hi for lo, hi in safe)] or edge
+        if region is not None and dest is not None:        # the far map is split and only one of its parts will do: cross where this edge lands in it
+            edge = self._edge_into(edge, direction, tuple(dest), region) or edge
         px, py = self.reader.read_player_pos()
         # On a SPLIT map (Cerulean, Route 2/4, …) only edge tiles in the player's own region can be walked
         # to. The nearest-by-distance tile used to be in another region (Cerulean's north edge at (28,0) is a

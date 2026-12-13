@@ -2,7 +2,7 @@
 
 Every trainer has a defeat flag, every item ball a FLAG_HIDE_* that is set once it is taken, every hidden item a flag set once found; `progress` counts them per named area. Information for
 the model — which areas are half-finished, what a missable area would cost to leave — never a wall, and nothing here walks anywhere (the `sweep(area)` driver is a separate step)."""
-from knowledge.area_sweeps import AREAS
+from knowledge.area_sweeps import AREAS, HIDDEN
 
 # (area, flag whose being SET ends the chance, why, what the model can still do) — only areas where leaving really loses things (verified in the decomp / the game).
 MISSABLE = {
@@ -28,6 +28,23 @@ ALL_GYM_TRAINER_FLAGS = frozenset(f for flags in GYM_TRAINER_FLAGS.values() for 
 def gym_trainers_beaten_now(badge_bits: int, flag_set) -> set[int]:
     """Gym trainer flags that are set while their Gym's badge is NOT yet held: those trainers were really fought (the Leader sets the badge before `set_gym_trainers`, in the same frame)."""
     return {f for bit, flags in GYM_TRAINER_FLAGS.items() if not badge_bits >> bit & 1 for f in flags if flag_set(f)}
+
+
+def open_hidden(map_key, flag_set) -> list[tuple]:
+    """(flag, x, y, item, underfoot) of every hidden item lying on this map now: its flag is unset (a renewable one that has come back counts)."""
+    return [(f, x, y, item, under) for f, x, y, item, under, _renewable in HIDDEN.get(tuple(map_key), []) if not flag_set(f)]
+
+
+def area_hidden(area: str) -> list[tuple]:
+    """(flag, map, x, y) of the area's one-time hidden items, taken or not."""
+    wanted = set(AREAS[area]["hidden"])
+    return [(f, m, x, y) for m in AREAS[area]["maps"] for f, x, y, *_ in HIDDEN.get(m, []) if f in wanted]
+
+
+def hidden_outside_areas(flag_set) -> list[tuple]:
+    """[(map, n)] of the maps in NO named area that still hold one-time hidden items (the Underground Paths, the towns the areas leave out) — a sweep never visits them."""
+    out = [(m, sum(1 for f, *_rest, renewable in rows if not renewable and not flag_set(f))) for m, rows in HIDDEN.items() if m not in MAP_AREA]
+    return [(m, n) for m, n in out if n]
 
 
 def area_of_map(map_key) -> str | None:

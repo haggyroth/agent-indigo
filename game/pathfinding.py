@@ -103,9 +103,21 @@ def spin_slide(tile, passable, spin, stops=frozenset()):
             d = spin[cur]
 
 
-def find_path_spin(start, goal, passable, width, height, spin, stops=frozenset(), max_nodes=20000):
+def ice_slide(tile, direction, passable, ice):
+    """Where a player who just stepped `direction` onto the ICE tile `tile` ends up: they keep going while they stand on ice and the next tile is open (they stop on the first plain tile)."""
+    dx, dy = _DELTA[direction]
+    cur = tile
+    while cur in ice:
+        nxt = (cur[0] + dx, cur[1] + dy)
+        if not passable(*nxt):
+            break
+        cur = nxt
+    return cur
+
+
+def find_path_spin(start, goal, passable, width, height, spin, stops=frozenset(), max_nodes=20000, ice=frozenset()):
     """Shortest path where stepping onto an arrow tile slides the player (see spin_slide). Search nodes are the places the player can
-    STAND (a slide's end); each edge is one D-pad press. Returns (moves, stops) — the presses and where each one leaves the player —
+    STAND (a slide's end); each edge is one D-pad press. `ice` = slippery tiles (Icefall Cave), slid across the same way. Returns (moves, stops) — the presses and where each one leaves the player —
     [] / [] when already at the goal, or None when it is unreachable. Replaces find_path on Silph Co. / Rocket Hideout / Viridian Gym."""
     if start == goal:
         return [], []
@@ -136,7 +148,7 @@ def find_path_spin(start, goal, passable, width, height, spin, stops=frozenset()
             nx, ny = cur[0] + dx, cur[1] + dy
             if not (0 <= nx < width and 0 <= ny < height) or not (passable(nx, ny) or (nx, ny) == goal):
                 continue
-            end = spin_slide((nx, ny), passable, spin, stops) if (nx, ny) in spin else (nx, ny)
+            end = spin_slide((nx, ny), passable, spin, stops) if (nx, ny) in spin else ice_slide((nx, ny), name, passable, ice) if (nx, ny) in ice else (nx, ny)
             if end is None:
                 continue
             cost = d + abs(end[0] - cur[0]) + abs(end[1] - cur[1])

@@ -92,7 +92,7 @@ def test_enter_pocket_follows_map_edges_and_cut_trees_not_only_warps():
     c.reader = SimpleNamespace(read_current_map=lambda: state["map"], read_player_pos=lambda: state["pos"], detect_context=lambda: None)
     steps = []
 
-    def go_map(direction, dest=None):
+    def go_map(direction, dest=None, region=None):
         steps.append(("edge", direction))
         state["map"], state["pos"] = tuple(dest), ((10, 38) if dest == (3, 32) else (71, 6))
     c._go_to_map = go_map
@@ -110,7 +110,7 @@ def _approach_client(can_surf):
     sea = [[True] * 5 for _ in range(2)]
     c = AgentClient.__new__(AgentClient)
     pos = {"p": (0, 0)}
-    c.tilemap = SimpleNamespace(refresh=lambda: None, passable_grid=lambda surf=False: ((sea if surf else land), 5, 2))
+    c.tilemap = SimpleNamespace(refresh=lambda: None, passable_grid=lambda surf=False, levels=False: ((sea if surf else land), 5, 2))
     c.reader = SimpleNamespace(read_player_pos=lambda: pos["p"])
     c._can_surf = lambda: can_surf
     walked = []

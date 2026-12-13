@@ -3,10 +3,13 @@
 A driver, never an automatic one: the model asks for it. Travel, walking up to a trainer and picking up a ball are deterministic; every BATTLE is handed back to the model (the call ends,
 `quest('sweep …')` again resumes — the flags say where it stands). It stops on a hurt lead instead of walking into the next fight, and skips what it cannot reach with a note."""
 from agent.skills.sweep_routes import SweepRoutesMixin
+from knowledge import sweeps
 from knowledge.ferry import side_of
 from game.state import GameContext
 
 SWEEP_STEPS = 14               # targets handled per call: bounded, resumable
+DUNSPARCE_TUNNEL = (2, 34)           # its layout is solid rock where the Nugget lies until the National Pokédex (ThreeIsland_DunsparceTunnel_OnTransition)
+OUTDOOR_BANK = 3                # towns and routes
 CHASES = 8                     # tries at catching a trainer that moves (Route 20's swimmers keep drifting): each is a fresh look at where it stands now
 TALK_RETRIES = 3               # a talk's A can be dropped while the player is still settling from the walk: face and press again this many times before calling it a non-fighter
 TALK_PRESSES = 30              # A presses a trainer's challenge may take to reach the battle (it needs 11+; the default of 10 stopped one short)
@@ -24,13 +27,24 @@ class SweepMixin(SweepRoutesMixin):
         return pick[0] if len(pick) == 1 else None, pick
 
     def _sweep_targets(self, area: str, skipped: set) -> list:
-        """[(kind, flag, map, x, y)] of what is still open in `area` (hidden items are left to the Itemfinder and pick_up_items), in area map order."""
+        """[(kind, flag, map, x, y)] of what is still open in `area`, in area map order. Hidden items count in a completionist run only (elsewhere pick_up_items takes the worthwhile ones)."""
         from knowledge.area_sweeps import AREAS
         flag = self.reader.read_flag
         d = AREAS[area]
         order = {m: i for i, m in enumerate(d["maps"])}
         rows = [("item", f, m, x, y) for f, m, x, y in d["item_pos"]] + [("trainer", f, m, x, y) for f, m, x, y in d["trainer_pos"]]
-        return sorted((r for r in rows if not flag(r[1]) and r[1] not in skipped), key=lambda r: (order.get(r[2], 99), r[0] != "item"))
+        if self._completion_run():
+            rows += [("hidden", f, m, x, y) for f, m, x, y in sweeps.area_hidden(area)]
+        rows = [r for r in rows if not flag(r[1]) and r[1] not in skipped]
+        # Trainers a story event removes (Five Island's Rockets, when the warehouse boss falls — and the warehouse is part of the same sweep): the ones out of doors go first (the
+        # whole warehouse waits, items too: its boss is fought on the way to them), and once the event has happened there is nobody left to chase.
+        for hide, _name, members in d.get("vanish", []):
+            if flag(hide):
+                rows = [r for r in rows if not (r[0] == "trainer" and r[1] in members)]
+            elif any(r[1] in members and r[2][0] == OUTDOOR_BANK for r in rows):
+                indoors = {m for f, m, _x, _y in d["trainer_pos"] if f in members and m[0] != OUTDOOR_BANK}
+                rows = [r for r in rows if r[2] not in indoors]
+        return sorted(rows, key=lambda r: (order.get(r[2], 99), r[0] == "trainer"))
 
     def _sweep(self, query: str) -> str:
         from knowledge.area_sweeps import AREAS
@@ -67,7 +81,7 @@ class SweepMixin(SweepRoutesMixin):
             side = side_of(here)
             targets = sorted(targets, key=lambda t: side_of(t[2]) != side)      # this side of the water first: each crossing is a ferry ride
             local = [t for t in targets if tuple(t[2]) == here]
-            pool = [t for t in local if t[0] == "item"] or local              # the safe things first: a ball never fights back
+            pool = [t for t in local if t[0] != "trainer"] or local           # the safe things first: a ball never fights back
             kept = next((t for t in targets if t[1] == self._sweep_goal), None)
             kind, f, mp, x, y = kept if kept else (min(pool, key=lambda t: abs(t[3] - px) + abs(t[4] - py)) if pool else targets[0])
             self._sweep_goal = f
@@ -118,8 +132,12 @@ class SweepMixin(SweepRoutesMixin):
                 if out:
                     return self._sweep_wrap(area, done, notes, out, call)
                 continue
-            if kind == "item":
-                names, problem = self._pick_ball(x, y)
+            if kind != "trainer":
+                if kind == "item":
+                    names, problem = self._pick_ball(x, y)
+                else:
+                    item, under = next((r[3], r[4]) for r in sweeps.open_hidden(mp, flag) if r[0] == f)
+                    names, problem = self._take_hidden(f, x, y, item, under)
                 if problem and self.reader.detect_context() == GameContext.IN_BATTLE:
                     return self._sweep_handoff(area, done, notes, call)          # a wild battle stopped the walk: not "unreachable" — the model plays it and the next call goes on
                 if problem.startswith("couldn't reach") and f not in pocketed and self._enter_pocket(x, y, call):
@@ -205,6 +223,7 @@ class SweepMixin(SweepRoutesMixin):
             reached = True
             if self._trainer_live_pos(x, y) != (tx, ty):
                 continue                                                  # it walked off while we came: follow
+            talked = False
             for _ in range(TALK_RETRIES):
                 self._wait_for_control()                                  # the walk's last step (or a dismount from the surf) is still settling: an A pressed now is dropped
                 if self.reader.detect_context() == GameContext.IN_BATTLE:
@@ -216,6 +235,7 @@ class SweepMixin(SweepRoutesMixin):
                 self.mgba.tap("A")
                 self.mgba.tick(20)
                 if self.reader.detect_context() != GameContext.OVERWORLD:
+                    talked = True
                     break                                                 # the talk began (dialog or the battle fade)
             if self.reader.detect_context() == GameContext.IN_BATTLE:
                 return True, True
@@ -223,7 +243,7 @@ class SweepMixin(SweepRoutesMixin):
             self._advance_to_control(tries=TALK_PRESSES)
             if self.reader.detect_context() == GameContext.IN_BATTLE or self._battle_begins():
                 return True, True
-            if self._trainer_live_pos(x, y) == (tx, ty):
+            if talked and self._trainer_live_pos(x, y) == (tx, ty):
                 return False, True                                        # it stood still, we talked, and no fight: it is not one (or is beaten)
         return False, reached
 
@@ -243,9 +263,12 @@ class SweepMixin(SweepRoutesMixin):
         return self.reader.detect_context() == GameContext.IN_BATTLE
 
     def _unreachable_why(self, x: int, y: int) -> str:
-        """' (across water — …)' when only water lies between us and (x, y) and Surf can't be used yet, else ''."""
+        """A known cause for not reaching (x, y): ' (across water — …)' when only water lies between and Surf can't be used yet, the Dunsparce Tunnel before it is dug out, else ''."""
         try:
             from game.pathfinding import find_path
+            from knowledge.completion import NATIONAL_DEX_FLAG
+            if tuple(self.reader.read_current_map()) == DUNSPARCE_TUNNEL and not self.reader.read_flag(NATIONAL_DEX_FLAG):
+                return " (still in the rock — the tunnel is dug out once you have the National Pokédex: quest('national_dex'))"
             if self._can_surf():
                 return ""
             sg, w, h = self.tilemap.passable_grid(surf=True)
@@ -270,6 +293,8 @@ class SweepMixin(SweepRoutesMixin):
         from knowledge.map_graph import node_for, route_to
         here = tuple(self.reader.read_current_map())
         goal = node_for(here[0], here[1], tx, ty)
+        if len(goal) != 3:                                               # a solid tile carries no region (Route 10's buried Super Potion): take the one beside it
+            goal = next((n for n in (node_for(here[0], here[1], tx + dx, ty + dy) for dx, dy in ((0, 1), (0, -1), (-1, 0), (1, 0))) if len(n) == 3), goal)
         if len(goal) != 3:
             return False                                                 # not a split map: no region knowledge to route with
         for _ in range(12):
@@ -296,7 +321,7 @@ class SweepMixin(SweepRoutesMixin):
                 else:
                     self._walk_to(*arg)                                  # onto the warp: the next map (or region) is on the other side
             elif kind == "connection":
-                self._go_to_map(arg, dest=tuple(nxt[:2]))                # out by a map edge and back in elsewhere: Route 15's upper path is entered from Route 14, past its Cut tree
+                self._go_to_map(arg, dest=tuple(nxt[:2]), **({"region": nxt[2]} if len(nxt) == 3 else {}))   # out by a map edge and back in elsewhere: Route 15's upper path is entered from Route 14, past its Cut tree
             elif kind in ("cut", "surf", "snorlax"):
                 self._walk_to(*arg)                                      # walk_to cuts / surfs on the way
             else:
@@ -318,19 +343,21 @@ class SweepMixin(SweepRoutesMixin):
             return (None,)
 
     def _sweep_wrap(self, area: str, done: list, notes: list, lead: str, call: str) -> str:
-        from knowledge import sweeps
         pend = self._sweep_memo_pending
         if pend and pend[0] == area:
             self._sweep_memo[area] = (pend[1], {f: n for f, n in pend[2].items() if not self.reader.read_flag(f)})
             self._sweep_memo_pending = None
         prog = sweeps.progress(area, self.reader.read_flag)
+        every = self._completion_run()
         parts = [lead] if lead else []
         if done:
             parts.append("Picked up: " + ", ".join(done) + ".")
         if notes:
             parts.append("Skipped / note: " + "; ".join(notes) + ".")
-        left = sweeps.remaining(prog)
-        parts.append(sweeps.line(area, prog) + (f" — {left} left (hidden items need the Itemfinder)." if left else " — every trainer and item ball is done."))
+        left = sweeps.remaining(prog, hidden=every)
+        done_text = " — every trainer, item ball and hidden item is done." if every else " — every trainer and item ball is done."
+        left_text = f" — {left} left." if every else f" — {left} left (hidden items need the Itemfinder)."
+        parts.append(sweeps.line(area, prog) + (left_text if left else done_text))
         if left and not lead:
             parts.append(f"Call {call} again to continue.")
         note = sweeps.missable_note(area, prog, self.reader.read_flag)

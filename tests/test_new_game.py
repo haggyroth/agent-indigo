@@ -65,7 +65,7 @@ pytest.importorskip("openai")
 def test_the_quest_tool_passes_the_words_after_the_name_to_the_driver():
     from agent.lm_studio_client import AgentClient
     c = AgentClient.__new__(AgentClient)
-    c.reader = SimpleNamespace(read_flag=lambda f: False, read_key_items=lambda: [], read_badges=lambda: (0, 0), read_current_map=lambda: (0, 0),
+    c.reader = SimpleNamespace(read_flag=lambda f: False, read_var=lambda v: 0, read_key_items=lambda: [], read_badges=lambda: (0, 0), read_current_map=lambda: (0, 0),
                                read_party=lambda: [], detect_context=lambda: SimpleNamespace(name="UNKNOWN"))
     c.ltm = SimpleNamespace(data={"milestones": []})
     seen = []
