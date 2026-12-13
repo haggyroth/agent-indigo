@@ -48,6 +48,13 @@ def test_without_any_real_warp_tile_the_old_door_centre_rule_still_applies():
     assert c._warp_exit_tile((6, 8)) == (7, 8)
 
 
+def test_a_door_is_not_snapped_to_a_neighbouring_warp_that_leads_elsewhere():
+    """S.S. Anne B1F (1,8): the door at (18,2) leads to room (1,28), the staircase at (19,3) back up to 1F (1,5). Snapping one onto the other bounced go_to between the decks."""
+    c = client([(18, 2), (19, 3)], {(19, 3): 0x6C})
+    c.reader = NS(read_current_map=lambda: (1, 8))
+    assert c._warp_exit_tile((18, 2)) == (18, 2)
+
+
 def test_a_staircase_gets_its_own_button_before_any_other_nudge():
     from agent.lm_studio_client import AgentClient
     c = AgentClient.__new__(AgentClient)
@@ -58,3 +65,18 @@ def test_a_staircase_gets_its_own_button_before_any_other_nudge():
     assert c._press_on_warp((4, 2)) is True and pressed == ["Left"]
     c.reader = NS(read_player_pos=lambda: (4, 3), read_current_map=lambda: st["map"])
     assert c._press_on_warp((4, 2)) is False                       # not on the tile: nothing pressed
+
+
+def test_a_one_sided_edge_is_a_wall_from_both_tiles_it_lies_between():
+    """Mt. Moon B2F: row 14 is "impassable north" (0x32). Unread, the walker bumped into it tile by tile and ping-ponged along the cliff."""
+    t = reader_with({(1, 14): 0x32, (1, 13): 0x08, (2, 14): 0x32, (5, 5): 0x34})
+    assert not t.side_ok((1, 14), (1, 13)) and not t.side_ok((1, 13), (1, 14))        # up out of it, and down into it
+    assert t.side_ok((1, 14), (2, 14)) and t.side_ok((1, 14), (1, 15))                # along it, and away from it
+    assert not t.side_ok((5, 5), (6, 5)) and not t.side_ok((5, 4), (5, 5)) and t.side_ok((5, 5), (5, 6))     # a corner blocks two sides
+    assert t.side_ok((1, 14), (1, 12))                                                # not a single step (a ledge hop): not its business
+
+
+def test_mt_moon_b2fs_sealed_corner_is_its_own_region():
+    """Behind the one-sided edges, the ladder at (31,11) leads to a corner nothing else on the floor reaches: routing has to know."""
+    from knowledge.map_graph import node_for
+    assert node_for(1, 3, 31, 11) != node_for(1, 3, 25, 21) == node_for(1, 3, 5, 10)

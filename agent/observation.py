@@ -24,6 +24,7 @@ from knowledge.battle import (battle_idle_nudge, battle_summary, overworld_pp_su
 from knowledge.catch_policy import evaluate as catch_evaluate
 from knowledge.escape import hint as escape_hint
 from knowledge.gym_advice import brief as gym_brief
+from knowledge.run_modes import COMPLETIONIST, HALL_OF_FAME
 from knowledge.game_corner import PRIZES
 from knowledge.game_corner_data import COIN_CASE, GAME_CORNER, PRIZE_ROOM
 from knowledge.held_items import holding_line, suggest as held_suggest
@@ -70,6 +71,7 @@ class Tick:
     trip: dict | None = None
     grind: dict | None = None           # the live grind session (AgentClient._grind_run), if any
     nuzlocke: object = None             # agent.nuzlocke.NuzlockeRun in a Nuzlocke run
+    run_mode: str = HALL_OF_FAME        # knowledge.run_modes
 
     @property
     def overworld(self) -> bool:
@@ -153,6 +155,19 @@ def _sweep_line(t: Tick) -> list[str]:
     if sweeps.complete(prog) and not note:
         return [f"AREA COMPLETE: {sweeps.line(area, prog)}"]
     return [f"AREA PROGRESS: {sweeps.line(area, prog)}" + (f"\n{note}" if note else "")]
+
+
+def _objective_line(t: Tick) -> list[str]:
+    """A completionist run: what is open where the player stands and what a step onward would lose (knowledge.objectives), shown when it changes."""
+    if t.run_mode != COMPLETIONIST:
+        return []
+    from agent import objectives as read
+    from knowledge import objectives
+    line = objectives.here_line(read.read(t.reader, t.ltm, achievements=False))
+    if line == t.run.todo_sig:
+        return []
+    t.run.todo_sig = line
+    return [line] if line else []
 
 
 def _side_quest_line(t: Tick) -> list[str]:
@@ -355,6 +370,7 @@ def _readiness_and_bag(t: Tick) -> list[str]:
         out.extend(_post_game_line(t))
     if t.overworld and not opening:
         out.extend(_sweep_line(t))
+        out.extend(_safe("objectives", lambda: _objective_line(t), []))
         out.extend(_safe("achievements", lambda: _achievement_line(t), []))
     if tms is not None:                  # shown when it changes, then every 30 ticks — the model forgot TMs picked up long ago
         sig = (tuple(tms), tuple((i, q) for i, q in items if i in BAG_SIG_ITEMS),
@@ -796,9 +812,9 @@ def _nuzlocke(t: Tick) -> list[str]:
 
 def build_observation(*, state: "GameState", diff: "StateDiff", in_battle: bool, run, reader: "LeafGreenReader",
                       tilemap: "TilemapReader", ltm: "LongTermMemory", stm: "ShortTermMemory", map_key: tuple,
-                      trip: dict | None = None, grind: dict | None = None, nuzlocke=None) -> str:
+                      trip: dict | None = None, grind: dict | None = None, nuzlocke=None, run_mode: str = HALL_OF_FAME) -> str:
     """The one-line observation the LLM sees each tick (sections joined with ' | ')."""
-    t = Tick(state, diff, in_battle, run, reader, tilemap, ltm, stm, map_key, trip, grind, nuzlocke)
+    t = Tick(state, diff, in_battle, run, reader, tilemap, ltm, stm, map_key, trip, grind, nuzlocke, run_mode)
     parts = _header(t)
     parts += _nuzlocke(t)          # early: it decides what the rest of the observation is allowed to suggest
     if not in_battle and t.overworld:

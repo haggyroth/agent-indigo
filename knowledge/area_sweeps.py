@@ -112,6 +112,15 @@ AREAS = {
         'item_pos': [(425, (1, 39), 12, 3), (426, (1, 39), 14, 1), (427, (1, 40), 17, 6), (428, (1, 40), 40, 7), (429, (1, 40), 25, 13), (430, (1, 40), 14, 13), (431, (1, 41), 38, 7), (432, (1, 41), 12, 9)],
         'vanish': [],       # (hide flag, its name, trainer flags that vanish when a script sets it)
     },
+    'Pewter Gym': {
+        'maps': [(6, 2)],
+        'trainers': [1422],
+        'items': [],
+        'hidden': [],
+        'trainer_pos': [(1422, (6, 2), 3, 8)],
+        'item_pos': [],
+        'vanish': [],       # (hide flag, its name, trainer flags that vanish when a script sets it)
+    },
     'Cerulean Gym': {
         'maps': [(7, 5)],
         'trainers': [1430, 1514],

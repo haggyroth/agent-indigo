@@ -101,7 +101,7 @@ A cloud model spends real money: set `MAX_LLM_CALLS` / `TOKEN_BUDGET` first ([mo
 | **Navigate** | `go_to("Pewter City" / "Pokemon Center" / "Mart" / "Gym")` routes across map connections, doors and caves, flies when that is faster, and stops for anything worth the model's attention; `walk_to(x, y)`, `go_to_map(direction)`, `fly_to`, `use_hm` (Surf, Cut, Strength, Flash, Rock Smash), `fish` |
 | **Battle** | `use_move`, `switch_pokemon`, `use_item`, `catch`, `flee_battle`, `safari`; the observation ranks moves by type effectiveness, STAB, immunities and foe abilities |
 | **Build a team** | `team_report`, `inspect_pokemon` (IVs, nature, quality grade), `pc` (swap, deposit, withdraw), `reorder_party`, `teach_move`, `forget_move`, `tutor`, `daycare`, `give_item`, `rename_pokemon` |
-| **Trade** | `trade_evolve` (Kadabra, Machoke, Graveler, Haunter) and `link_trade` (Ekans, Oddish, Psyduck, Growlithe, Shellder, Scyther, Electabuzz) run the game's own Cable Club against a scripted partner — see [the trade partner](#the-trade-partner) |
+| **Trade** | `trade_evolve` (Kadabra, Machoke, Graveler, Haunter) and `link_trade` (FireRed exclusives, the other starter / fossil / Hitmon lines, Eevee and Mew) run the game's own Cable Club against a scripted partner — see [the trade partner](#the-trade-partner) |
 | **Keep going** | `heal`, `shop`, `grind(level)`, `pick_up_items`, `game_corner`, `save_game`, `save_state` |
 | **Play the story** | `quest(...)` — every beat from Oak's parcel to the Champion as a resumable driver: gyms, S.S. Anne, Rocket Hideout, Silph Co., Pokémon Tower, Safari Zone, Victory Road, the League; plus side quests, area sweeps, rematches, the Fame Checker and `quest('achievements')` |
 | **Recover** | `advance_dialog`, `close_menus`, `answer_prompt`, `open_menu`, `enter_name`, `read_game_state` |
@@ -120,10 +120,10 @@ The aim is the whole game, not only the road to the Elite Four. What the harness
 
 ## The trade partner
 
-Some Pokémon only exist through trading: the four trade evolutions, and the version exclusives of the other game. Agent Indigo gets them by running the game's **own Cable Club** against a scripted partner — a second emulator core joined to the first by a virtual link cable (libmgba's SIO lockstep, `game/link.py`). Only buttons are pressed; the link protocol, the trade and the evolution scene are the game's.
+Some Pokémon only exist through trading: the four trade evolutions, the version exclusives of the other game, and the species one save cannot get. Agent Indigo gets them by running the game's **own Cable Club** against a scripted partner — a second emulator core joined to the first by a virtual link cable (libmgba's SIO lockstep, `game/link.py`). Only buttons are pressed; the link protocol, the trade and the evolution scene are the game's.
 
 - `trade_evolve` trades a Pokémon to the partner, lets it evolve on the receiving side and brings it back.
-- `link_trade` trades a Pokémon of yours for a FireRed-only one (the list is generated from the decomp's encounter tables). It needs **your own FireRed ROM** (`FIRERED_ROM_PATH`) and a partner state made by `python tools/make_live_fixtures.py --firered`.
+- `link_trade` trades a Pokémon of yours for one this save cannot get: a FireRed exclusive (the list is generated from the decomp's encounter tables), the two starter lines and the fossil line you did not choose, the other Hitmon, Eevee (for the other stones) or Mew. With it, all 151 Kanto species are reachable. It needs **your own FireRed ROM** (`FIRERED_ROM_PATH`) and a partner state made by `python tools/make_live_fixtures.py --firered`.
 - Setup: `python -m game._mgba_link_build` compiles the link module; `python tools/make_live_fixtures.py --only partner_counter` makes the LeafGreen partner. Until those exist the tools say what is missing instead of failing. If a trade ever goes wrong, the failure keeps its evidence (a state and a screenshot per core, and the last key presses) under `logs/link_failures/`.
 
 ## Watching, resuming and measuring

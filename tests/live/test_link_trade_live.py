@@ -1,5 +1,6 @@
 """link_trade on the real game (#363): from Viridian City the tool walks to the Pokémon Center's Cable Club, links a FireRed partner core (the user's FireRed ROM + a FireRed counter state) and trades
-one of the player's Pokémon for a FireRed-only one — the exclusives are staged into the partner's party by `make_live_fixtures.py --only partner_firered_<n>`."""
+one of the player's Pokémon for one this save cannot get (a FireRed exclusive, another starter … Mew) — the partner's stock is staged into its party by
+`make_live_fixtures.py --only partner_firered_<n>`."""
 import json
 import os
 import subprocess
@@ -21,7 +22,7 @@ pytestmark = pytest.mark.skipif(not (link.available() and all(os.path.exists(p) 
 
 @pytest.fixture
 def partner_dir(live, tmp_path, monkeypatch):
-    proc = subprocess.run([sys.executable, str(ROOT / "tools" / "make_live_fixtures.py"), "--only", "partner_firered_1,partner_firered_2", "--out", str(tmp_path)],
+    proc = subprocess.run([sys.executable, str(ROOT / "tools" / "make_live_fixtures.py"), "--only", "partner_firered_1,partner_firered_3,partner_firered_4", "--out", str(tmp_path)],
                           capture_output=True, text=True, timeout=600, env={**os.environ, "LIVE_DIR": str(live.dir)})
     assert proc.returncode == 0, proc.stdout + proc.stderr
     monkeypatch.setenv("PARTNER_FIRERED_DIR", str(tmp_path))
@@ -47,25 +48,26 @@ def _trade(live, want, give="2"):
     return outs
 
 
-@pytest.mark.parametrize("want", ["Ekans", "Electabuzz"])                  # one from each partner state (group 1 slot 1, group 2 slot 2)
-def test_link_trade_gets_a_firered_exclusive_for_a_party_member(live, partner_dir, want):
+@pytest.mark.parametrize("want", ["Ekans", "Electabuzz", "Mew"])           # from three partner states; Mew is only tradable with the fateful-encounter bit set
+def test_link_trade_gets_a_partner_species_for_a_party_member(live, partner_dir, want):
     _stage(live)
     outs = _trade(live, want)
     assert any(o.startswith("Traded") for o in outs), outs
     party = [m.species_name for m in live.r.read_party()]
-    assert party[:2] == ["Bulbasaur", want], party                          # the Pikachu slot now holds the exclusive
+    assert party[:2] == ["Bulbasaur", want], party                          # the Pikachu slot now holds the traded one
     assert "Pikachu" not in party                                          # and Pikachu stayed with the partner
     from game.constants import SPECIES_NAMES
-    from knowledge.exclusives import FIRERED_ONLY
     from knowledge.movelearn import moves_at
-    sid = next(s for s in FIRERED_ONLY if SPECIES_NAMES[s].title() == want)
+    from knowledge.partner_stock import STOCK
+    sid = next(s for s in STOCK if SPECIES_NAMES[s].title() == want)
     got = live.r.read_party()[1]
-    assert (got.level, [m for m in got.move_ids if m]) == (FIRERED_ONLY[sid][0], moves_at(sid, FIRERED_ONLY[sid][0])), (got.level, got.move_ids)   # a wild one's level and level-up moves
+    assert (got.level, [m for m in got.move_ids if m]) == (STOCK[sid], moves_at(sid, STOCK[sid])), (got.level, got.move_ids)   # the stock level and a wild one's level-up moves
+    assert sid in live.r.read_dex_owned_ids()                               # the game registered it: this is what the Pokédex target counts
     assert tuple(live.r.read_current_map()) == (5, 5)                                                         # back upstairs in Viridian's Pokémon Center
 
 
-def test_link_trade_refuses_what_is_not_a_firered_exclusive(live, partner_dir):
+def test_link_trade_refuses_what_the_partner_does_not_hold(live, partner_dir):
     _stage(live)
     out = live.c._execute("link_trade", json.dumps({"want": "Sandshrew", "give": "2"}))
-    assert "not a FireRed exclusive" in out and "Ekans" in out, out
+    assert "partner has no" in out and "Ekans" in out and "Mew" in out, out
     assert [m.species_name for m in live.r.read_party()][:2] == ["Bulbasaur", "Pikachu"]

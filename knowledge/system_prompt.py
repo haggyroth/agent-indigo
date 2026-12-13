@@ -112,7 +112,8 @@ def build_system_prompt(ltm: LongTermMemory, journal: BattleJournal,
                         state: GameState | None = None,
                         current_enemy: str = "",
                         use_vision: bool | None = None,
-                        nuzlocke: str = "") -> str:
+                        nuzlocke: str = "",
+                        completionist: str = "") -> str:
     p        = ltm.data
     lessons  = journal.get_loss_lessons(current_enemy) if current_enemy else ""
     milestones = p.get("milestones", [])
@@ -141,6 +142,8 @@ def build_system_prompt(ltm: LongTermMemory, journal: BattleJournal,
         gym_prep = _without_states(gym_prep)
         save_rule, loss_rule = NUZLOCKE_SAVE_RULE, NUZLOCKE_LOSS_RULE
         nuzlocke += "\n\n"
+    if completionist:
+        completionist += "\n\n"
     corner       = GAME_CORNER if badges >= 3 else ""             # Celadon is the 4th gym town
     safari       = SAFARI if badges >= 4 else ""
     pp_rules     = PP_RULES
@@ -306,7 +309,7 @@ You can never deposit your last battle-ready Pokémon.
 10. In DIALOG_OPEN: press A to advance. In IN_MENU: navigate with the D-pad + A, or press B to close it — do not press movement to "walk".
 11. In TRANSITIONING: call wait_frames(30) and re-read; do not act until the context changes.
 
-{nuzlocke}{gym_prep}## Keep the whole team level
+{nuzlocke}{completionist}{gym_prep}## Keep the whole team level
 Nobody should trail your highest level by more than 7 (top L40 → nobody under L33).
 A lone strong lead is fragile: it faints, a move gets Disabled, PP runs out — and then your
 L5 backups are useless. After you catch something, before a gym, and whenever the observation

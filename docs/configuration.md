@@ -21,7 +21,7 @@ Booleans accept `true`/`false`, `1`/`0`, `yes`/`no`, `on`/`off` (any case). A va
 
 | Variable | Default | Description |
 |---|---|---|
-| `RUN_MODE` | `hall_of_fame` | What kind of run. `hall_of_fame` = the story. `completionist` = the same as `RUN_GOAL=completion`. `nuzlocke` = the story under [Nuzlocke rules](#nuzlocke-runs), enforced by the harness. Any other value stops startup, as does `RUN_GOAL=completion` together with another mode. |
+| `RUN_MODE` | `hall_of_fame` | What kind of run. `hall_of_fame` = the story. `completionist` = the same as `RUN_GOAL=completion`, plus, on the way to the Hall of Fame: one to-do list (`quest('todo')`: areas, catches, quests, achievements, and what moving on would lose), and a Gym's trainers are fought before its Leader (asked once; the model can challenge anyway). `nuzlocke` = the story under [Nuzlocke rules](#nuzlocke-runs), enforced by the harness. Any other value stops startup, as does `RUN_GOAL=completion` together with another mode. |
 | `NUZLOCKE_DUPES` | `true` | Nuzlocke only: a species whose evolution line is already caught does not use up the area (and cannot be caught there). |
 | `NUZLOCKE_SHINY` | `true` | Nuzlocke only: a shiny may always be caught. |
 | `NUZLOCKE_LEVEL_CAP` | `false` | Nuzlocke only: no Pokémon above the next Gym Leader's strongest (the Champion's after eight badges) may go into that fight; `grind(level)` above the cap is refused. |

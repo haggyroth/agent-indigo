@@ -150,6 +150,9 @@ AREA_TRAINER_XP: dict[str, list[tuple[int, int, int]]] = {
         (1686, 6597, 42),
         (1765, 3751, 45),
     ],
+    'Pewter Gym': [
+        (1422, 404, 11),
+    ],
     'Cerulean Gym': [
         (1430, 452, 19),
         (1514, 617, 16),

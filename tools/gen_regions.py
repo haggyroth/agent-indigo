@@ -27,7 +27,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from game.tilemap_reader import bridge_tiles, deck_step_ok   # noqa: E402  (the same rule the live walker uses)
+from game.tilemap_reader import BLOCKED_SIDES, bridge_tiles, deck_step_ok, side_step_ok   # noqa: E402  (the same rules the live walker uses)
 
 ELEV_FLOOR = 3
 DIRW = {"up": "North", "down": "South", "left": "West", "right": "East"}
@@ -76,8 +76,8 @@ BLOCKER_GFX = ("CUT_TREE", "ROCK_SMASH_ROCK", "PUSHABLE_BOULDER", "SNORLAX")
 SOFT_BLOCKER_GFX = ("CUT_TREE", "ROCK_SMASH_ROCK")      # an HM clears these: a link between the regions they separate
 
 
-def ledge_tiles(pf, layout, attrs):
-    """[(x, y, dx, dy)] of one-way ledge tiles on the layout."""
+def behaviours(pf, layout, attrs):
+    """[(x, y, MB_*)] for every tile of the layout whose tileset attributes are known."""
     prim, sec = attrs.get(layout["primary_tileset"]), attrs.get(layout["secondary_tileset"])
     w, h = layout["width"], layout["height"]
     raw = open(f"{pf}/{layout['blockdata_filepath']}", "rb").read()
@@ -91,10 +91,13 @@ def ledge_tiles(pf, layout, attrs):
             arr, idx = (prim, mid) if mid < NUM_PRIMARY else (sec, mid - NUM_PRIMARY)
             if arr is None or idx >= len(arr):
                 continue
-            beh = arr[idx] & 0x1FF
-            if beh in LEDGE:
-                out.append((x, y) + LEDGE[beh])
+            out.append((x, y, arr[idx] & 0x1FF))
     return out
+
+
+def ledge_tiles(pf, layout, attrs):
+    """[(x, y, dx, dy)] of one-way ledge tiles on the layout."""
+    return [(x, y) + LEDGE[beh] for x, y, beh in behaviours(pf, layout, attrs) if beh in LEDGE]
 
 
 def grid_for(pf, layout):
@@ -157,8 +160,11 @@ def surf_links(lab, wg, w, h):
     return out
 
 
-def components(g, w, h, decks=frozenset(), ramps=frozenset()):
-    ok = deck_step_ok(decks, ramps)
+def components(g, w, h, decks=frozenset(), ramps=frozenset(), sides=None):
+    deck, side = deck_step_ok(decks, ramps), side_step_ok(lambda t: (sides or {}).get(t, ""))
+
+    def ok(a, b):
+        return deck(a, b) and side(a, b)
     lab = [[-1] * w for _ in range(h)]
     n = 0
     for y in range(h):
@@ -213,7 +219,8 @@ def main():
                     if any(k in o.get("graphics_id", "") for k in SOFT_BLOCKER_GFX) and g[oy][ox]:
                         soft.append((ox, oy))
                     g[oy][ox] = False
-        lab, n = components(g, w, h, decks, ramps)
+        sides = {(x, y): BLOCKED_SIDES[beh] for x, y, beh in behaviours(pf, lay, attrs) if beh in BLOCKED_SIDES}
+        lab, n = components(g, w, h, decks, ramps, sides)
         blk = set()                              # (label a, label b, a-side tile, b-side tile): a tree between two regions, straight through
         for (ox, oy) in soft:
             for (ax, ay), (bx, by) in (((ox - 1, oy), (ox + 1, oy)), ((ox, oy - 1), (ox, oy + 1))):

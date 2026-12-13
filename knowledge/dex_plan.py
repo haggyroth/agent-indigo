@@ -6,6 +6,7 @@ Sources, in the order they are worth chasing: WILD (knowledge.wild_locations: th
 from game.constants import SPECIES_NAMES
 from knowledge.dex_sources import EVOLVES_FROM, TRADES
 from knowledge.navigation import MAP_NAMES
+from knowledge.partner_stock import ONE_PER_SAVE, STOCK
 from knowledge.wild_locations import MAP_LABELS, WILD_LOCATIONS
 
 KANTO = 151
@@ -26,8 +27,22 @@ SPECIAL: dict[int, tuple[str, str]] = {
     143: ("a sleeping Snorlax on Route 12 / Route 16 (needs the Poké Flute)", "snorlax"),
     144: ("Seafoam Islands B4F (legendary: Surf + Strength boulders, then it appears once — catch it)", "articuno"),
     145: ("Power Plant (legendary: Surf, then it appears once — catch it)", "zapdos"), 146: ("Mt. Ember on Sevii (legendary)", ""),
-    150: ("Cerulean Cave B1F (legendary; after the Network Machine)", ""), 151: ("event only (Mew)", ""),
+    150: ("Cerulean Cave B1F (legendary; after the Network Machine)", ""),
 }
+
+# A save takes ONE of each of these: owning any member of the group (or its line) means the other choices can only come from the trade partner.
+CHOICE_GROUPS: tuple[tuple[int, ...], ...] = (
+    (1, 2, 3, 4, 5, 6, 7, 8, 9),            # the starters and their evolutions
+    (106, 107),                             # the Fighting Dojo's one
+    (138, 139, 140, 141),                   # the one Mt. Moon fossil
+    (133, 134, 135, 136),                   # the one gift Eevee
+)
+MEW = 151
+
+
+def choice_spent(sid: int, owned) -> bool:
+    """Species `sid` was a one-per-save choice that has already been made (another member of its group is owned)."""
+    return sid in ONE_PER_SAVE and any(sid in g and any(m in owned for m in g) for g in CHOICE_GROUPS)
 
 
 def name(sid: int) -> str:
@@ -63,11 +78,11 @@ def sources(sid: int, owned) -> list:
     if sid in TRADES:
         want, place = TRADES[sid]
         out.append((2 if want in owned else 5, f"trade {name(want)} at {place}" + ("" if want in owned else " (you need one first)"), ""))
-    if sid in SPECIAL:
+    if sid in SPECIAL and not choice_spent(sid, owned):
         text, quest = SPECIAL[sid]
         out.append((3, text, quest))
-    if not out:
-        out.append((6, "a version exclusive of the other game: only an in-game trade or a link trade gets it", ""))
+    if sid in STOCK:
+        out.append((6, f"the trade partner has one: link_trade('{name(sid)}', give=<a spare>)", ""))
     return sorted(out)
 
 
@@ -103,14 +118,12 @@ def dex_line(owned, limit: int = 4) -> str:
 
 # ── the dex view (#362) ──────────────────────────────────────────────────────────────────────────
 
-REACH_NOW, REACH_AFTER, REACH_TRADE, REACH_EVENT = "reachable now", "after another catch", "needs a trade partner", "event only"
-EVENT_ONLY = {151}                      # Mew
+REACH_NOW, REACH_AFTER, REACH_TRADE = "reachable now", "after another catch", "needs a trade partner"
 
 
 def reach(sid: int, owned) -> tuple[str, str, str]:
-    """(reachability, best source text, quest key) of a MISSING species. A trade evolution (Kadabra -> Alakazam) and a version exclusive need a trade partner; Mew is an event."""
-    if sid in EVENT_ONLY:
-        return REACH_EVENT, "event only (Mew)", ""
+    """(reachability, best source text, quest key) of a MISSING species. A trade evolution (Kadabra -> Alakazam), a version exclusive, a one-per-save choice already made and Mew
+    need the trade partner (knowledge.partner_stock)."""
     src = sources(sid, owned)
     prio, text, quest = src[0]
     trade_evo = sid in EVOLVES_FROM and "trade" in EVOLVES_FROM[sid][1] and not any(p in (0, 3) for p, _t, _q in src)
@@ -120,19 +133,19 @@ def reach(sid: int, owned) -> tuple[str, str, str]:
 
 
 def dex_view(owned, seen: int = 0, per_group: int = 12) -> str:
-    """The Kanto Pokédex as a view: caught / seen / missing, and every missing species grouped by whether it can be had here, after another catch, only with a trade partner,
-    or only as an event — each with its best source. Information for the model, which decides what to chase."""
+    """The Kanto Pokédex as a view: caught / seen / missing, and every missing species grouped by whether it can be had here, after another catch, or only with a trade partner —
+    each with its best source. Information for the model, which decides what to chase."""
     left = missing(owned)
     if not left:
         return f"POKÉDEX: all {KANTO} Kanto species caught."
-    groups: dict[str, list] = {REACH_NOW: [], REACH_AFTER: [], REACH_TRADE: [], REACH_EVENT: []}
+    groups: dict[str, list] = {REACH_NOW: [], REACH_AFTER: [], REACH_TRADE: []}
     for sid in left:
         how, text, quest = reach(sid, owned)
         groups[how].append((sid, text, quest))
     reachable = len(groups[REACH_NOW]) + len(groups[REACH_AFTER])
     out = [f"POKÉDEX (Kanto): {len(owned)}/{KANTO} caught, {seen} seen, {len(left)} missing — {reachable} can be had in this game without a partner "
-           f"({len(groups[REACH_NOW])} now, {len(groups[REACH_AFTER])} after another catch), {len(groups[REACH_TRADE])} need a trade partner, {len(groups[REACH_EVENT])} event-only."]
-    for how in (REACH_NOW, REACH_AFTER, REACH_TRADE, REACH_EVENT):
+           f"({len(groups[REACH_NOW])} now, {len(groups[REACH_AFTER])} after another catch), {len(groups[REACH_TRADE])} need a trade partner."]
+    for how in (REACH_NOW, REACH_AFTER, REACH_TRADE):
         rows = groups[how]
         if not rows:
             continue

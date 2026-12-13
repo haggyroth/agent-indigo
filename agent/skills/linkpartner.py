@@ -1,6 +1,7 @@
 """trade_evolve(pokemon) and link_trade(want, give): the Cable Club with a scripted partner (#363).
 
-trade_evolve evolves a trade-evolution Pokémon (Kadabra, Machoke, Graveler, Haunter); link_trade trades one of yours for a FireRed-only Pokémon (knowledge/exclusives.py) held by a FireRed partner core.
+trade_evolve evolves a trade-evolution Pokémon (Kadabra, Machoke, Graveler, Haunter); link_trade trades one of yours for a Pokémon one save cannot get (knowledge/partner_stock.py: the FireRed
+exclusives, the other starter and fossil lines, the other Hitmon, an Eevee, Mew) held by a FireRed partner core.
 
 A second emulator core — the partner, restored from `saves/partner/partner_counter.ss1` — is linked to the running game through libmgba's SIO lockstep (game/link.py), and the game's own Cable
 Club runs between them: the Pokémon goes to the partner for a throwaway Rattata, evolves on the partner's side (a trade evolution happens on the RECEIVER), and comes back for the Rattata. Only
@@ -16,7 +17,7 @@ STAIRS, COUNTER = (1, 6), (10, 4)
 PARTNER_STATE = Path(__file__).resolve().parents[2] / "saves" / "partner" / "partner_counter.ss1"
 PARTNER_FIRERED_DIR = Path(__file__).resolve().parents[2] / "saves" / "partner"      # partner_firered_<group>.ss1: a FireRed core at the same counter
 FIRERED_ROM = "~/mgba-http/Pokemon_FireRed.gba"
-GROUP_SIZE = 5                                               # the FireRed partner's party: Bulbasaur + up to five exclusives
+GROUP_SIZE = 5                                               # the FireRed partner's party: its own lead + up to five of its stock
 FLAG_POKEDEX = 0x829                                         # FLAG_SYS_POKEDEX_GET: the Cable Club's tutorial is set up by Oak's lab scene
 
 
@@ -34,16 +35,16 @@ def trade_evolve_ready(party_size: int, pokedex: bool) -> bool:
 
 
 def partner_slot(species_id: int) -> tuple[int, int]:
-    """Where the FireRed partner holds `species_id`: (state group 1.., party slot 1..5). The exclusives, in species order, are dealt five to a state (slot 0 is the partner's own lead)."""
-    from knowledge.exclusives import FIRERED_ONLY
-    i = sorted(FIRERED_ONLY).index(species_id)
+    """Where the FireRed partner holds `species_id`: (state group 1.., party slot 1..5). The stock, in species order, is dealt five to a state (slot 0 is the partner's own lead)."""
+    from knowledge.partner_stock import STOCK
+    i = sorted(STOCK).index(species_id)
     return i // GROUP_SIZE + 1, i % GROUP_SIZE + 1
 
 
 def partner_groups() -> dict[int, list[int]]:
     """group -> the species ids its state holds, in slot order."""
-    from knowledge.exclusives import FIRERED_ONLY
-    ids = sorted(FIRERED_ONLY)
+    from knowledge.partner_stock import STOCK
+    ids = sorted(STOCK)
     return {g + 1: ids[g * GROUP_SIZE:(g + 1) * GROUP_SIZE] for g in range((len(ids) + GROUP_SIZE - 1) // GROUP_SIZE)}
 
 
@@ -92,11 +93,11 @@ class LinkPartnerMixin:
     def _link_trade(self, want: str, give: str) -> str:
         from game import link
         from game.constants import SPECIES_NAMES
-        from knowledge.exclusives import FIRERED_ONLY
-        menu = "; ".join(f"{SPECIES_NAMES.get(s, '?').title()} (L{lv}, FireRed: {where})" for s, (lv, where) in sorted(FIRERED_ONLY.items()))
+        from knowledge.partner_stock import STOCK, why
+        menu = "; ".join(f"{SPECIES_NAMES.get(s, '?').title()} (L{lv}: {why(s)})" for s, lv in sorted(STOCK.items()))
         wanted = {n.lower(): s for s, n in SPECIES_NAMES.items()}.get(want.strip().lower())
-        if wanted not in FIRERED_ONLY:
-            return f"{want!r} is not a FireRed exclusive. A FireRed partner can trade you: {menu}."
+        if wanted not in STOCK:
+            return f"The partner has no {want!r}: everything else can be had in this game. It can trade you: {menu}."
         party = self.reader.read_party()
         slot, err = self._pick_party(give, party)
         if slot is None:
@@ -131,8 +132,7 @@ class LinkPartnerMixin:
         got = self.reader.read_party()[slot]
         if got.species_id != wanted:
             return f"The trade ran but slot {slot + 1} holds {got.species_name} now, not {SPECIES_NAMES[wanted].title()}."
-        lv, where = FIRERED_ONLY[wanted]
-        return f"Traded {who} to the FireRed partner for {got.species_name} L{got.level} (found in FireRed at {where}, L{lv}+). {who} stays with the partner."
+        return f"Traded {who} to the FireRed partner for {got.species_name} L{got.level} — {why(wanted)}. {who} stays with the partner."
 
     def _reach_cable_counter(self, tool: str) -> str:
         """Walk to the Direct Corner counter on the nearest Pokémon Center's 2F, facing the attendant. "" on success, else what went wrong."""

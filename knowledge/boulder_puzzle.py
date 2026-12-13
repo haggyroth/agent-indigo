@@ -22,6 +22,19 @@ class Floor:
         self.switches = tuple((tuple(t), tuple(map(tuple, b))) for t, b in switches)
         self.switch_at = {t: i for i, (t, _b) in enumerate(self.switches)}
         self.barriers = [frozenset(b) for _t, b in self.switches]
+        # the search walks the floor once per push tried, so what never changes is worked out once: which neighbours a step can go to, and the walls per set of switches down
+        self.links = {(x, y): tuple((x + dx, y + dy) for dx, dy in _DIRS.values()
+                                    if 0 <= x + dx < self.w and 0 <= y + dy < self.h and self.step_ok((x, y), (x + dx, y + dy)))
+                      for y in range(self.h) for x in range(self.w)}
+        self._walls = {}
+
+    def walls(self, pressed) -> frozenset:
+        """Every wall tile while the switches `pressed` are down (in-bounds only)."""
+        key = frozenset(pressed)
+        found = self._walls.get(key)
+        if found is None:
+            found = self._walls[key] = frozenset((x, y) for y in range(self.h) for x in range(self.w) if self.wall(x, y, key))
+        return found
 
     def step_ok(self, a, b) -> bool:
         """The game blocks a step between tiles of different elevation unless one is 0 or 15 (ramps / universal). No elevation data = free."""
@@ -38,17 +51,15 @@ class Floor:
 
 def _region(floor, start, boulders, pressed, goal=frozenset()):
     """Tiles the player can walk to from `start` (boulders and warp tiles block; a goal warp tile is reachable but not passed through)."""
+    walls, links, warps = floor.walls(pressed), floor.links, floor.warps
     seen = {start}
     stack = [start]
     while stack:
-        x, y = stack.pop()
-        if (x, y) in goal and (x, y) != start:
+        tile = stack.pop()
+        if tile in goal and tile != start:
             continue
-        for dx, dy in _DIRS.values():
-            n = (x + dx, y + dy)
-            if n in seen or n in boulders or floor.wall(n[0], n[1], pressed) or not floor.step_ok((x, y), n):
-                continue
-            if n in floor.warps and n not in goal:
+        for n in links.get(tile, ()):
+            if n in seen or n in boulders or n in walls or (n in warps and n not in goal):
                 continue
             seen.add(n)
             stack.append(n)

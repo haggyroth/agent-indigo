@@ -126,7 +126,7 @@ RECIPES = {
 
 
 def firered_partner_names() -> dict[str, int]:
-    """partner_firered_<group> -> group: the FireRed partner states (a FireRed core at the Cable Club counter holding the exclusives, five to a state). Not part of RECIPES: they need the
+    """partner_firered_<group> -> group: the FireRed partner states (a FireRed core at the Cable Club counter holding the partner stock, five to a state). Not part of RECIPES: they need the
     FireRed ROM and a FireRed counter state, which not every contributor has, so they are made only when named (or with --firered)."""
     sys.path.insert(0, str(ROOT))
     from agent.skills.linkpartner import partner_groups
@@ -135,7 +135,8 @@ def firered_partner_names() -> dict[str, int]:
 
 def make_firered_partner(group: int, out: Path) -> Path:
     """The FireRed partner state for `group`: FIRERED_STATE (a state of a FireRed game standing at a Pokémon Center 2F counter, e.g. ~/mgba-http/firered_trade_counter.ss0) with the group's
-    exclusives added to the party (at the level they are first found at in FireRed, with the moves a wild one of that level knows). Written to `out`/partner_firered_<group>.ss1."""
+    stock added to the party (knowledge/partner_stock.py: at its level there, with the moves a wild one of that level knows; Mew with the fateful-encounter bit, or the game would refuse to
+    trade it). Written to `out`/partner_firered_<group>.ss1."""
     import functools
     import types
     sys.path.insert(0, str(ROOT))
@@ -144,7 +145,7 @@ def make_firered_partner(group: int, out: Path) -> Path:
     from game.memory_reader import LeafGreenReader
     from game.mgba_core import NativeMGBAClient
     from game.constants import MOVE_NAMES
-    from knowledge.exclusives import FIRERED_ONLY
+    from knowledge.partner_stock import MEW, STOCK
     from knowledge.move_data import MOVE_DATA
     from knowledge.movelearn import moves_at
     from live.harness import Live
@@ -164,10 +165,12 @@ def make_firered_partner(group: int, out: Path) -> Path:
             setattr(stage, name, functools.partial(getattr(Live, name), stage))
         assert tuple(reader.read_current_map()) == (5, 5) and len(reader.read_party()) == 1, (reader.read_current_map(), reader.read_party())
         for sid in partner_groups()[group]:
-            level = FIRERED_ONLY[sid][0]
+            level = STOCK[sid]
             moves = (moves_at(sid, level) + [0] * 4)[:4]                        # what a wild one of that level knows
             pps = [MOVE_DATA[MOVE_NAMES[mv]][2] if mv else 0 for mv in moves]
-            Live.add_mon(stage, sid, level, moves=tuple(moves), pps=pps)
+            slot = Live.add_mon(stage, sid, level, moves=tuple(moves), pps=pps)
+            if sid == MEW:
+                Live.patch_mon(stage, slot, fateful=True)
         fr.tick(30)
         assert [p.species_id for p in reader.read_party()][1:] == partner_groups()[group]
         target = out / f"partner_firered_{group}.ss1"

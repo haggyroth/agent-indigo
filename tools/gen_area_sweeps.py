@@ -31,6 +31,7 @@ AREAS = {
     "Seafoam Islands": [r"re:^SeafoamIslands_"],
     "Safari Zone": [r"re:^SafariZone_"],
     "Victory Road": [r"re:^VictoryRoad_", "Route23"],
+    "Pewter Gym": ["PewterCity_Gym"],
     "Cerulean Gym": ["CeruleanCity_Gym"],
     "Vermilion Gym": ["VermilionCity_Gym"],
     "Celadon Gym": ["CeladonCity_Gym"],

@@ -50,6 +50,8 @@ class VictoryMixin:
             return self._walk_to(*target)
         soft = {t for (fl, t) in vr_route.SOFT if fl == here}
         leg = legs[0]
+        if len(legs) > 1 and self._landing_only(leg):
+            leg = legs[1]                  # a ladder's landing tile is listed as a warp but leads nowhere: walk_to, asked to stop on it, "steps through" and lands back where it came from
         if leg in soft:
             if len(legs) > 1:
                 leg = legs[1]                                        # a longer walk crosses it without stopping on it
@@ -72,6 +74,11 @@ class VictoryMixin:
                 return
             self.mgba.tap("A")
             self.mgba.tick(30)
+
+    def _landing_only(self, tile: tuple) -> bool:
+        """Is `tile` in the map's warp list without the game ever warping from it (where a ladder or a hole puts the player down)?"""
+        self.tilemap.refresh()
+        return tuple(tile) in set(self.tilemap.read_warps()) and not self.tilemap.is_real_warp(*tile)
 
     def _vr_push(self, stand, direction) -> None:
         """From `stand` push the boulder beside it: face it, press A (the first time on a floor: 'use Strength?' → YES), then walk into it."""
