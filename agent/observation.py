@@ -69,6 +69,7 @@ class Tick:
     map_key: tuple
     trip: dict | None = None
     grind: dict | None = None           # the live grind session (AgentClient._grind_run), if any
+    nuzlocke: object = None             # agent.nuzlocke.NuzlockeRun in a Nuzlocke run
 
     @property
     def overworld(self) -> bool:
@@ -311,6 +312,8 @@ def _readiness_and_bag(t: Tick) -> list[str]:
     tms, items = _safe("bag_pockets", lambda: (r.read_tmhm_pocket(), r.read_items_pocket()), (None, []))
     # The PC contents are only read where the PC is: "you already own one — pc('swap') it in".
     boxes = _safe("boxes", lambda: r.read_boxes() if MAP_KIND.get(t.here) == "pokecenter" else None, None)
+    if boxes and t.nuzlocke:                                   # never suggest bringing back the dead
+        boxes = [m for m in boxes if not t.nuzlocke.is_dead_pid(m["personality"])]
     d = t.ltm.data
     broke = d.get("shop_broke_at")                 # a shop() visit that bought nothing for lack of money: no "shop()" nag until richer
     if broke is not None:
@@ -544,13 +547,14 @@ def _one_shot(t: Tick, enemy, move_names, pp_view) -> str:
     if not enemy or not enemy.max_hp or not is_one_shot(enemy.species_id, t.map_key, shiny):
         return ""
     key = (enemy.species_id, tuple(t.map_key))
-    if getattr(t.run, "one_shot_saved", None) != key:
+    nuzlocke = getattr(t, "nuzlocke", None)          # a Nuzlocke saves no state and offers no second try
+    if not nuzlocke and getattr(t.run, "one_shot_saved", None) != key:
         if t.reader.client.save_state(SAVE_SLOT):             # the very first look at this foe: nothing has hit it yet
             t.run.one_shot_saved = key
     balls = {b: n for b, n in t.reader.read_bag().items() if b in BALL_IDS}
     asleep = any(w in (enemy.status or "") for w in ("asleep", "paraly"))
     return protocol(enemy.species_id, enemy.current_hp, enemy.max_hp, balls, catch_setup_hint(move_names, pp_view),
-                    gentlest_move(move_names, pp_view, MOVE_POWER), asleep, map_key=t.map_key, shiny=shiny, species_name=enemy.species_name)
+                    gentlest_move(move_names, pp_view, MOVE_POWER), asleep, map_key=t.map_key, shiny=shiny, species_name=enemy.species_name, retry=not nuzlocke)
 
 
 def _volatiles(v: dict) -> list[str]:
@@ -782,12 +786,21 @@ def _new_game_hint() -> str:
             "It will also ask you to nickname your starter" + _env_choice_note())
 
 
+def _nuzlocke(t: Tick) -> list[str]:
+    """What the run's rules say right now: may this one be caught, is this area used up, who is dead."""
+    if not t.nuzlocke:
+        return []
+    line = _safe("nuzlocke", lambda: t.nuzlocke.line(t.state.party, t.in_battle), "")
+    return [line] if line else []
+
+
 def build_observation(*, state: "GameState", diff: "StateDiff", in_battle: bool, run, reader: "LeafGreenReader",
                       tilemap: "TilemapReader", ltm: "LongTermMemory", stm: "ShortTermMemory", map_key: tuple,
-                      trip: dict | None = None, grind: dict | None = None) -> str:
+                      trip: dict | None = None, grind: dict | None = None, nuzlocke=None) -> str:
     """The one-line observation the LLM sees each tick (sections joined with ' | ')."""
-    t = Tick(state, diff, in_battle, run, reader, tilemap, ltm, stm, map_key, trip, grind)
+    t = Tick(state, diff, in_battle, run, reader, tilemap, ltm, stm, map_key, trip, grind, nuzlocke)
     parts = _header(t)
+    parts += _nuzlocke(t)          # early: it decides what the rest of the observation is allowed to suggest
     if not in_battle and t.overworld:
         parts += _safari_status(t)
     if state.party:

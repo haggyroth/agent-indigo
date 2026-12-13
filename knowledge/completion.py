@@ -38,5 +38,5 @@ def post_game_text(dex_owned: int, national: bool, status: dict, ctx: sb.SideCtx
         if ONE_ISLAND_FLAG not in ctx.flags:
             need.append("a visit to the Sevii Islands (One Island)")
         parts.append("the National Pokédex: talk to Prof. Oak once you have " + (" and ".join(need) if need else "everything it asks for — he is waiting in Pallet Town"))
-    parts.append("the Sevii Islands, the legendaries (Moltres, Mewtwo) and the roaming beasts have no script yet — explore them yourself with go_to / fly_to")
+    parts.append("quest() runs the legendaries and the Sevii beats it lists; the roaming beast has no script yet — hunt it yourself with go_to / fly_to")
     return "; ".join(parts) + "."

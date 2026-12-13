@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 class NavMixin:
+    nuzlocke = None        # a live NuzlockeRun (agent.nuzlocke) in a Nuzlocke run; class default for runs without one
     # go_to stall detection: consecutive travel calls that end at the same map
     # without arriving. The "call go_to again" resume message loops the agent
     # forever when the path is story-gated (e.g. the Pewter guard shuffles it back,
@@ -792,6 +793,8 @@ class NavMixin:
                         + f" ({balls} Poké Balls.)"
         except Exception:
             pass
+        if self.nuzlocke:                                  # the run's rules outrank the catch policy's advice
+            verdict = " " + self.nuzlocke.line(self.reader.read_party(), True) + "."
         return (f"A wild {what} appeared at {here} on the way to {target_name}.{verdict}{self._lead_note()} Fight it (use_move), "
                 f"catch(), switch_pokemon or flee_battle(); then call {again} to continue.")
 
@@ -807,7 +810,7 @@ class NavMixin:
         is_trainer = bool(self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER)
         if mode == "yield" and not (is_trainer and auto_trainers):
             return self._yield_encounter(target_name, is_trainer, resume, call)
-        if not is_trainer and self._wild_shiny():          # never auto-flee or auto-fight a shiny: the model catches it, whatever the trip's mode
+        if not is_trainer and (self._wild_shiny() or self._protected_wild()):          # never auto-flee or auto-fight a shiny (or a Nuzlocke's catchable encounter): the model catches it, whatever the trip's mode
             return self._yield_encounter(target_name, False, resume, call)
         low_hp_stop = mode != "flee"      # a heal trip is already on its way to the Center
         if is_trainer and mode == "flee" and call == "heal()" and self._has_must_need():
@@ -1593,6 +1596,16 @@ class NavMixin:
 
     _GYM_RETRY_LEVELS = 8          # team-level total to gain after a loss in a gym before challenge_leader will walk in again
 
+    def _level_cap_block(self) -> str:
+        """Nuzlocke with NUZLOCKE_LEVEL_CAP: why a Leader / the League may not be fought with this party ('' = go ahead)."""
+        if not self.nuzlocke:
+            return ""
+        cap, over = self.nuzlocke.over_cap(self.reader.read_party())
+        if not over:
+            return ""
+        return (f"NUZLOCKE level cap L{cap}: " + ", ".join(f"{p.nickname or p.species_name} L{p.level}" for p in over)
+                + " may not fight this. pc('deposit') them (or pc('swap') someone under the cap in) first.")
+
     def _challenge_leader(self) -> str:
         """Start the fight with the current gym's Leader. Walks to the tile below
         the Leader (GYM_LEADER_APPROACH) and TALKS to them (face up + A) — the model
@@ -1606,6 +1619,8 @@ class NavMixin:
             return "Already in a battle — attack with use_move."
         if MAP_KIND.get(cur) != "gym":
             return "You're not in a gym. go_to the gym first."
+        if (block := self._level_cap_block()):
+            return block
         approach = GYM_LEADER_APPROACH.get(cur)
         if not approach:
             return ("I don't have this gym's Leader position — walk_to the Leader at "

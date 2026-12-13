@@ -32,6 +32,7 @@ class Scenario:
     # default ceiling. Set explicitly for legitimately long scenarios.
     max_wall_s:  float = 0.0
     notes:       str = ""
+    run_mode:    str = "hall_of_fame"      # knowledge.run_modes: stated by the scenario, never read from .env
     # Known-failing today (documents an open bug); the run still executes and is
     # scored, but the runner reports it as an expected failure rather than a
     # regression. Set to an issue reference.

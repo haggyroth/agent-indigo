@@ -17,6 +17,7 @@ from config import (LLM_BASE_URL, LLM_API_KEY, MODEL_NAME, TEMPERATURE, MAX_TOKE
                     ENABLE_THINKING, SCREENSHOT_PATH, LLM_TIMEOUT, LLM_RETRIES, prompt_token_budget)
 from agent import events
 from agent.skills.base import SkillBase
+from knowledge.run_modes import HALL_OF_FAME, NUZLOCKE_HIDDEN, hidden_tools
 from agent.skills.gamecorner import GameCornerMixin
 from agent.skills.selling import SellMixin
 from agent.skills.deleter import MoveDeleterMixin
@@ -110,6 +111,26 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
         return self.total_prompt_tokens + self.total_completion_tokens
 
     run_log = NullRunLog()   # class default; main.run_episode swaps in a real RunLog
+    run_mode = HALL_OF_FAME  # class default; main.build_runtime sets the run's mode (and `nuzlocke` with it)
+
+    def poll_state(self) -> None:
+        """What must be latched while it is still true: a Nuzlocke's deaths, and which Gym trainers were fought before the Leader's script marks them all beaten. Called after every tool and every tick."""
+        self.nuzlocke_tick()
+        try:
+            from knowledge.sweeps import gym_trainers_beaten_now
+            seen = gym_trainers_beaten_now(self.reader.read_badges()[1], self.reader.read_flag)
+            new = seen - set(self.ltm.data.get("gym_fought", []))
+            if new:
+                self.ltm.data["gym_fought"] = sorted(set(self.ltm.data.get("gym_fought", [])) | new)
+                self.ltm.save()
+        except Exception:
+            log_once("client.poll_state", "client.poll_state: could not read the gym trainers (will poll again)")
+
+    def nuzlocke_tick(self) -> None:
+        """Latch deaths / the first Poké Balls / a wipe, and announce what is new."""
+        if self.nuzlocke:
+            for line in self.nuzlocke.tick():
+                events.emit("nuzlocke", line)
 
     MAX_HISTORY = 20  # keep last ~10 user/assistant turns (text only for old turns)
     MAX_TOOL_ROUNDS = 6  # cap model tool-call rounds per decision step, then re-observe
@@ -294,6 +315,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                                time.time() - _t0, cost=(_cost1[0] - _cost0[0], _cost1[1] - _cost0[1]))
                 events.tool(tc.function.name, tc.function.arguments, result, time.time() - _t0)
                 events.observe(getattr(self, "reader", None))
+                self.poll_state()
                 self.messages.append({
                     "role": "tool", "tool_call_id": tc.id, "content": str(result)
                 })
@@ -320,7 +342,8 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
         context overflow → shrink and resend (images, then old turns, then the observation) instead of repeating the identical request."""
         rung = 0
         while True:
-            tools = tools_for(self._tool_context())
+            hidden = hidden_tools(self.run_mode)
+            tools = [t for t in tools_for(self._tool_context()) if t["function"]["name"] not in hidden]
             tool_tokens = estimate_tokens(tools)
             budget = self._prompt_budget()
             if budget:
@@ -512,7 +535,19 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                                  "quest", "pc", "pick_up_items",
                                  "use_hm", "teach_move", "forget_move", "trade_evolve", "link_trade", "fish", "tutor", "rename_pokemon", "daycare", "load_state"})
 
+    def _refused_by_rules(self, name: str) -> str:
+        """Why the run's rules stop this tool before it starts ('' = go ahead)."""
+        if self.nuzlocke:
+            self.nuzlocke_tick()
+            if self.nuzlocke.over:
+                return f"NUZLOCKE OVER: {self.nuzlocke.over}. The run has ended — nothing more can be done."
+        if name in hidden_tools(self.run_mode):
+            return f"{name} does not exist in a Nuzlocke run: {NUZLOCKE_HIDDEN[name]}."
+        return ""
+
     def _execute_inner(self, name: str, args_json: str) -> str:
+        if refusal := self._refused_by_rules(name):
+            return refusal
         args = json.loads(args_json) if args_json else {}
         args, _problem = repair_args(name, args, tool_schema(name))       # a renamed / stringified argument is the model's habit, not an error; a truly missing one still raises (see _failure_text)
         events.observe(getattr(self, "reader", None))      # register a battle already under way before the tool runs

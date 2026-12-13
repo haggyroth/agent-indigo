@@ -23,6 +23,7 @@ LEVELS = {"quiet": 0, "events": 1, "debug": 2}
 
 # kind -> (icon, rich style)
 STYLE = {
+    "nuzlocke": ("☠", "bold red"),
     "tool": ("▸", "cyan"), "battle_start": ("⚔", "magenta"), "battle_end": ("⚑", "magenta"),
     "foe_ko": ("✓", "green"), "faint": ("💥", "red"), "catch": ("🎯", "green bold"),
     "level_up": ("⬆", "green"), "evolve": ("✨", "green bold"), "learn_move": ("📖", "green"),
