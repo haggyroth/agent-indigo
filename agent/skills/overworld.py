@@ -689,7 +689,13 @@ class OverworldMixin:
                 bank, mid = cur
                 r = route_to(node_for(bank, mid, *self.reader.read_player_pos()), (s[0], s[1]))
                 return len(r) if r is not None else 10 ** 6
-            best = min(shops_selling(iid), key=hops)
+            sellers = shops_selling(iid)
+            away = {(s[0], s[1]): hops(s) for s in sellers}
+            routed = sorted((s for s in sellers if away[(s[0], s[1])] < 10 ** 6), key=lambda s: away[(s[0], s[1])])
+            best = next((s for s in routed if not self._closed_by_gate((s[0], s[1]))), None)
+            if best is None and routed:                            # every one a route leads to is behind a gate (a Sevii clerk with no route at all is not the answer either)
+                return f"No shop that sells {label} can be reached yet: {self._closed_by_gate(routed[0][:2])}"
+            best = best or min(sellers, key=lambda s: away[(s[0], s[1])])
             res = self._go_to(f"map:{best[0]},{best[1]}")          # the exact map: the shop's NAME ("… Poké Mart") reads as the "mart" waypoint and lands at the NEAREST mart (a watched run stood in the Celadon Dept. Store asking for Saffron's)
             if tuple(self.reader.read_current_map()) != (best[0], best[1]):
                 return f"On the way to {SHOP_NAMES[(best[0], best[1])]} to buy {label}: {res}"
@@ -732,7 +738,7 @@ class OverworldMixin:
         cur = tuple(self.reader.read_current_map())
         if not wants_hyper_mart(self.ltm.data["badges_earned"], self.reader.read_money(), cur):
             return None
-        marts = hyper_marts()
+        marts = [m for m in hyper_marts() if not self._closed_by_gate(m)]
         if not self._fly_towns():
             from knowledge.distance import tiles_between
             from knowledge.map_graph import node_for

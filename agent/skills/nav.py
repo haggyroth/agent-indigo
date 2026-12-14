@@ -813,7 +813,7 @@ class NavMixin:
         if kind:
             deep = tuple(self.reader.read_current_map()) in ((1, 40), (1, 41)) and self._plateau_center_nearer()     # on Victory Road's far side the Plateau's Center is the near one: the reverse puzzle back out is the long way
             skip = () if kind != "pokecenter" or self._plateau_side() or deep else (PLATEAU_CENTER,)         # the Plateau's Center is behind Victory Road's puzzles: not a Center to head for from the south
-            found = nearest_mart(cur) if kind == "mart" else nearest_of_kind(cur, self._healer_kinds() if kind == "pokecenter" else kind, exclude=skip)
+            found = self._nearest_open_mart(cur) if kind == "mart" else nearest_of_kind(cur, self._healer_kinds() if kind == "pokecenter" else kind, exclude=skip)
             if not found:
                 return None, f"No {dest} reachable from here."
             target_map = found[0]
@@ -826,6 +826,38 @@ class NavMixin:
         exact = [(k, v) for k, v in matches if v.lower() == dest]
         target_map, target_name = (exact or matches)[0]
         return target_map, target_name
+
+    def _closed_by_gate(self, target) -> str:
+        """The hint of the story gate no way from here gets round on the way to map `target` (Saffron without the Tea, the sea without Surf), or ''. For picking a place to go:
+        a shop() that chose Saffron's Mart behind its gate only ever answered "Can't get to". A flight lands past the road's gates, so a town the party can fly to counts as a
+        start too (from the Indigo Plateau the walk back is shut without Strength; Fly is not)."""
+        from knowledge.fly_spots import FLY_SPOTS
+        from knowledge.map_graph import node_for, route_to
+
+        def gate(node) -> str | None:            # None: no route from there at all
+            route = route_to(node, tuple(target))
+            return (self._respect_gates(node, tuple(target), route, set())[1] or "") if route else None
+        try:
+            cur = tuple(self.reader.read_current_map())
+            why = gate(node_for(*cur, *self.reader.read_player_pos()))
+            if why == "":
+                return ""
+            for town, name in self._fly_towns().items():
+                if gate(node_for(*town, *FLY_SPOTS[name][1])) == "":
+                    return ""
+            return why or ""
+        except Exception:
+            log_once("nav._closed_by_gate", "nav._closed_by_gate: tolerated failure (taken to be open)")
+            return ""
+
+    def _nearest_open_mart(self, cur):
+        """nearest_mart, passing over the ones behind a gate. None open: the nearest, so that go_to says what it needs."""
+        first = found = nearest_mart(cur)
+        closed: list = []
+        while found and self._closed_by_gate(found[0]):
+            closed.append(found[0])
+            found = nearest_mart(cur, exclude=closed)
+        return found or first
 
     def _resolve_next_gym(self):
         """Resolve the 'gym' waypoint to the next gym the agent still owes — the
