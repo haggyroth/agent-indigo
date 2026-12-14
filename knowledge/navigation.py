@@ -121,6 +121,35 @@ MAP_NAMES: dict[tuple[int, int], str] = {
     (1, 92): "Pokemon Tower 5F",
     (1, 93): "Pokemon Tower 6F",
     (1, 94): "Pokemon Tower 7F",
+    (1, 73): "Cerulean Cave 2F", (1, 74): "Cerulean Cave B1F",
+    # The Sevii Islands' routes (group 3), from the decomp's map_groups.json. APPENDED on purpose: go_to takes the first partial match, so no Kanto name changes meaning.
+    (3, 45): "Kindle Road", (3, 46): "Treasure Beach",                                  # One Island
+    (3, 47): "Cape Brink",                                                              # Two Island
+    (3, 48): "Bond Bridge", (3, 49): "Three Isle Port",                                 # Three Island
+    (3, 54): "Resort Gorgeous", (3, 55): "Water Labyrinth", (3, 56): "Five Isle Meadow", (3, 57): "Memorial Pillar",
+    (3, 58): "Outcast Island", (3, 59): "Green Path", (3, 60): "Water Path", (3, 61): "Ruin Valley",
+    (3, 62): "Trainer Tower", (3, 63): "Sevault Canyon Entrance", (3, 64): "Sevault Canyon", (3, 65): "Tanoby Ruins",
+    # Sevii caves and dungeons (a place's way in comes first, so its bare name finds it)
+    (1, 97): "Mt. Ember", (1, 101): "Mt. Ember Summit",
+    (1, 98): "Mt. Ember Summit Path 1F", (1, 99): "Mt. Ember Summit Path 2F", (1, 100): "Mt. Ember Summit Path 3F",
+    (1, 103): "Mt. Ember Ruby Path 1F", (1, 104): "Mt. Ember Ruby Path B1F", (1, 105): "Mt. Ember Ruby Path B2F", (1, 106): "Mt. Ember Ruby Path B3F",
+    (1, 96): "Mt. Ember Ruby Path B4F", (1, 102): "Mt. Ember Ruby Path B5F",
+    (1, 107): "Mt. Ember Ruby Path B1F Stairs", (1, 108): "Mt. Ember Ruby Path B2F Stairs",
+    (1, 109): "Berry Forest",
+    (1, 110): "Icefall Cave", (1, 111): "Icefall Cave 1F", (1, 112): "Icefall Cave B1F", (1, 113): "Icefall Cave Back",
+    (1, 114): "Rocket Warehouse",
+    (1, 115): "Dotted Hole", (1, 116): "Dotted Hole B1F", (1, 117): "Dotted Hole B2F", (1, 118): "Dotted Hole B3F", (1, 119): "Dotted Hole B4F", (1, 120): "Sapphire Room",
+    (1, 121): "Pattern Bush", (1, 122): "Altering Cave",
+    (2, 12): "Lost Cave",
+    **{(2, 12 + room): f"Lost Cave Room {room}" for room in range(1, 15)},
+    (2, 27): "Monean Chamber", (2, 28): "Liptoo Chamber", (2, 29): "Weepth Chamber", (2, 30): "Dilford Chamber",
+    (2, 31): "Scufib Chamber", (2, 32): "Rixy Chamber", (2, 33): "Viapois Chamber",
+    (2, 34): "Dunsparce Tunnel", (2, 35): "Tanoby Key",
+    (2, 10): "Trainer Tower Lobby",
+    **{(2, floor): f"Trainer Tower {floor}F" for floor in range(1, 9)},
+    # Sevii buildings worth a trip
+    (2, 57): "Ember Spa", (33, 0): "Two Island Game Corner", (35, 0): "Four Island Day Care", (35, 4): "Lorelei's House",
+    (39, 0): "Selphy's House", (40, 0): "Cape Brink House",
 }
 
 DIRECTION_BUTTON: dict[str, str] = {
