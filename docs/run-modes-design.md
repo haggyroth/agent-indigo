@@ -93,7 +93,7 @@ A Nuzlocke run must start from `START_NEW_GAME=true` or resume an earlier Nuzloc
 5. **Hidden items** (built): in this mode `pick_up_items` and `quest('sweep …')` take every one, read from the game's flags. The few underfoot need the Itemfinder, the Game Corner's coins the Coin Case. Other modes still take only the worthwhile ones.
 6. **Long tail.** The roaming beast, the 4 achievements with no check, the Pokédex sources past Kanto.
 
-Expect most of the effort and the bugs after the Hall of Fame: the `post_game_national_dex` eval is still marked as expected to fail. A run like this is also many times longer, and costlier, than a story run.
+Expect most of the effort and the bugs after the Hall of Fame: the `post_game_national_dex` eval has passed one model run, and `achievements_post_game_points` is still marked as expected to fail. A run like this is also many times longer, and costlier, than a story run.
 
 ## Phases
 

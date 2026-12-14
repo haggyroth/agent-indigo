@@ -135,10 +135,9 @@ SCENARIOS += [
         max_steps=600,
         max_wall_s=8 * 3600,
         run_mode="completionist",
-        xfail="needs 9 more species caught and the Sevii Islands reached; the Sevii part is scripted now, but no model run has passed this yet",
         start_state=POST_GAME_START,
         notes="Pallet Town after the Hall of Fame and the credits (51 species caught). A completionist run: the National Pokédex needs 60 caught, One Island reached "
-              "(quest('sevii_one_island')) and a talk with Prof. Oak (quest('national_dex')). The catching is the model's.",
+              "(quest('sevii_one_island')) and a talk with Prof. Oak (quest('national_dex')). The catching is the model's. A model run passed it on 2026-12-14 (step 104 of 600, 16 min).",
     ),
 ]
 SCENARIOS += [
