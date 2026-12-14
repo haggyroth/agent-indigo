@@ -91,6 +91,7 @@ Pokemon_LeafGreen.gba
    ├── agent/skills/silph.py    quest('silph_co'): Card Key → Lapras → Giovanni → Master Ball over knowledge/silph_route.py (floors × tiles, stairs, pads, card-key doors)
    ├── agent/skills/sweep_routes.py  quest('sweep …') through Silph, the Mansion, Victory Road, the Hideout lift and Mt. Ember, on the quests' own planners
    ├── agent/skills/long_tail.py  quest('roamer' / 'selphy' / 'trainer_card'): the completionist long tail
+   ├── agent/skills/hunt.py     quest('hunt <species>'): travel to a wild spot and work its grass, cave, water, rocks or rod (knowledge/hunt.py, hunt_spots.py)
    ├── agent/skills/gifts.py    The completionist errands, quest('town_map' / 'everstone' / 'rock_smash' / 'thirsty_girl' / …): one-off rewards (knowledge/gifts.py)
    ├── agent/skills/hideout.py  quest('rocket_hideout'): Game Corner poster → 4 floors (spinner maze, Lift Key, elevator) → Giovanni → Silph Scope
    ├── agent/lm_studio_client.py OpenAI-compat client (local OR cloud): the tool-calling loop, history fitting, usage accounting;
@@ -227,7 +228,7 @@ elsewhere). The table below is generated — `python tools/gen_tool_docs.py` —
 | `give_item` | overworld | item, pokemon | Make a party Pokémon HOLD a Bag item (Leftovers, Exp. |
 | `pick_up_items` | overworld | — | Collect the item balls on this map (see 'Items on the ground:' in the observation). |
 | `use_move` | battle | move | Use one of your active Pokémon's moves by name (the 'Your moves' list). |
-| `grind` | overworld | level?, catch?, auto_battles? | Level up on wild Pokémon in tall grass (or the Mansion floor). |
+| `grind` | overworld | level?, pokemon?, catch?, auto_battles? | Level up on wild Pokémon in tall grass (or the Mansion floor), on a route that fits the trainee. |
 | `quest` | overworld | name?, auto_trainers? | The story, start to Elite Four.  quest() lists every beat: ✔ done / ▶ next / … blocked. |
 | `inspect_pokemon` | battle + overworld | pokemon | Look closely at ONE Pokémon: real stats, IVs, EVs, nature, Hidden Power and a quality grade for what its species is used for, compared with your team. |
 | `team_report` | battle + overworld | — | Read-only team analysis: the types your KNOWN moves hit super effectively, shared weaknesses, who can carry each HM, whether the team answers the NEXT gym and — if not — what to catch and where (or which PC Pokémon to swap in with pc). |

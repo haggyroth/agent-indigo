@@ -85,6 +85,9 @@ class SkillState:
     _training_swapped = False    # the ace is benched behind a lagging lead until the session ends (see _grind_finish)
     _wander_dir = "Up"           # heading while wandering the grass
     _paced = 0                    # steps a deliberate pacing loop took: part of the watchdog's progress signature (two-tile pacing looks still when sampled)
+    _hunt_spot = None             # quest('hunt <species>'): (species id, spot) being hunted, kept while the trip or the session is resumed
+    _hunt_fled = 0                # other wild Pokémon run from during this hunt call
+    _hunt_back = None             # the tile the hunt's last step left, so it paces back and forth over two tiles
     _slot_trace = None           # a list while debugging the slot driver: one record per reel stop (state, wait, where it landed)
 
     # ── battle ──────────────────────────────────────────────────────────────────────────────────

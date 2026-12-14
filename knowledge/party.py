@@ -8,6 +8,24 @@ def min_level_for(top: int) -> int:
     return max(1, top - BALANCE_GAP)
 
 
+def find_member(party, query: str):
+    """The party member named by `query` — a 1-based slot, a nickname or a species (case-insensitive) — or None."""
+    q = str(query).strip().lower()
+    if q.isdigit():
+        return party[int(q) - 1] if 1 <= int(q) <= len(party) else None
+    return (next((p for p in party if (p.nickname or "").lower() == q), None)
+            or next((p for p in party if (p.species_name or "").lower() == q), None))
+
+
+def next_evolution_level(species_id: int) -> int | None:
+    """The level at which species `species_id` next evolves by levelling (None: it does not, or it takes a stone or a trade)."""
+    from knowledge.dex_sources import EVOLVES_FROM
+    from knowledge.national_sources import NATIONAL_EVOLUTIONS
+    levels = [int(how.split()[1]) for table in (EVOLVES_FROM, NATIONAL_EVOLUTIONS) for _evo, (pre, how) in table.items()
+              if pre == species_id and how.startswith("level ") and how.split()[1].isdigit()]
+    return min(levels, default=None)
+
+
 def grind_floor(top: int, gym_target: int | None = None, balance: bool = True) -> int:
     """The level every Pokémon should reach in ONE grind session, fixed when the session starts. It must not
     follow the ace's level (a moving target is how a 300-minute grind never finished): top − BALANCE_GAP,

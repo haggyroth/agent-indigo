@@ -1101,8 +1101,10 @@ class OverworldMixin:
         — fainted ones included (they are lagging, just waiting for a heal)."""
         from knowledge.party import lagging_mons
         run = self._grind_run         # inside a grind session the floor is FIXED (see _grind_inner)
-        return lagging_mons(party if party is not None else self.reader.read_party(),
-                            run["floor"] if run else None)
+        party = party if party is not None else self.reader.read_party()
+        if run and run.get("focus"):                # grind(pokemon=…): only that one, identified by its PID (a level-up may evolve it)
+            return [(i, p) for i, p in enumerate(party) if p.personality == run["focus"] and p.level < run["target"]]
+        return lagging_mons(party, run["floor"] if run else None)
 
     def _train_fight(self, trainee_sig: tuple) -> None:
         """Fight one WILD battle so the lagging Pokémon (trainee_sig = species_id, max_hp at battle
@@ -1216,11 +1218,32 @@ class OverworldMixin:
             return "Healed, but no tall grass is reachable from here — go_to a grassy route, then grind() again." + self._why_no_grass()
         return None
 
-    def _grind(self, target_level: int = 0, catch: bool = True, auto_battles: int | None = None) -> str:
+    def _grind_focus(self, pokemon: str, target_level: int, party):
+        """(the Pokémon grind(pokemon=…) trains, the level to reach) — or a string saying why it cannot."""
+        from knowledge.party import find_member, next_evolution_level
+        query = str(pokemon).strip().lower()
+        live = self._grind_run
+        mon = None
+        if live and live.get("query") == query:       # the same call again: it may have evolved since, so follow its PID, not the name
+            mon = next((p for p in party if p.personality == live["focus"]), None)
+            target_level = target_level or live["target"]
+        mon = mon or find_member(party, pokemon)
+        if mon is None:
+            have = ", ".join(f"{p.species_name} L{p.level}" for p in party)
+            return f"No {pokemon!r} in the party ({have}). Withdraw it first with pc if it is stored."
+        if self.nuzlocke and self.nuzlocke.is_dead(mon):
+            return f"{mon.nickname or mon.species_name} is dead under the Nuzlocke rules: it can't be trained."
+        level = int(target_level or 0) or next_evolution_level(mon.species_id)
+        if not level:
+            return (f"{mon.species_name} doesn't evolve by level: give the level to reach, e.g. "
+                    f"grind(pokemon='{pokemon}', level={min(100, mon.level + 5)}).")
+        return mon, max(1, min(int(level), 100))
+
+    def _grind(self, target_level: int = 0, catch: bool = True, auto_battles: int | None = None, pokemon: str = "") -> str:
         """See _grind_inner. A session is resumable across calls (self._grind_run); the strongest Pokémon is put back
         in front when the session ENDS (done / stopped / interrupted), not between encounters handed to the model."""
         try:
-            out = self._grind_inner(target_level, catch, auto_battles)
+            out = self._grind_inner(target_level, catch, auto_battles, pokemon)
         except BaseException:
             self._grind_finish()
             raise
@@ -1441,7 +1464,11 @@ class OverworldMixin:
         moves = ", ".join(m for m in (lead.move_names if lead else []) if m)
         ace = ace_index(party)
         ace_name = (party[ace].nickname or party[ace].species_name) if ace is not None else "the ace"
-        if run["balance"]:
+        if run.get("focus"):
+            trainee = next((p.nickname or p.species_name for p in party if p.personality == run["focus"]), run["query"])
+            who = (f"Training {trainee} to L{run['target']}: it leads, so it earns the XP — if it cannot win this fight, "
+                   f"switch_pokemon to a teammate on turn one (both still share the XP).")
+        elif run["balance"]:
             who = (f"Training the team up to L{run['floor']}: fight with {lead_name} L{lead.level if lead else '?'} — it "
                    f"earns the XP. Keep {ace_name} OUT of it (a switch to the ace feeds the ace, which is what this grind "
                    f"is trying not to do): use_move, use_item('Potion') to keep {lead_name} up, switch_pokemon only to "
@@ -1455,7 +1482,7 @@ class OverworldMixin:
         return (f"{head} started at {where} while grinding.{verdict}{knows} {who} Battle {run['battles']}; "
                 f"when it is over call {again} to continue.")
 
-    def _grind_inner(self, target_level: int = 0, catch: bool = True, auto_battles: int | None = None) -> str:
+    def _grind_inner(self, target_level: int = 0, catch: bool = True, auto_battles: int | None = None, pokemon: str = "") -> str:
         """Level up by fighting wild Pokémon in tall grass. grind() walks/paces on grass (healing at a Pokémon Center
         itself when HP or attack PP runs low) until an encounter, then ENDS THE CALL so the model fights it like any
         other battle (use_move / items / catch / flee); the model then calls grind() again — the session (floor,
@@ -1464,6 +1491,8 @@ class OverworldMixin:
 
         target_level > 0  → raise the BEST Pokémon to that level; teammates more than 7 levels under it
                             take turns leading each fight (tag-switch) so the team doesn't fall further behind.
+        pokemon given    → raise THAT party member to target_level (default: its next level evolution), leading
+                            every fight; no fight runs on autopilot unless auto_battles asks.
         target_level == 0 → BALANCE the team up to a floor FIXED when the session starts (top − 7, capped at the next
                             gym's recommended level) — the ace's gains no longer move the goal. The ace is benched:
                             never a finisher unless nobody else is fit. Stops with a diagnosis if after 20+ battles
@@ -1484,6 +1513,13 @@ class OverworldMixin:
                         "again mid-battle only miscounts it. When it is over, call grind again; the session continues.")
             if self.reader.detect_context() != GameContext.IN_BATTLE:
                 live["yielded"] = False                        # the encounter we handed over is finished
+        focus, mon = 0, None
+        if str(pokemon or "").strip():
+            found = self._grind_focus(pokemon, int(target_level or 0), party)
+            if isinstance(found, str):
+                return found
+            mon, target_level = found
+            focus = mon.personality
         balance = int(target_level or 0) <= 0
         target_level = 0 if balance else max(1, min(int(target_level), 100))
         if self.nuzlocke and self.nuzlocke.options.level_cap and not balance:
@@ -1491,7 +1527,7 @@ class OverworldMixin:
             cap = level_cap(self.reader.read_badges()[1])
             if target_level > cap:
                 return f"NUZLOCKE level cap L{cap}: nobody may go past it before the next Leader — grind({cap}) at most."
-        key = (balance, target_level)
+        key = (balance, target_level, focus)
         run = self._grind_run if (self._grind_run and self._grind_run["key"] == key) else None
         if run is None:
             floor = self._grind_floor_now(party, target_level)
@@ -1501,6 +1537,11 @@ class OverworldMixin:
                 if not lagging_mons(party, floor):
                     lv = ", ".join(f"{p.species_name} L{p.level}" for p in party if p.species_name)
                     return f"Party is balanced (nobody under L{floor}, the floor for this stage): {lv}."
+            elif mon is not None:
+                if mon.level >= target_level:
+                    return f"{mon.nickname or mon.species_name} is already L{mon.level} (target L{target_level}) — no need to grind."
+                if (futile := self._grind_futile(mon.level, target_level)):
+                    return futile
             elif max(p.level for p in party) >= target_level:
                 return (f"Your best Pokémon is already L{max(p.level for p in party)} (target L{target_level}) "
                         "— no need to grind.")
@@ -1511,13 +1552,15 @@ class OverworldMixin:
             run = self._grind_run = {
                 "key": key, "balance": balance, "target": target_level, "floor": floor, "catch": bool(catch),
                 "start": {p.species_id: p.level for p in party}, "battles": 0, "heals": 0, "ace_fought": 0,
-                "lvl": 0, "fit_moves": 0, "stuck": 0, "reloc": 0}
+                "lvl": 0, "fit_moves": 0, "stuck": 0, "reloc": 0, "focus": focus, "query": str(pokemon or "").strip().lower()}
         run["catch"] = bool(catch)
         # A BALANCING session (grind() with no level: train the weakest) plays its boring wild fights itself unless told
         # otherwise — a watched run spent ~30 s and ~60k tokens of LLM turns per L13 Spearow, so the trainees gained about
         # one level in 15 minutes while the ace, fed by the forced trainer fights on the way, ended up twice their level.
         run["auto_left"] = max(0, int(auto_battles)) if auto_battles is not None else (self._GRIND_AUTO_DEFAULT if run["balance"] else 0)
         again = "grind()" if balance else f"grind({target_level})"
+        if focus:
+            again = f"grind(pokemon='{run['query']}', level={target_level})"
         st = run
 
         # Grass that exists and FITS the Pokémon being trained.
@@ -1540,7 +1583,9 @@ class OverworldMixin:
             lag = self._lagging_mons(party)
             if balance and not lag:
                 break
-            if not balance and max(p.level for p in party) >= target_level:
+            if focus and not lag:
+                break
+            if not balance and not focus and max(p.level for p in party) >= target_level:
                 break
             if run["battles"] >= self._GRIND_MAX_BATTLES:
                 out = (f"Grinding paused after {run['battles']} battles: {self._grind_summary(run, party)} "
@@ -1626,6 +1671,13 @@ class OverworldMixin:
                 self.mgba.tick()
         party = self.reader.read_party()
         summary = self._grind_summary(run, party)
+        if focus:
+            now = next((p for p in party if p.personality == focus), None)
+            if now is None or now.level >= target_level:
+                self._grind_run = None
+                got = f"{now.nickname or now.species_name} ({now.species_name}) reached L{now.level}" if now else "The trainee left the party"
+                return f"{got} after {summary}"
+            return f"Training {now.nickname or now.species_name} (L{now.level} of L{target_level}) after {summary} Call {again} again to continue."
         if balance:
             done = not self._lagging_mons(party)
             if done:

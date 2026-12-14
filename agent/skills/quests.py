@@ -113,7 +113,9 @@ class QuestMixin:
         from knowledge.dex_plan import dex_view, national_view
         try:
             out = dex_view(self.reader.read_dex_owned_ids(), self.reader.read_pokedex()[1])
-            return out + "\n" + national_view(national) if (national := self._national_dex_ids()) is not None else out
+            if (national := self._national_dex_ids()) is not None:
+                out += "\n" + national_view(national)
+            return out + "\nquest('hunt <species>') goes to a wild one's home and looks until it shows."
         except Exception:
             log_once("quests._dex_view", "quests._dex_view: tolerated failure")
             return "The Pokédex could not be read right now (try again once the game is on the field)."
@@ -238,8 +240,10 @@ class QuestMixin:
             return self._trade_npc(" ".join(words[1:]))
         if words and words[0] in ("fossil", "fossils", "revive"):
             return self._fossil(" ".join(words[1:]))
-        if words and words[0] in ("safari", "safari_hunt", "hunt"):
+        if words and words[0] in ("safari", "safari_hunt"):
             return self._safari_hunt(" ".join(words[1:]))
+        if words and words[0] == "hunt":
+            return self._hunt(" ".join(words[1:]))
         if words and words[0] in ("ferry", "seagallop", "sail"):
             return self._ferry(" ".join(words[1:]))
         if words and words[0] in ("roamer", "roaming", "beast"):
@@ -256,7 +260,7 @@ class QuestMixin:
         from agent.story import side_ctx
         ctx = side_ctx(self.reader)
         if not str(name or "").strip():
-            return sb.listing(status, ctx) + self._sweep_listing() + "\nquest('dex') shows the Kanto Pokédex: what is missing and where each species can be had; quest('rematch') runs the VS Seeker loop (charge, use, fight the trainers it flags); quest('fame') shows the Fame Checker (Gossip Checker); quest('trade') lists the in-game NPC trades; quest('achievements') shows the RetroAchievements checklist (progress, what can still be lost); quest('todo') is the one list of everything left (here / losable / lost); quest('fossil') revives a fossil at Cinnabar; quest('safari <species>') hunts one in the Safari Zone; quest('roamer') waits out the roaming legendary beast, quest('selphy') brings Selphy the Pokémon she asks for, quest('trainer_card') prints your party on your Trainer Card."
+            return sb.listing(status, ctx) + self._sweep_listing() + "\nquest('dex') shows the Kanto Pokédex: what is missing and where each species can be had; quest('rematch') runs the VS Seeker loop (charge, use, fight the trainers it flags); quest('fame') shows the Fame Checker (Gossip Checker); quest('trade') lists the in-game NPC trades; quest('achievements') shows the RetroAchievements checklist (progress, what can still be lost); quest('todo') is the one list of everything left (here / losable / lost); quest('fossil') revives a fossil at Cinnabar; quest('hunt <species>') goes and finds a wild one anywhere (grass, cave, water, Rock Smash, rod; quest('safari <species>') for the Safari Zone alone); quest('roamer') waits out the roaming legendary beast, quest('selphy') brings Selphy the Pokémon she asks for, quest('trainer_card') prints your party on your Trainer Card."
         head, *self._quest_opts = str(name).split()                 # 'new_game squirtle name=KYLE': the words after the name are the driver's options
         name = head
         beat = sb.resolve(name)

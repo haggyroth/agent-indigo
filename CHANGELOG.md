@@ -6,6 +6,8 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 ## [Unreleased]
 
 ### Added
+- **Hunt a species by name.** `quest('hunt <species>')` travels to where it lives (tall grass, cave floor, water, Rock Smash rocks or the right rod, the Safari Zone and the Sevii Islands included) and looks until it shows; other wild Pokémon are run from, and the catch is the model's.
+- **Train one Pokémon.** `grind(pokemon='Abra')` leads that party member until its next level evolution (or `level=`); its fights run on autopilot only when `auto_battles` asks.
 - **Errand quests for the completionist rewards** that no story step hands over: `quest('town_map')`, `route1_potion`, `everstone`, `amulet_coin`, `powder_jar`, `nugget`, `rock_smash`, `thirsty_girl`, `gift_coins`, `vs_seeker` and `rival_route22`. `quest('selphy')` now rescues her from the Lost Cave itself, and `quest('achievements')` names the quest that earns each one.
 - **The completionist long tail** (phase 4 of [docs/run-modes-design.md](docs/run-modes-design.md)). `quest('roamer')` hunts the roaming Raikou / Entei / Suicune (the battle stays the model's, and nothing flees it for you), `quest('selphy')` brings Lady Selphy what she asks for and `quest('trainer_card')` uses the photo printer. `catch(ball=…)` names a ball; the Master Ball is only thrown when named.
 - **Every RetroAchievements achievement of the set has a local check** (nothing is unlocked on the site). Area checks now read the one-time hidden items too.
@@ -30,6 +32,7 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 - **A move plan for the party** (user question: why did Sparkplug the Raichu never get Thunderbolt or Shock Wave?). Level-up moves and TMs already in the bag were covered, but nothing said that a TM the player does not hold yet (Game Corner prizes: Thunderbolt, Flamethrower, Ice Beam…; the Mr. Psychic and Route 12 gifts) or a free move tutor would help, so a Raichu that evolved before level 26 never met Thunderbolt. `knowledge/move_plan.py` scores every reachable TM / tutor move with the same rule as the bag advice (`bag.move_upgrade`, now shared) and `team_report` prints the best ones with the cost ("TM24 costs 4000 coins, you have 1200 — 2800 more") and the exact calls; readiness adds one stable line when a strong upgrade (score gain ≥ 40, move ≥ 90) is doable right now. Read from the game's own Coin Case, TM Case and tutor / gift flags.
 
 ### Fixed
+- The wild-location table was missing the Seafoam Islands and Cinnabar Island, so the Pokédex advice never pointed at them.
 - The check for "Searching for Handouts" looked at only 3 of the Game Corner's 12 hidden coin piles, so it could pass early.
 - **`walk_to` across water can end on a tile the surf grid calls a wall** (a door on the far shore, such as Selphy's House, was "No walkable path").
 - **The Sevii island towns are destinations.** `go_to('Five Island')` and the other six answered "Unknown destination"; from anywhere else they now take the Seagallop there. The towns also show up in the journal's visited towns.
