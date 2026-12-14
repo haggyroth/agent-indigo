@@ -164,3 +164,15 @@ def test_closing_the_real_core_twice_and_building_another():
     m.close()
     with core.NativeMGBAClient(show_window=False) as m2:
         assert m2.verify_connection()
+
+
+def test_a_held_key_stays_down_through_presses_and_idle_frames_then_lifts(monkeypatch):
+    keys = []
+    c, _ = _client(monkeypatch, pycore_set_keys=lambda h, k: keys.append(k), pycore_run_frame=lambda h: None)
+    b, up = core._mask(["B"]), core._mask(["Up"])
+    assert c.braking is False
+    with c.holding("B"):
+        c.tap("Up")
+        c.tick(2)
+        assert c.braking and all(k & b for k in keys) and any(k & up for k in keys)
+    assert keys[-1] == 0 and c.braking is False

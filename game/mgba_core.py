@@ -8,6 +8,7 @@ Build the binding first if needed:  python -m game._mgba_build
 """
 import os
 import zlib
+from contextlib import contextmanager
 from pathlib import Path
 from config import ROM_PATH, SAVE_DIR, SHOW_WINDOW
 from game import write_guard
@@ -48,6 +49,8 @@ def _mask(buttons) -> int:
 
 
 class NativeMGBAClient:
+    _held = 0                           # keys held on top of every press (see `holding`)
+
     def __init__(self, rom_path: str | None = None, show_window: bool | None = None):
         rom = str(rom_path or ROM_PATH)
         if not Path(rom).is_file():
@@ -120,6 +123,23 @@ class NativeMGBAClient:
     press_count = 0      # button presses made through tap / run_step / hold, and frames run: the run log records the difference per tool call (what each tool COST)
     frame_count = 0
 
+    @property
+    def braking(self) -> bool:
+        """Is a key being kept down (see `holding`)?"""
+        return bool(self._held)
+
+    @contextmanager
+    def holding(self, button: str):
+        """Keep `button` held through everything done inside (taps, holds and idle frames): the Cycling Road's brake is B, and the bike rolls the moment it is let go."""
+        before = self._held
+        self._held = before | _mask([button])
+        lib.pycore_set_keys(self._h, self._held)
+        try:
+            yield
+        finally:
+            self._held = before
+            lib.pycore_set_keys(self._h, before)
+
     def run_frames(self, n: int) -> None:
         self.frame_count += n
         wd = self.watchdog
@@ -138,7 +158,7 @@ class NativeMGBAClient:
 
     def tick(self, frames: int = IDLE_TICK_FRAMES) -> None:
         """Advance the emulator with no input (animations, fades, NPC motion)."""
-        lib.pycore_set_keys(self._h, 0)
+        lib.pycore_set_keys(self._h, self._held)
         self.run_frames(frames)
 
     def wait_until_idle(self, max_frames: int = 300, stable: int = 8) -> bool:
@@ -149,7 +169,7 @@ class NativeMGBAClient:
         animation is silently dropped (the root cause of the in-battle flailing).
         Returns True if idle was reached, False on timeout. Native backend only.
         """
-        lib.pycore_set_keys(self._h, 0)
+        lib.pycore_set_keys(self._h, self._held)
         last = None
         streak = 0
         v = self._viewer
@@ -190,11 +210,11 @@ class NativeMGBAClient:
 
     def _press(self, mask: int) -> None:
         self.press_count += 1
-        lib.pycore_set_keys(self._h, mask)
+        lib.pycore_set_keys(self._h, mask | self._held)
         try:
             self.run_frames(TAP_HOLD_FRAMES)
         finally:
-            lib.pycore_set_keys(self._h, 0)         # a watchdog trip inside run_frames must not leave the key held
+            lib.pycore_set_keys(self._h, self._held)         # a watchdog trip inside run_frames must not leave the key held
         self.run_frames(TAP_RELEASE_FRAMES)
 
     def tap(self, button: str) -> None:
@@ -203,20 +223,20 @@ class NativeMGBAClient:
     def run_step(self, button: str) -> None:
         """One step with the Running Shoes (B held with the direction): half the frames of tap()."""
         self.press_count += 1
-        lib.pycore_set_keys(self._h, _mask([button, "B"]))
+        lib.pycore_set_keys(self._h, _mask([button, "B"]) | self._held)
         try:
             self.run_frames(RUN_HOLD_FRAMES)
         finally:
-            lib.pycore_set_keys(self._h, 0)
+            lib.pycore_set_keys(self._h, self._held)
         self.run_frames(RUN_RELEASE_FRAMES)
 
     def hold(self, button: str, duration_frames: int) -> None:
         self.press_count += 1
-        lib.pycore_set_keys(self._h, _mask([button]))
+        lib.pycore_set_keys(self._h, _mask([button]) | self._held)
         try:
             self.run_frames(max(1, duration_frames))
         finally:
-            lib.pycore_set_keys(self._h, 0)
+            lib.pycore_set_keys(self._h, self._held)
         self.run_frames(2)
 
     # ── Memory reads ─────────────────────────────────────────────────────────

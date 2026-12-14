@@ -278,7 +278,7 @@ TOOLS = [
     }},
     {"type": "function", "function": {
         "name": "tutor",
-        "description": "Learn a move from its Kanto or Sevii tutor (free, once each; travels there, by ferry to an island): Counter, Rock Slide, Explosion, Swords Dance, Substitute… `pokemon` optional.",
+        "description": "Learn a free one-time move from a Kanto or Sevii tutor, or Psychic / Return from free TMs (travels there): Counter, Rock Slide, Substitute… `pokemon` optional.",
         "parameters": {"type": "object", "properties": {
             "move": {"type": "string"}, "pokemon": {"type": "string"}, "forget": {"type": "string"}}, "required": ["move"]},
     }},
@@ -299,12 +299,13 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "use_hm",
         "description": "Use a field move: Surf (at the nearest shore, then walk_to / go_to_map cross water), Cut "
-                       "(nearest tree), Rock Smash, Strength (then walk into the boulder), Flash (lights a cave). A Pokémon "
+                       "(nearest tree), Rock Smash, Strength (then walk into the boulder), Flash (lights a cave), Waterfall. "
+                       "A Pokémon "
                        "must know the move and you need the badge; walk_to starts Surf by itself when only water blocks the "
                        "route. Dig = leave a cave/forest/dungeon for its entrance (same as an Escape Rope); Teleport = outdoors "
                        "only, warps to the last Pokémon Center you healed at.",
         "parameters": {"type": "object", "properties": {
-            "move": {"type": "string", "enum": ["Surf", "Cut", "Rock Smash", "Strength", "Flash", "Dig", "Teleport"]},
+            "move": {"type": "string", "enum": ["Surf", "Cut", "Rock Smash", "Strength", "Flash", "Waterfall", "Dig", "Teleport"]},
         }, "required": ["move"]},
     }},
     {"type": "function", "function": {

@@ -81,6 +81,7 @@ MAP_NAMES: dict[tuple[int, int], str] = {
     (17, 0): "Pokemon Day Care",
     (15, 2): "Route 2 East Building",
     (14, 2): "Saffron Dojo",
+    (14, 8): "Mr. Psychic's House",
     (1, 95): "Power Plant",
     (22, 1): "Route 11 East Gate 2F",
     (10, 2): "Celadon Dept. Store 3F",
@@ -400,12 +401,12 @@ def get_building_guidance(bank: int, id: int) -> str | None:
     return BUILDING_TYPE_GUIDE.get(t) if t else None
 
 
-def nearest_mart(cur):
+def nearest_mart(cur, exclude=()):
     """The nearest place to SHOP: a Mart, or a Pokémon Center with a clerk of its own (the Indigo Plateau's) — whichever the route reaches first. The map graph has one kind per
     map, so the Plateau's Center was only ever a Center and a shop() from the League walked back through Victory Road to Viridian's Mart."""
     from knowledge.map_graph import nearest_of_kind
     from knowledge.shop_stock import SHOPS
-    mart, center = nearest_of_kind(cur, "mart"), nearest_of_kind(cur, "pokecenter")
+    mart, center = nearest_of_kind(cur, "mart", exclude=exclude), nearest_of_kind(cur, "pokecenter", exclude=exclude)
     if center and (center[0] in {(b, m) for b, m, *_ in SHOPS}) and (mart is None or len(center[1]) < len(mart[1])):
         return center
     return mart

@@ -105,6 +105,7 @@ class FakeReader:
         self.flags, self.items, self.mask, self.map, self.moves = set(flags), list(items), badges_mask, map_key, list(moves)
 
     def read_flag(self, n): return n in self.flags
+    def read_var(self, n): return 0
     def read_key_items(self): return list(self.items)
     def read_badges(self): return bin(self.mask).count("1"), self.mask
     def read_current_map(self): return self.map

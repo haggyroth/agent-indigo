@@ -5,7 +5,7 @@ Usage:
     python tools/gen_area_sweeps.py [path-to-pokefirered] > knowledge/area_sweeps.py
 
 For every map it reads the decomp's own data: each trainer (the object event's script -> its `trainerbattle_*` -> the trainer constant -> the defeat flag
-TRAINER_FLAGS_START + id), each overworld item ball (the object's FLAG_HIDE_* flag: set once it is taken) and each hidden item (its FLAG_HIDDEN_ITEM_* flag), then groups the
+TRAINER_FLAGS_START + id), each overworld item ball (the object's FLAG_HIDE_* flag: set once it is taken) and each hidden item (its FLAG_HIDDEN_ITEM_* flag; all of them are also listed by map with their tiles), then groups the
 maps into the named areas a "complete this area" objective talks about (the RetroAchievements set names these). The game already stores the truth in flags, so progress
 is READ from memory, never guessed.
 """
@@ -113,6 +113,25 @@ def renewable_hidden(pf: str) -> set:
     return set(re.findall(r"HIDDEN_ID\((FLAG_HIDDEN_ITEM_\w+)\)", open(f"{pf}/src/renewable_hidden_items.c").read()))
 
 
+def hidden_table(pf: str) -> dict:
+    """{(bank, id): [(flag, x, y, item, underfoot, renewable)]} for EVERY hidden item in the game, named area or not. ITEM_NONE is a pile of Game Corner coins. An underfoot item answers only to
+    the Itemfinder, used standing on it (field_control_avatar.c refuses the A press)."""
+    flags = parse_defines(f"{pf}/include/constants/flags.h")
+    groups = json.load(open(f"{pf}/data/maps/map_groups.json"))
+    gn = {dname: (gi, ni) for gi, gname in enumerate(groups["group_order"]) for ni, dname in enumerate(groups[gname])}
+    renewable = renewable_hidden(pf)
+    out = {}
+    for mj in sorted(glob.glob(f"{pf}/data/maps/*/map.json")):
+        folder = os.path.basename(os.path.dirname(mj))
+        if folder not in gn:
+            continue
+        for b in json.load(open(mj)).get("bg_events", []):
+            if b.get("type") == "hidden_item" and b.get("flag") in flags:
+                item = "Coins" if b["item"] == "ITEM_NONE" else b["item"].removeprefix("ITEM_").replace("_", " ").title()
+                out.setdefault(gn[folder], []).append((flags[b["flag"]], b["x"], b["y"], item, bool(b.get("underfoot")), b["flag"] in renewable))
+    return out
+
+
 def build(pf: str):
     flags = parse_defines(f"{pf}/include/constants/flags.h")
     trainers = parse_defines(f"{pf}/include/constants/opponents.h")
@@ -199,6 +218,9 @@ def main():
                 van.setdefault((num, name), set()).add(tf)
         out.append(f"        'vanish': {[(n, name, sorted(t)) for (n, name), t in sorted(van.items())]!r},       # (hide flag, its name, trainer flags that vanish when a script sets it)")
         out.append("    },")
+    out.append("}")
+    out += ["", "# EVERY hidden item, by map: (flag, x, y, item, underfoot, renewable). `renewable` ones come back after a while and are in no area's count.", "HIDDEN = {"]
+    out += [f"    {m!r}: {rows!r}," for m, rows in sorted(hidden_table(pf).items())]
     out.append("}")
     sys.stdout.write("\n".join(out) + "\n")
     if unresolved:

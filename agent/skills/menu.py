@@ -19,8 +19,8 @@ class MenuMixin:
             # Bill's "Come with me to One Island?" — YES starts the Sevii detour (One -> Two -> Three Island, the Network Machine, Lostelle): a long side story the Elite Four does not need, with a ferry
             # the router knows nothing about, so a run that said yes had no way home. Answer NO (the dialogue is advanced with B for the same reason).
             self._menus.answer_prompt("no")
-            return ("Bill invited you to One Island (the Sevii Islands detour). That trip is not needed for the Elite Four and the router cannot plan the ferry, so I answered NO — "
-                    "it is an optional side story you can do after the Hall of Fame.")
+            return ("Bill invited you to One Island (the Sevii Islands detour). That trip is not needed for the Elite Four and you cannot get back until its errands are done, so I answered NO — "
+                    "it is an optional side story: quest('sevii_one_island') sails with Bill whenever you want it.")
         return self._menus.answer_prompt(answer)
 
     def _advance_dialog(self) -> str:

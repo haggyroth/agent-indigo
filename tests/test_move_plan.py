@@ -75,3 +75,17 @@ def test_a_weak_move_in_a_free_slot_is_listed_but_never_nagged():
     rows = move_plan.plan([sandshrew], coins=4000, limit=6)
     assert rows and rows[0].value < move_plan.NUDGE_VALUE and rows[0].gain >= move_plan.NUDGE_GAIN     # a real gain on paper (Iron Tail, ~86) but not a strong move
     assert move_plan.nudge([sandshrew], coins=4000) == ""
+
+
+def test_a_gift_tm_is_offered_as_one_call_that_fetches_and_teaches_it():
+    """The note named Mr. Psychic's house and said "collect it", with no tool that could go there: a model run spent 93 of 94 steps looking for it."""
+    wigglytuff = mon(40, "Wigglytuff", ["Water Pulse", "Double Slap", "Pound", "Fire Blast"], 69, "Balloony")
+    elsewhere = [label for iid, (label, _move, _id) in TMHM.items() if iid not in move_plan.GIFTS]           # the Game Corner's TMs would outrank it
+    row = next(r for r in move_plan.plan([wigglytuff], limit=6, tutors_done=set(move_plan.TUTORS), owned_labels=elsewhere) if r.source == "gift")
+    assert "→ tutor(move='Psychic', pokemon='Wigglytuff', forget=" in row.text and "teach_move" not in row.text, row.text
+
+
+def test_every_gift_has_a_giver_to_walk_to():
+    assert set(move_plan.GIFT_NPCS) == set(move_plan.GIFTS)
+    assert move_plan.gift_for("Psychic") == move_plan.gift_for("tm29") == 289 + 28 and move_plan.gift_for("Return") == 289 + 26
+    assert move_plan.gift_for("Surf") is None

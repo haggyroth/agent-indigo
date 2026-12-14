@@ -31,6 +31,10 @@ TUTORS = [
 ]
 
 
+# Constants whose in-game name is not the constant title-cased. tutor() compares these with the party's move names, so "Double Edge" was never seen as learned.
+GAME_NAMES = {"DOUBLE_EDGE": "Double-Edge", "SOFT_BOILED": "Soft-Boiled"}
+
+
 def main():
     pf = os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else "~/Projects/pokefirered")
     sp = {m.group(1): int(m.group(2)) for m in re.finditer(r"#define SPECIES_(\w+)\s+(\d+)", open(f"{pf}/include/constants/species.h").read())}
@@ -51,7 +55,8 @@ def main():
             npcs[o.get("script", "")] = (map_id(name), (int(o["x"]), int(o["y"])))
     moves = {}
     for m in re.finditer(r"\[TUTOR_(MOVE_\w+)\]\s*=\s*MOVE_(\w+)", open(f"{pf}/src/data/pokemon/tutor_learnsets.h").read()):
-        moves[idx[m.group(1)]] = m.group(2).replace("_", " ").title()
+        const = m.group(2)
+        moves[idx[m.group(1)]] = GAME_NAMES.get(const, const.replace("_", " ").title())
     txt = open(f"{pf}/src/data/pokemon/tutor_learnsets.h").read()
     learn = {}
     for m in re.finditer(r"\[SPECIES_(\w+)\]\s*=\s*([^\[]*?),\s*\n\s*\n", txt + "\n\n", re.S):

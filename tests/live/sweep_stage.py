@@ -1,4 +1,4 @@
-"""Stage a pre-League area for quest('sweep <area>') on the real game, and drive the sweep until the area is done: shared by test_sweep_areas_live.py and
+"""Stage a sweep area for quest('sweep <area>') on the real game, and drive the sweep until the area is done: shared by test_sweep_areas_live.py and
 tools/check_area_sweeps.py.
 
 The walking, the routing and the pick-ups are the real thing. Fights are not the subject: the team is L70 with full PP and every foe is set to 1 HP, wild Pokémon
@@ -10,7 +10,7 @@ from knowledge import sweeps
 from knowledge.area_sweeps import AREAS
 from knowledge.fly_spots import FLY_SPOTS
 
-TEAM_MOVES = ((57, 15, 70, 148), (19, 57, 17, 15), (94, 85, 58, 53), (34, 89, 70, 249), (57, 58, 85, 89), (53, 89, 34, 249))     # Surf / Cut / Strength / Flash / Fly … across the party
+TEAM_MOVES = ((57, 15, 70, 148), (19, 57, 17, 15), (94, 85, 127, 53), (34, 89, 70, 249), (57, 58, 85, 89), (53, 89, 34, 249))     # Surf / Cut / Strength / Flash / Fly … across the party
 KEY_ITEMS = (360, 359, 350, 265, 351, 369)
 
 # area -> where the sweep is called from: a map to stand on (its entrance, or bank, id, x, y), or a town to Fly to
@@ -23,12 +23,16 @@ STARTS = {
     "Routes 9-10": "Cerulean City", "Routes 6-8, Saffron, Vermilion": "Saffron City", "Routes 11-15, Fuchsia": "Fuchsia City",
     "Routes 16-18, Celadon (Cycling Road)": "Celadon City", "Routes 19-21": "Fuchsia City",
     "Kindle Road / Mt. Ember": (3, 12, 14, 6), "Two-Three Island (Cape Brink, Bond Bridge, Berry Forest)": (3, 14, 3, 32),
+    "Four Island / Icefall Cave": (3, 15, 18, 21), "Five Island region": (3, 16, 18, 7), "Six Island region": (3, 18, 11, 12), "Seven Island region": (3, 17, 12, 4),
+    "Cerulean Cave": "Cerulean City",
 }
+# The islands behind the Rainbow Pass, and the cave the Network Machine opens.
+FAR_ISLANDS = ("Four Island / Icefall Cave", "Five Island region", "Six Island region", "Seven Island region")
 
 
-def stage(live, area: str) -> None:
-    """A post-story team at `area`'s door with that area's trainers and item balls open again."""
-    live.load("league_door")
+def post_story_team(live, fixture: str = "league_door") -> None:
+    """A post-story team with every HM it needs, every badge, every town to fly to and the key items (wherever `fixture` left the player)."""
+    live.load(fixture)
     for i, moves in enumerate(TEAM_MOVES[: len(live.r.read_party())]):
         live.patch_mon(i, moves=list(moves), pps=[30] * 4)
     live.league_ready(70)
@@ -44,8 +48,15 @@ def stage(live, area: str) -> None:
     live.set_var(0x407E, 0)
     for flag in (0x2A6, 0x253, 0x054, 0x080, 0x246, 0x250, 0x3E):      # the guards had their Tea, both Snorlax are gone, Silph Co. is freed (and its Lapras taken)
         live.set_flag(flag)
+    live.set_flag(0x055)                                               # FLAG_HIDE_VIRIDIAN_GIOVANNI: he has left his Gym (the Macho Brace lies where he stood)
+    live.set_flag(0x034)                                               # FLAG_HIDE_TOWER_FUJI: Mr. Fuji is rescued and home (the Soothe Bell lies where he stood)
     live.set_var(0x405C, 1)                                            # Silph's scenes are played: the rival on 7F, Giovanni on 11F
     live.set_var(0x4060, 1)
+
+
+def stage(live, area: str) -> None:
+    """post_story_team at `area`'s door with that area's trainers and item balls open again."""
+    post_story_team(live)
     live.set_var(0x4076, 4)                                            # the Tri-Pass trip is done: the first three islands are open
     live.set_var(0x4071, 4)
     live.give_key_item(367)
@@ -55,6 +66,12 @@ def stage(live, area: str) -> None:
     if area == "Rocket Hideout":                                       # after the story: the Lift Key is found
         live.set_flag(0x2A5)
         live.give_key_item(356)
+    if area in FAR_ISLANDS or area == "Cerulean Cave":                  # the whole Sevii story done: the Rainbow Pass, the Dotted Hole and the warehouse open, the cave's guard gone
+        live.set_var(0x4076, 6)
+        live.give_key_item(368)
+        for flag in (0x2E3, 0x2D6, 0x08E, 0x2DC, 0x844, 0x089, 0x05C):    # 0x05C: the Cerulean Cave guard is gone
+            live.set_flag(flag)
+        live.set_flag(0x088, False)                                    # the Five Island Rockets are still about: their trainers are part of the count
     for flag in range(2192, 2203):
         live.set_flag(flag)
     for flag in (*AREAS[area]["trainers"], *AREAS[area]["items"]):

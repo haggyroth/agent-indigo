@@ -9,7 +9,9 @@ This imports the heavy agent stack (via `main`), so it only runs where the LLM
 endpoint + native binding + ROM are available — not in the dependency-light CI.
 """
 import json
+import shutil
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -22,6 +24,17 @@ from evals.scenarios import Scenario, SCENARIOS
 console = Console()
 EVAL_DIR = Path(PROGRESS_PATH).parent / "eval"
 DEFAULT_EVAL_WALL_S = 7200.0   # 2h hard ceiling for any scenario without its own cap
+
+
+@contextmanager
+def _slots_in(directory: Path):
+    """Point the emulator's save-state slots at `directory` for the length of a scenario."""
+    from game import mgba_core
+    before, mgba_core.SAVE_DIR = mgba_core.SAVE_DIR, directory
+    try:
+        yield
+    finally:
+        mgba_core.SAVE_DIR = before
 
 
 def run_scenario(sc: Scenario, *, verbose: bool = False, trial: int = 1) -> dict:
@@ -40,6 +53,8 @@ def run_scenario(sc: Scenario, *, verbose: bool = False, trial: int = 1) -> dict
     for p in (ltm_path, journal_path):     # start clean every run
         p.unlink(missing_ok=True)
 
+    slots = scratch / f"{sc.name}_slots"                      # save_state(slot) writes here, never over the developer's saves/slot_N.ss1 (the live suite does the same, #466)
+    shutil.rmtree(slots, ignore_errors=True)
     console.print(f"[bold]▶ {sc.name}[/] — goal: {sc.goal.desc} (≤{sc.max_steps} steps)")
     try:
         rt = agent.build_runtime(
@@ -53,7 +68,8 @@ def run_scenario(sc: Scenario, *, verbose: bool = False, trial: int = 1) -> dict
     try:
         if sc.goal(rt.reader.read_state(), rt.ltm):          # a goal that is already true at the start would "pass" at step 0 and measure nothing
             return _skipped(sc, "goal_met_at_start")
-        return _run(sc, rt, agent, verbose, trial)
+        with _slots_in(slots):
+            return _run(sc, rt, agent, verbose, trial)
     finally:
         rt.mgba.close()                                      # one core per scenario: free it now, not whenever the GC gets to it
 

@@ -48,11 +48,18 @@ SPLIT_MAPS: frozenset = frozenset(REGION_GRIDS)
 # is reachable only from the sandbar below the island: the way across is the Seafoam cave (island door (60,8) -> 1F -> B1F -> B2F -> B1F -> 1F -> sandbar door (72,14)). The generated
 # region grids cover land only, so the two seas are hand data: nodes (3,38,'E') and (3,38,'W') (see _patch_route_20).
 ROUTE_20 = (3, 38)
+# Six Island's Green Path: the sea west of x=36 (read from the decomp's map.bin) reaches only the western shore and Outcast Island; the eastern half is behind the Pattern Bush.
+GREEN_PATH, OUTCAST_ISLAND, GREEN_PATH_WEST_WATER = (3, 59), (3, 58), 36
 
 
 def route20_west(x: int, y: int) -> bool:
     """Is sea tile (x, y) on Route 20 in the WEST half (the corridor that leads to Cinnabar)? Else it is the east sea (Route 19's)."""
     return x <= 51 or (y >= 14 and x <= 79)
+
+
+# Water edges where only some columns lead anywhere: {(map, direction): spans along the edge}. Resort Gorgeous -> Water Labyrinth: the other columns land in sealed pockets of the
+# labyrinth's rocks (decomp map.bin: the pocket at its (63..65, 0) has nine tiles and no way on).
+SEA_CROSSINGS = {((3, 54), "South"): ((7, 12), (20, 23))}
 
 
 def region_at(mp: tuple, x: int, y: int) -> str | None:
@@ -67,6 +74,8 @@ def region_at(mp: tuple, x: int, y: int) -> str | None:
     for nx, ny in ((x, y), (x, y + 1), (x, y - 1), (x + 1, y), (x - 1, y)):
         if 0 <= nx < w and 0 <= ny < h and rows[ny][nx] != "#":
             return rows[ny][nx]
+    if tuple(mp[:2]) == GREEN_PATH and x <= GREEN_PATH_WEST_WATER:      # open sea on the western side: it lands on the west shore only
+        return "1"
     return None
 
 
@@ -227,6 +236,28 @@ def _patch_cerulean_lake() -> None:
 
 _patch_cerulean_lake()
 _patch_mt_ember()
+def _patch_outcast_island() -> None:
+    """Outcast Island is reached over WATER from Green Path's western shore only (region 1, the side the Pattern Bush's west door comes out on): from the eastern one the way there is through the
+    Bush. The region grids cover land, so the strict graph had no edge at all and route_to fell back to a plain 'North', which the eastern shore does not have."""
+    west = GREEN_PATH + ("1",)
+    _R_CONN.setdefault(west, []).append(("North", OUTCAST_ISLAND))
+    _R_CONN[OUTCAST_ISLAND] = [("South", west)]
+
+
+_patch_outcast_island()
+
+
+BOND_BRIDGE = (3, 48)
+
+
+def _patch_bond_bridge() -> None:
+    """The east end of Bond Bridge is its own region in the tables, though it walks from the rest; through it lies the only way into Three Island's western corridor (and its hidden item)."""
+    west, east = BOND_BRIDGE + ("0",), BOND_BRIDGE + ("1",)
+    _R_BLK.setdefault(west, []).append((95, 13, east))
+    _R_BLK.setdefault(east, []).append((84, 13, west))
+
+
+_patch_bond_bridge()
 
 # A sleeping Snorlax is an object, not a tile, so the generated region grids see its square as a wall and split the map in two (Route 12's pier at (14,70): the region
 # above it and the one below were joined only by the water beside the pier, i.e. "needs Surf"). Hand data, because it is a fact of the story, not of the tiles:

@@ -210,7 +210,7 @@ LATE_STOCK_SHARE = {"ball": 0.05, "heal": 0.5, "revive": 0.3, "full_heal": 0.15}
 def hyper_marts() -> list[tuple[int, int]]:
     """The Kanto marts that sell Hyper Potions, Saffron's first (the most central, and a Fly town): Saffron and Cinnabar. (The Sevii marts need a ferry ticket.)"""
     from knowledge.shop_stock import SHOPS
-    return sorted(((b, m) for b, m, _x, _y, items in SHOPS if HYPER in items and b <= 14), key=lambda bm: bm != (14, 5))
+    return sorted(((b, m) for b, m, _x, _y, items in SHOPS if HYPER in items and b <= 14 and b != 2), key=lambda bm: bm != (14, 5))      # bank 2 is the Sevii Trainer Tower
 
 
 def shop_destination_note(badges: int, money: int) -> str:
@@ -226,7 +226,9 @@ def shop_destination_note(badges: int, money: int) -> str:
 
 def wants_hyper_mart(badges: int, money: int, here) -> bool:
     """Is it worth a trip to a mart that sells Hyper Potions before the Elite Four? From LATE_BADGES badges, with the money for a few of them, unless this IS such a mart."""
-    return badges >= LATE_BADGES and money >= HYPER_DETOUR_YEN and tuple(here[:2]) not in hyper_marts()
+    from knowledge.shop_stock import SHOPS
+    at_one = any((b, m) == tuple(here[:2]) and HYPER in items for b, m, _x, _y, items in SHOPS)          # a Sevii clerk selling them counts: buy there
+    return badges >= LATE_BADGES and money >= HYPER_DETOUR_YEN and not at_one
 
 
 def best_tier(tiers, sold, money: int, par=None, max_units: int = 99) -> int | None:

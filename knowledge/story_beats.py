@@ -196,17 +196,17 @@ BEATS: tuple[Beat, ...] = (
                 "its trainers and wild Pokémon are L36-45.",
                 "Indigo Plateau: heal and save at the Pokémon Center, stock Full Restores / Revives, then talk to the Elite Four's door. Aim for L50+ across the team."),
          tip="After this there is only the Elite Four (Lorelei, Bruno, Agatha, Lance) and your rival as Champion."),
-    Beat("sevii_one_island", "One Island: Bill's forced sail, then Celio (the Sevii Islands)", "Cinnabar Island after Blaine -> One Island, Pokémon Center", needs=("blaine",), optional=True,
+    Beat("sevii_one_island", "One Island: Bill's forced sail, then Celio (the Sevii Islands)", "Cinnabar Island after Blaine -> One Island, Pokémon Center", needs=("blaine",), driver="sevii_one_island", optional=True,
          done=(("flag", 0x89B),),                                                            # FLAG_WORLD_MAP_ONE_ISLAND
          steps=("Beating Blaine starts a forced scene: Bill is at Cinnabar and sails you to One Island (the Seagallop). Celio in One Island's Pokémon Center gives the Tri-Pass and a Town Map page.",
                 "A first detour then ends at Three Island's port (FLAG_SEVII_DETOUR_FINISHED). The Seagallop from Vermilion / Cinnabar then takes the Tri-Pass to One-Three Island.",
                 "Celio's real request waits for the National Pokédex (the National Dex beat): after the Hall of Fame, 60 species caught and this visit."),
-         tip="Information only: the ferry scenes are not driven yet — go_to / fly_to work on the islands you have visited."),
-    Beat("berry_forest", "Berry Forest on Three Island: rescue Lostelle", "Three Island -> Bond Bridge -> Berry Forest (the Tri-Pass ferry)", needs=("sevii_one_island",), optional=True,
+         tip="quest('sevii_one_island') sails with Bill and clears the Three Island detour; quest('berry_forest') is then the way home."),
+    Beat("berry_forest", "Berry Forest on Three Island: rescue Lostelle", "Three Island -> Bond Bridge -> Berry Forest (the Tri-Pass ferry)", needs=("sevii_one_island",), driver="berry_forest", optional=True,
          done=(("flag", 0x2A3),),                                                            # FLAG_RESCUED_LOSTELLE
          steps=("Past the Bond Bridge the forest is a maze of trees with wild Pokémon and a few trainers; Lostelle (a little girl who ran off) is at the far end.",
                 "Talk to her: the rescue sets FLAG_RESCUED_LOSTELLE, she hands over an Iapapa Berry and the forest's hidden path home opens."),
-         tip="The forest's item balls are in the Three Island sweep (quest('sweep Two-Three Island')); a Repel keeps the trip short."),
+         tip="quest('berry_forest') rescues Lostelle, returns the Meteorite and sails home. The forest's item balls are in the Three Island sweep (quest('sweep Two-Three Island')); a Repel keeps the trip short."),
     Beat("moltres", "Moltres on Mt. Ember's summit (legendary, appears once)", "One Island -> Mt. Ember -> the Summit", needs=("sevii_one_island",), driver="moltres", optional=True,
          done=(("flag", 0x2BD),),                                                            # FLAG_FOUGHT_MOLTRES
          steps=("A level 50 Fire / Flying static encounter at the top of Mt. Ember (Sevii). Talking to it starts the fight; it is gone for good once you win or catch it (FLAG_FOUGHT_MOLTRES), but if you run it stays.",
@@ -219,39 +219,39 @@ BEATS: tuple[Beat, ...] = (
                 "Every room: walk up to the leader and talk; each win opens the next door. After the Champion: the Hall of Fame, Oak's speech and the credits."),
          tip="A loss resets the whole League (the decomp's EventScript_ResetEliteFourEnd clears every defeated flag), heals the party, costs some money and respawns you in the Plateau's Center: quest('elite_four') starts again from the first door. You keep every level the losing fights gave you — train first if the shortfall is large; don't load_state (it discards that Exp)."),
     Beat("national_dex", "National Pokédex from Prof. Oak (post-game)", "Pallet Town, Oak's Lab — after the Hall of Fame, with 60 species caught and One Island visited",
-         needs=("elite_four",), optional=True, done=(("flag", 0x840),),                       # FLAG_SYS_NATIONAL_DEX
+         needs=("elite_four",), driver="national_dex", optional=True, done=(("flag", 0x840),),                       # FLAG_SYS_NATIONAL_DEX
          steps=("Only after the Hall of Fame. The scene needs 60 species CAUGHT and the Sevii Islands reached (One Island: Celio's Network Machine, then the Seagallop from Vermilion).",
                 "Then talk to Prof. Oak in his lab in Pallet Town: he asks a favour, your rival joins, and the Pokédex is extended beyond Kanto (EnableNationalPokedex).",
                 "It adds no new wild Pokémon by itself; it is progress for a completion run (Pokédex entries, the Sevii Islands)."),
-         tip="Nothing here is scripted yet: reach One Island yourself (go_to / fly_to), then talk to Oak."),
-    Beat("sevii_ruby", "Celio's Ruby from Mt. Ember (Sevii)", "One Island: Celio -> Mt. Ember, Ruby Path", needs=("sevii_one_island", "national_dex"), optional=True,
+         tip="quest('national_dex') goes to Oak's lab and talks to him once the three conditions are met (it says which is missing)."),
+    Beat("sevii_ruby", "Celio's Ruby from Mt. Ember (Sevii)", "One Island: Celio -> Mt. Ember, Ruby Path", needs=("sevii_one_island", "national_dex"), driver="sevii_ruby", optional=True,
          done=(("flag", 0x2DD),),                                                            # FLAG_GOT_RUBY
          steps=("Needs the National Pokédex: Celio then asks for a special gemstone (the Ruby) and sets Mt. Ember going.",
                 "Mt. Ember's Ruby Path (down to its lowest floor) holds the Ruby (FLAG_GOT_RUBY). Bring it back to Celio: he puts it in the Network Machine and trades your Tri-Pass for the Rainbow Pass (and a Town Map page for Four-Seven Island)."),
-         tip="Mt. Ember also has Moltres at its summit (legendaries issue); the Ruby Path is a separate cave."),
-    Beat("sevii_sapphire", "Celio's Sapphire from the Five Island warehouse (Sevii)", "Five Island: the Rocket Warehouse (Scientist Gideon)", needs=("sevii_ruby",), optional=True,
+         tip="quest('sevii_ruby') asks Celio, clears the Ruby Path and brings the Ruby back (Rock Smash and Strength needed). Mt. Ember also has Moltres at its summit (legendaries issue); the Ruby Path is a separate cave."),
+    Beat("icefall_cave", "Icefall Cave on Four Island: rescue Lorelei", "Four Island -> Icefall Cave (the Rainbow Pass ferry), through to its back chamber", needs=("sevii_ruby",), driver="icefall_cave", optional=True,
+         done=(("flag", 0x08E),),                                                            # FLAG_HIDE_RUIN_VALLEY_SCIENTIST: set by the rescue scene
+         steps=("Team Rocket grunts hold Lorelei in the cave's back chamber: reach it from the south entrance (the cave is a slippery ice maze with item balls on the way) and beat the three grunts.",
+                "Lorelei thanks you and goes home to Four Island; the scene sets VAR_MAP_SCENE_ICEFALL_CAVE_BACK."),
+         tip="quest('icefall_cave') fetches HM07 Waterfall, then (once you have taught it) climbs to Lorelei. The Icefall Cave sweep (quest('sweep Four Island / Icefall Cave')) lists its items; bring a healed team for the grunts."),
+    Beat("sevii_sapphire", "Celio's Sapphire from the Five Island warehouse (Sevii)", "Five Island: the Rocket Warehouse (Scientist Gideon)", needs=("sevii_ruby", "icefall_cave"), driver="sevii_sapphire", optional=True,
          done=(("flag", 0x2DC),),                                                            # FLAG_RECOVERED_SAPPHIRE
          steps=("With the Rainbow Pass the Seagallop reaches Four-Seven Island. The Sapphire is held by Team Rocket in Five Island's Rocket Warehouse: beat Scientist Gideon there (FLAG_RECOVERED_SAPPHIRE) and keep the Sapphire."),
-         tip="Gideon's fight is the one that matters; the grunts around him are optional experience."),
-    Beat("network_machine", "Network Machine linked (Sevii)", "One Island, Pokémon Center: Celio", needs=("sevii_sapphire",), optional=True,
+         tip="quest('sevii_sapphire') runs the Dotted Hole (Cut) and the warehouse; Lorelei must be rescued first. Gideon's fight is the one that matters; the grunts around him are optional experience."),
+    Beat("network_machine", "Network Machine linked (Sevii)", "One Island, Pokémon Center: Celio", needs=("sevii_sapphire",), driver="network_machine", optional=True,
          done=(("flag", 0x844),),                                                            # FLAG_SYS_CAN_LINK_WITH_RS
          steps=("Give Celio the Sapphire. The Network Machine links with Hoenn: the Cerulean Cave guard leaves (Cerulean Cave opens), Lorelei's house is empty, the roaming beast starts roaming, and every trainer's later rematch teams open (the VS Seeker).",),
-         tip="This is the gate for the post-game: Cerulean Cave (Mewtwo), the roamer, and the strongest rematch teams."),
+         tip="quest('network_machine') hands Celio the Sapphire. This is the gate for the post-game: Cerulean Cave (Mewtwo), the roamer, and the strongest rematch teams."),
     Beat("mewtwo", "Mewtwo in Cerulean Cave (legendary, appears once)", "Cerulean City -> Cerulean Cave B1F", needs=("network_machine",), driver="mewtwo", optional=True,
          done=(("flag", 0x2BC),),                                                            # FLAG_FOUGHT_MEWTWO
          steps=("The Network Machine (Celio, One Island) makes the Cerulean Cave guard leave: the cave north-west of Cerulean City opens. Mewtwo, level 70, waits on B1F; it is gone for good once you win or catch it (FLAG_FOUGHT_MEWTWO).",
                 "Bring a full team, plenty of Hyper Potions / Revives and the Master Ball (Silph Co.) or a stack of Ultra Balls; save_state before the fight."),
          tip="The roaming beast the Network Machine starts is chosen by your starter: Raikou for Squirtle, Entei for Bulbasaur, Suicune for Charmander (level 50, roaming the Kanto routes); it runs, so Mean Look / a speed lead / a sleep move helps."),
-    Beat("icefall_cave", "Icefall Cave on Four Island: rescue Lorelei", "Four Island -> Icefall Cave (the Rainbow Pass ferry), through to its back chamber", needs=("sevii_ruby",), optional=True,
-         done=(("flag", 0x08E),),                                                            # FLAG_HIDE_RUIN_VALLEY_SCIENTIST: set by the rescue scene
-         steps=("Team Rocket grunts hold Lorelei in the cave's back chamber: reach it from the south entrance (the cave is a slippery ice maze with item balls on the way) and beat the three grunts.",
-                "Lorelei thanks you and goes home to Four Island; the scene sets VAR_MAP_SCENE_ICEFALL_CAVE_BACK."),
-         tip="The Icefall Cave sweep (quest('sweep Four Island / Icefall Cave')) lists its items; bring a healed team for the grunts."),
-    Beat("tanoby_ruins", "Tanoby Ruins on Seven Island: open the chambers (the Unown)", "Seven Island -> Sevault Canyon (the Tanoby Key) -> Tanoby Ruins", needs=("sevii_ruby",), optional=True,
+    Beat("tanoby_ruins", "Tanoby Ruins on Seven Island: open the chambers (the Unown)", "Seven Island -> Sevault Canyon (the Tanoby Key) -> Tanoby Ruins", needs=("sevii_ruby",), driver="tanoby_ruins", optional=True,
          done=(("flag", 0x849),),                                                            # FLAG_SYS_UNLOCKED_TANOBY_RUINS
          steps=("In Sevault Canyon the Tanoby Key room is a switch puzzle: press the seven switches (the boulders move to their solved places) and take the Tanoby Key.",
                 "With the key the Tanoby Ruins' seven chambers open (Monean, Liptoo, Weepth, Dilford, Scufib, Rixy, Viapois): each holds a wall puzzle and a room of Unown forms — a long tail of Pokédex entries and the Hoenn-style Unown letters."),
-         tip="Unown is a Dex entry for a completion run; the chambers' wild forms are in the generated encounter data (quest('dex') lists where)."),
+         tip="quest('tanoby_ruins') solves the switch puzzle (Strength). Unown is a Dex entry for a completion run; the chambers' wild forms are in the generated encounter data (quest('dex') lists where)."),
     Beat("trainer_tower", "Trainer Tower on Seven Island: win all four challenges", "Seven Island -> Trainer Tower (the Rainbow Pass ferry)", needs=("sevii_ruby",), driver="trainer_tower", optional=True,
          done=(("tower", 4),),                                                               # the Owner's prize for Single, Double, Knockout and Mixed
          steps=("A TIME ATTACK: from the reception counter up eight floors (up to three trainers each) to the Owner on the roof, against the clock (it stops at 59:59). Doing it with the Owner's prize in hand wins that challenge.",

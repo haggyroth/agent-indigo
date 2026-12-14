@@ -16,7 +16,8 @@ def main():
         path = os.path.join(ROOT, name)
         text = open(path).read()
         i, j = text.index(START), text.index(END) + len(END)
-        open(path, "w").write(text[:i] + render_markdown() + text[j:])
+        text = text[:i] + render_markdown() + text[j:]      # render first: opening for write empties the file, and a failed render would leave it that way
+        open(path, "w").write(text)
 
 
 if __name__ == "__main__":

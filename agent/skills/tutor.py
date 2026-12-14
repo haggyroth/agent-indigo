@@ -43,13 +43,88 @@ class TutorMixin:
                           f"{', '.join(sorted({p.species_name for p in party if LEARNSETS.get(p.species_id, 0) & bit})) or 'none of yours'}.")
         return max(capable, key=lambda ip: ip[1].level)[0], ""
 
+    def _walk_to_giver(self, tmap, xy, who: str, place: str, call: str) -> str:
+        """Travel to the person at `xy` on map `tmap` and stand next to them. '' when there, else the message to hand back (a battle on the way, or why not)."""
+        from knowledge import ferry as fy
+        from knowledge.map_graph import node_for
+        from knowledge.navigation import MAP_NAMES
+        nx, ny = xy
+        dest = MAP_NAMES.get(tuple(tmap))
+        isle = fy.island_of_map(tuple(tmap))
+        if isle and tuple(self.reader.read_current_map()) != tuple(tmap):
+            dest = dest or f"map:{tmap[0]},{tmap[1]}"                          # the Sevii interiors have no go_to name: the map tuple is the address
+            if fy.island_of_map(self.reader.read_current_map()) != isle:       # another island, or the mainland: take the Seagallop first
+                out = self._ferry(str(isle))
+                if not out.startswith("Sailed"):
+                    return f"Can't reach {who} ({place}): {out}"
+        # A split map: go to the PART they stand in. "Route 4" lands on either side of Mt. Moon, and the two tutors there are only reached out of its east exit.
+        part = next((n for n in (node_for(*tmap, nx + dx, ny + dy) for dx, dy in ((0, 1), (-1, 0), (1, 0), (0, -1))) if len(n) == 3), None)
+        if part:
+            dest = f"map:{part[0]},{part[1]},{part[2]}"
+        dest = dest or f"map:{tmap[0]},{tmap[1]}"
+
+        def there() -> bool:
+            here = tuple(self.reader.read_current_map())
+            return here == tuple(tmap) and (part is None or node_for(*here, *self.reader.read_player_pos()) == part)
+        for _ in range(8):
+            if there():
+                break
+            out = self._go_to(dest, mode="yield", resume_call=call)
+            if self.reader.detect_context() == GameContext.IN_BATTLE:
+                return out
+            if not there() and any(s in out for s in ("Can't get to", "No route", "Blocked", "gated", "no walking route")):
+                return f"Can't reach {who} ({place}): {out}"
+        if not there():
+            return f"Didn't reach {who} ({place}) yet — call {call} again to continue."
+        if not self._approach_adjacent(nx, ny):
+            spot = self._clerk_spot((nx, ny))                  # behind a counter (the Counter tutor on Celadon's 3F): stand across it and face them
+            if spot is not None:
+                self._walk_to(*spot[0])
+            if spot is None or tuple(self.reader.read_player_pos()) != spot[0]:
+                return f"Couldn't walk up to {who} at ({nx},{ny}) in {place}."
+            self.mgba.tap(spot[1])                             # the counter is solid: this turns, it does not step
+            self.mgba.tick(16)
+        return ""
+
+    def _gift_tm(self, iid: int, pokemon: str = "", forget: str = "") -> str:
+        """One of the two free TMs an NPC hands over: go there, talk, then teach it if a Pokémon was named."""
+        from knowledge.move_plan import GIFT_NPCS, GIFTS
+        from knowledge.tmhm import TMHM
+        flag, giver, place = GIFTS[iid]
+        label, move, _move_id = TMHM[iid]
+        if self.reader.detect_context() == GameContext.IN_BATTLE:
+            return "You're in a battle — finish it first."
+        if not self.reader.read_flag(flag):
+            tmap, (nx, ny) = GIFT_NPCS[iid]
+            args = ", ".join([repr(move)] + ([f"pokemon={pokemon!r}"] if pokemon else []) + ([f"forget={forget!r}"] if forget else []))
+            if (problem := self._walk_to_giver(tmap, (nx, ny), giver, place, f"tutor({args})")):
+                return problem
+            px, py = self.reader.read_player_pos()
+            if (face := self._facing_dir(px, py, nx, ny)):
+                self.mgba.tap(face)
+            self.mgba.tap("A")
+            self.mgba.tick(40)
+            for _ in range(6):
+                self._advance_to_control(tries=30)
+                if self.reader.read_flag(flag):
+                    break
+            if not self.reader.read_flag(flag):
+                return f"Talked to {giver} but didn't get {label} {move} — call tutor({move!r}) again."
+        if iid not in dict(self.reader.read_tmhm_pocket()):
+            return f"You already had {label} {move} from {giver} and it has been used."
+        if not pokemon:
+            return f"You have {label} {move} — teach_move({label!r}, pokemon=<name>)."
+        return self._teach_move(label, pokemon, forget)
+
     def _tutor(self, move: str, pokemon: str = "", forget: str = "") -> str:
         from agent import events
         from knowledge.leafgreen_data import MOVE_POWER
-        from knowledge.navigation import MAP_NAMES
         from knowledge.tmhm import HM_MOVE_NAMES, pick_forget
         key = self._resolve_tutor(move)
         if key is None:
+            from knowledge.move_plan import gift_for
+            if (iid := gift_for(move)) is not None:
+                return self._gift_tm(iid, pokemon, forget)
             return f"No tutor teaches {move!r}. Tutor moves: {', '.join(row[0] for row in TUTORS.values())}."
         name, _idx, tmap, (nx, ny), flag, place, note = TUTORS[key]
         if self.reader.read_flag(flag):
@@ -75,27 +150,8 @@ class TutorMixin:
                 forget_idx = pick_forget(before, name, MOVE_POWER)
             if forget_idx is None:
                 return (f"{who} knows four moves and none is safe to forget ({', '.join(before)}): call tutor('{name}', '{who}', forget='<move>').")
-        dest = MAP_NAMES.get(tuple(tmap))
-        from knowledge import ferry as fy
-        isle = fy.island_of_map(tuple(tmap))
-        if isle and tuple(self.reader.read_current_map()) != tuple(tmap):
-            dest = dest or f"map:{tmap[0]},{tmap[1]}"                          # the Sevii interiors have no go_to name: the map tuple is the address
-            if fy.island_of_map(self.reader.read_current_map()) != isle:       # another island, or the mainland: take the Seagallop first
-                out = self._ferry(str(isle))
-                if not out.startswith("Sailed"):
-                    return f"Can't reach the {name} tutor ({place}): {out}"
-        for _ in range(8):
-            if tuple(self.reader.read_current_map()) == tuple(tmap):
-                break
-            out = self._go_to(dest or place, mode="yield", resume_call=f"tutor({name!r})")
-            if self.reader.detect_context() == GameContext.IN_BATTLE:
-                return out
-            if tuple(self.reader.read_current_map()) != tuple(tmap) and any(s in out for s in ("Can't get to", "No route", "Blocked", "gated", "no walking route")):
-                return f"Can't reach the {name} tutor ({place}): {out}"
-        if tuple(self.reader.read_current_map()) != tuple(tmap):
-            return f"Didn't reach the {name} tutor ({place}) yet — call tutor({name!r}) again to continue."
-        if not self._approach_adjacent(nx, ny):
-            return f"Couldn't walk up to the {name} tutor at ({nx},{ny}) in {place}."
+        if (problem := self._walk_to_giver(tmap, (nx, ny), f"the {name} tutor", place, f"tutor({name!r})")):
+            return problem
         px, py = self.reader.read_player_pos()
         face = self._facing_dir(px, py, nx, ny)
         if face:

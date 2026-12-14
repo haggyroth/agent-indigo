@@ -389,13 +389,15 @@ class LeafGreenReader:
         # gEnemyParty[0] is only the trainer's FIRST mon: when a later one is out (Brock's Onix
         # after Geodude) it still showed the fainted Geodude — "Opponent: GEODUDE ... HP 0" for the
         # whole second fight, and 'foe fainted' while a healthy foe was swinging. The live battler
-        # (gBattleMons[1]) is the truth for who is out and how much HP it has.
+        # (gBattleMons[1]) is the truth for who is out and how much HP it has — but only once this battle
+        # has filled it: while a battle is starting it still holds the LAST battle's foe (a hand-off then
+        # read "a wild Wartortle L33 (HP 0/81)" for a Tentacool), so its personality must be in gEnemyParty.
         try:
             from dataclasses import replace
             bm = Addr.BATTLE_MON0_SPECIES + 0x58
             sp, lvl = self.client.read16(bm), self.client.read8(bm + 0x2A)
             mx = self.client.read16(bm + 0x2C)
-            if sp and lvl and mx:
+            if sp and lvl and mx and self._in_enemy_party(self.client.read32(bm + 0x48)):
                 hp = self.client.read16(bm + 0x28)
                 if sp != mon.species_id:
                     mon = replace(mon, species_id=sp, species_name=SPECIES_NAMES.get(sp, f"#{sp}"),
@@ -404,6 +406,11 @@ class LeafGreenReader:
         except Exception:
             pass
         return mon
+
+    def _in_enemy_party(self, personality: int) -> bool:
+        """Is a Pokémon with this personality value in gEnemyParty (the party of the battle at hand)?"""
+        raw = self.client.read_range(Addr.ENEMY_PARTY, 600)
+        return any(raw[i + 0x54] and int.from_bytes(bytes(raw[i:i + 4]), "little") == personality for i in range(0, 600, 100))
 
     def read_next_foe(self) -> "PokemonStatus | None":
         """The trainer's NEXT Pokémon — the one the 'X is about to use Y! Will you change POKéMON?' box (Battle Style SHIFT) names. The game has already picked it

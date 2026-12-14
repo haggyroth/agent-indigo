@@ -34,7 +34,9 @@ Currently: `threemon`, `vermilion`, `league_door`, `cable_club_counter` (Viridia
 **The FireRed partner (`link_trade`, #363).** `python tools/make_live_fixtures.py --firered` (or `--only partner_firered_1,partner_firered_2`, `--out saves/partner`) stages the partner's stock (`knowledge/partner_stock.py`: FireRed exclusives, the one-per-save lines, Mew with its fateful-encounter bit) into a FireRed core's party, starting from a FireRed state standing at a Pokémon Center 2F counter (`FIRERED_STATE`, default `~/mgba-http/firered_trade_counter.ss0`; ROM `FIRERED_ROM_PATH`). FireRed shares LeafGreen's RAM and callback addresses, so the link code is unchanged. The ROM and states stay local; the tests skip without them.
 **Live runs never write `work.sav`.** The cartridge save is file-backed, and the Cable Club asks "Would you like to save?" before every link-up, so the runtime and the fixture tool boot from a *copy* (a test that loads the battery save itself must copy it too); the session fails if the real file changes.
 
-**Area sweeps.** `test_sweep_areas_live.py` runs `quest('sweep <area>')` over the areas with the hardest walking. `python tools/check_area_sweeps.py` runs any or every pre-League area the same way (staging: `sweep_stage.py`; no model, about half an hour for all of them) — run it after a change to the walker or to `knowledge/area_sweeps.py`.
+**The Sevii quests and hidden items.** `test_sevii_beats_live.py` runs each post-game beat from a live fixture plus staged flags to the flag the game sets when it ends; `test_hidden_items_live.py` covers the Itemfinder dig, the Game Corner coins and a completionist sweep.
+
+**Area sweeps.** `test_sweep_areas_live.py` runs `quest('sweep <area>')` over the areas with the hardest walking. `python tools/check_area_sweeps.py` runs any or every area the same way (staging: `sweep_stage.py`; no model, about half an hour for all of them) — run it after a change to the walker or to `knowledge/area_sweeps.py`.
 
 ## Fixtures (`saves/live/`, gitignored — ROM-derived)
 | file | what it is |
@@ -51,6 +53,7 @@ Currently: `threemon`, `vermilion`, `league_door`, `cable_club_counter` (Viridia
 | `league_agatha.ss1` | Agatha's room just entered (Lorelei and Bruno beaten), a boosted L70 team — for the League loss-path test |
 | `league_champion.ss1` | The Champion's room just entered, a boosted L70 team — for the Hall of Fame / credits test |
 | `post_hof.ss1` | **Post-game**: Pallet Town after the Hall of Fame, the credits and the soft reset (`FLAG_SYS_GAME_CLEAR` set, 8 badges, a boosted L72 lead + five teammates, Seagallop scene `VAR_MAP_SCENE_VERMILION_CITY` = 3). Written as a side-effect of `test_the_credits_end_in_a_soft_reset_and_continue_lands_in_pallet_town` — the start of the Sevii / Mewtwo / roaming-beast work (#261-#265) |
+| `post_hof_played.ss1` | A game a run really played to the Hall of Fame, past the credits, in Pallet Town (Tea, Surf / Strength / Fly / Cut, 51 species): the start of the post-game **evals**. Build it with `python tools/make_post_game_fixture.py <state>` from a checkpoint of your own run at or after the Hall of Fame. Do not use `post_hof.ss1` for evals: its flags are staged, so Saffron is locked for good |
 | `route3_weak_team.ss1` | Route 3 east end, 1 badge, Ivysaur L17 with five L11-12 teammates (run checkpoint) |
 | `vr1f_wedged.ss1` | Victory Road 1F at (4,12), 8 badges, a Fly-capable team, the west boulder pushed to (4,11) (run `20261123-202826` checkpoint 61) — the wedge the floor reset recovers from |
 | `vermilion.ss1` | Vermilion City (arrived via the Underground Path), Ivysaur L30, SS Ticket held, no Cut yet |

@@ -103,6 +103,7 @@ def test_the_late_family_shares_never_overspend():
 def test_a_hyper_mart_trip_is_wanted_from_seven_badges_with_money_unless_already_at_one():
     from knowledge.shopping import hyper_marts, wants_hyper_mart
     assert hyper_marts()[0] == (14, 5) and (12, 7) in hyper_marts() and all(b <= 14 for b, _m in hyper_marts())
+    assert (2, 10) not in hyper_marts() and not wants_hyper_mart(8, 11000, (2, 10))          # the Sevii Trainer Tower: no road from Kanto, but buy there if standing in it
     assert wants_hyper_mart(8, 11000, (13, 0)) and not wants_hyper_mart(8, 11000, (14, 5))
     assert not wants_hyper_mart(8, 2000, (13, 0)) and not wants_hyper_mart(5, 11000, (13, 0))
 

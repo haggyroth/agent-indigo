@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 ELEV_WALL  = 0
 ELEV_WATER = 1
 ELEV_FLOOR = 3
+ELEV_ANY = 15        # joins any height
 ELEV_BRIDGE = 4      # a bridge deck (Safari Zone East…): walkable, but only when a ramp joins it to ordinary floor
 
 
@@ -288,6 +289,21 @@ class TilemapReader:
             return set()
         return {(x, y) for y in range(self._height) for x in range(self._width) if self.metatile_behavior(x, y) == 0x58}
 
+    MB_ICE, MB_CRACKED_ICE = 0x23, 0x27
+
+    def _behavior_tiles(self, behaviour: int) -> set[tuple[int, int]]:
+        if self._width is None or self._height is None:
+            return set()
+        return {(x, y) for y in range(self._height) for x in range(self._width) if self.metatile_behavior(x, y) == behaviour}
+
+    def ice_tiles(self) -> set[tuple[int, int]]:
+        """Slippery ice (Icefall Cave): stepping onto it slides the player on until plain floor or a wall."""
+        return self._behavior_tiles(self.MB_ICE)
+
+    def cracked_ice_tiles(self) -> set[tuple[int, int]]:
+        """Thin ice that has been stepped on once: the next step falls through to the floor below."""
+        return self._behavior_tiles(self.MB_CRACKED_ICE)
+
     def spin_tiles(self) -> set[tuple[int, int]]:
         """Arrow ("spinner") tiles on the current map: stepping on one slides you along its arrow until something stops you — a
         planner that treats them as plain floor loses control of the player mid-route."""
@@ -355,11 +371,12 @@ class TilemapReader:
             logger.warning("warp read failed", exc_info=True)
             return []
 
-    def passable_grid(self, surf: bool = False):
+    def passable_grid(self, surf: bool = False, levels: bool = False):
         """Snapshot the whole map's passability in one bulk read.
 
         Returns (grid, width, height) where grid[y][x] is True if walkable, or
-        (None, 0, 0) on error. With surf=True water tiles (elevation 1) are walkable too — used
+        (None, 0, 0) on error. With levels=True raised ground counts as floor too (every elevation but water), and `level_step_ok` says which neighbours a step can
+        really go between — for hills whose way through climbs stairs (Ruin Valley, Sevii). With surf=True water tiles (elevation 1) are walkable too — used
         while the player is surfing (the shoreline still counts as floor). Reading the map[] array once is far cheaper than a
         per-tile read for A* over a 24×20+ map.
         """
@@ -391,6 +408,8 @@ class TilemapReader:
             except Exception:
                 rom = None
         grid = [[False] * w for _ in range(h)]
+        elevation = [[(raw[(y * w + x) * 2 + 1] >> 4) & 0xF for x in range(w)] for y in range(h)]
+        self.elevation = elevation
         for y in range(h):
             row = grid[y]
             base = y * w * 2
@@ -401,12 +420,20 @@ class TilemapReader:
                 # collision bits != 0 are walls whatever the elevation (closed barriers, boulder pits)
                 opened = (rom is not None and elev == ELEV_WALL and len(rom) > i + 1
                           and (rom[i] != raw[i] or rom[i + 1] != raw[i + 1]))
-                row[x] = coll == 0 and (elev == ELEV_FLOOR or opened or (surf and elev == ELEV_WATER))
+                if levels:
+                    row[x] = coll == 0 and (elev != ELEV_WATER or surf)
+                else:
+                    row[x] = coll == 0 and (elev == ELEV_FLOOR or opened or (surf and elev == ELEV_WATER))
         decks, ramps = bridge_tiles(lambda x, y: raw[(y * w + x) * 2] | (raw[(y * w + x) * 2 + 1] << 8), w, h)
         for x, y in decks | ramps:
             grid[y][x] = True
         self.decks, self.ramps = decks, ramps
         return grid, w, h
+
+    def level_step_ok(self, a: tuple, b: tuple) -> bool:
+        """The game's elevation rule between two neighbours: same height, or one of them is a stair / universal tile (0 or 15). Water and ground floor join (mounting Surf)."""
+        ea, eb = self.elevation[a[1]][a[0]], self.elevation[b[1]][b[0]]
+        return ea == eb or ea in (ELEV_WALL, ELEV_ANY) or eb in (ELEV_WALL, ELEV_ANY) or {ea, eb} == {ELEV_WATER, ELEV_FLOOR}
 
     # Gen III connection direction codes (gMapHeader.connections).
     _CONN_DIR = {1: "South", 2: "North", 3: "West", 4: "East", 5: "Dive", 6: "Emerge"}
