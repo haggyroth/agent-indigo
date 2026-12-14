@@ -41,6 +41,12 @@ ISLAND_OF_MAP = {(g, n): isl for (g, isl), ids in ISLAND_MAPS.items() for n in i
 RAINBOW_STAGE = 5
 
 
+def harbor_name(mp) -> str | None:
+    """"Five Island's harbor" for a Harbor map (they carry no name of their own), None for any other map."""
+    mp = tuple(mp)
+    return next((f"{NAMES[isl]}'s harbor" for isl, harbor in HARBORS.items() if harbor == mp), None)
+
+
 def island_of_map(mp) -> int | None:
     """0 on Vermilion's pier map, 1-7 for any Sevii map (town, route, cave, harbor), None elsewhere."""
     mp = tuple(mp)

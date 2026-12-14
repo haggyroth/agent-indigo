@@ -89,7 +89,7 @@ class SweepMixin(SweepRoutesMixin):
                 notes.append(f"{lead.nickname or lead.species_name} is at {lead.hp_percent:.0%} — heal() before the next trainer")
                 break
             there = side_of(mp)
-            if there != side:                            # no road runs between the islands: go_to answers "no route", the Seagallop is the way
+            if there != side:                            # no road runs between the islands: the Seagallop is the way
                 out = self._ferry(str(there) if there else "vermilion")
                 if self.reader.detect_context() == GameContext.IN_BATTLE:
                     return self._sweep_handoff(area, done, notes, call)

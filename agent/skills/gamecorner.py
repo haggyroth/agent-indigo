@@ -28,7 +28,7 @@ class GameCornerMixin:
         spots = approach_options(clerk, floor, lambda x, y: (x, y) in seen)
         return min(spots, key=lambda s: abs(s[0][0] - px) + abs(s[0][1] - py)) if spots else None
 
-    def _go_to_map_tuple(self, target: tuple, name: str, call: str, region=None) -> str | None:
+    def _go_to_map_tuple(self, target: tuple, name: str, call: str, region=None, mode: str = "yield", auto_trainers: bool = False) -> str | None:
         """Travel to the interior `name`; None on arrival, else the message to hand back. `region` (a split map's tag, "map:b,i,R" in `name`): arrival means being in THAT half of the map."""
         def arrived() -> bool:
             if tuple(self.reader.read_current_map()) != target:
@@ -40,7 +40,7 @@ class GameCornerMixin:
         for _ in range(8):
             if arrived():
                 return None
-            out = self._go_to(name, mode="yield", resume_call=call)
+            out = self._go_to(name, mode=mode, resume_call=call, auto_trainers=auto_trainers)
             if arrived():
                 return None
             if self.reader.detect_context() == GameContext.IN_BATTLE:
