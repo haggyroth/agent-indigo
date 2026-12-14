@@ -2,6 +2,8 @@
 hand-off naming the last battle's foe, and the shop picking a Mart behind a gate."""
 import json
 
+import pytest
+
 from game.constants import Addr
 from game.state import GameContext
 
@@ -74,3 +76,36 @@ def test_the_route_4_tutor_is_reached_out_of_mt_moon(live):
             live.c._auto_fight()
         assert "Couldn't walk up" not in out and "Can't reach" not in out, out
     raise AssertionError(out)
+
+
+@pytest.mark.parametrize("move, mon, forget", [("Psychic", "Wigglytuff", "Pound"), ("Return", "Raichu", "Slam")])
+def test_a_free_tm_is_fetched_and_taught_by_one_tutor_call(live, move, mon, forget):
+    """The move-upgrade note points at two NPCs' free TMs; neither house had a go_to name or any tool that could collect them."""
+    live.load("post_hof_played")
+
+    def knows() -> bool:
+        return any(move in p.move_names for p in live.r.read_party() if p.species_name == mon)
+    out = ""
+    for _ in range(12):
+        out = live.c._execute("tutor", json.dumps({"move": move, "pokemon": mon, "forget": forget}))
+        if knows():
+            return
+        if live.r.detect_context().name == "IN_BATTLE":
+            live.c._auto_fight()
+    raise AssertionError(out)
+
+
+@pytest.mark.parametrize("move, mon, forget", [("Counter", "Raichu", "Slam"), ("Double-Edge", "Raichu", "Slam")])
+def test_a_tutor_behind_a_counter_or_with_a_hyphen_teaches_and_says_so(live, move, mon, forget):
+    """The Counter tutor sits behind a counter ("couldn't walk up"); "Double Edge" in the table was never matched against the game's "Double-Edge", so a taught lesson was reported as failed."""
+    live.load("post_hof_played")
+    out = ""
+    for _ in range(40):
+        out = live.c._execute("tutor", json.dumps({"move": move, "pokemon": mon, "forget": forget}))
+        if any(move in p.move_names for p in live.r.read_party() if p.species_name == mon):
+            break
+        if live.r.detect_context().name == "IN_BATTLE":
+            live.c._auto_fight()
+            live.c._advance_to_control(tries=10)
+        assert "Couldn't walk up" not in out and "Can't reach" not in out, out
+    assert f"learned {move}" in out, out

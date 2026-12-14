@@ -278,7 +278,7 @@ TOOLS = [
     }},
     {"type": "function", "function": {
         "name": "tutor",
-        "description": "Learn a move from its Kanto or Sevii tutor (free, once each; travels there, by ferry to an island): Counter, Rock Slide, Explosion, Swords Dance, Substitute… `pokemon` optional.",
+        "description": "Learn a free one-time move from a Kanto or Sevii tutor, or Psychic / Return from free TMs (travels there): Counter, Rock Slide, Substitute… `pokemon` optional.",
         "parameters": {"type": "object", "properties": {
             "move": {"type": "string"}, "pokemon": {"type": "string"}, "forget": {"type": "string"}}, "required": ["move"]},
     }},

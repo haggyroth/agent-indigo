@@ -25,6 +25,8 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 - **A walk through a door returns once the field is back.** It returned mid-fade, so the next call could not fly: `shop()` from the Indigo Plateau walked into Victory Road, and `fly_to` refused.
 - **Flights are measured from the tile they land on**, not from the town as a whole, which borrowed exits the landing cannot reach (Cerulean looked a short walk from places that are the long way round).
 - **The Route 4 move tutors (Mega Punch, Mega Kick) can be reached.** `tutor()` aims at the part of a split map the tutor stands in; theirs is entered only from Mt. Moon's east exit.
+- **The free TMs the move notes point at can be fetched.** They named Mr. Psychic's house and said "collect it" with no tool that could go there (a model run spent 93 of 94 steps looking). `tutor('Psychic')` and `tutor('Return')` now walk there, take the TM and teach it.
+- **`tutor()` reaches the Counter tutor and reports Double-Edge and Soft-Boiled as learned.** It could not talk across the 3F counter, and the table spelled the two moves differently from the game.
 - **`use_move` right after a travel hand-off is no longer refused.** During the battle's intro the game still holds the last battle's moves, so a move the Pokémon knows was "not a known move" and nothing was pressed.
 - **Evals keep `save_state` slots in their scratch folder** instead of overwriting `saves/slot_N.ss1`.
 - **The encounter hand-off names the Pokémon of this battle.** While a battle starts, the live-battler slot still held the last one's foe, so a trip on water reported "a wild Wartortle L33 (HP 0/81)" for a Tentacool and the model chose what to catch from it.

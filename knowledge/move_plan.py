@@ -25,6 +25,17 @@ GIFTS: dict[int, tuple[int, str, str]] = {
     289 + 28: (FLAG_GOT_TM29, "Mr. Psychic", "Mr. Psychic's House in Saffron City"),
     289 + 26: (FLAG_GOT_TM27, "the little girl", "the Route 12 gate house, north entrance 2F"),
 }
+# Where each giver stands (pokefirered map.json): item id -> ((bank, id), (x, y)). `tutor(move)` walks there, so the advice is something the model can call.
+GIFT_NPCS: dict[int, tuple[tuple[int, int], tuple[int, int]]] = {
+    289 + 28: ((14, 8), (7, 4)),
+    289 + 26: ((23, 1), (7, 5)),
+}
+
+
+def gift_for(move: str) -> int | None:
+    """The gift TM item id for a move name or TM label ('Psychic', 'TM29'), else None."""
+    key = str(move).strip().lower()
+    return next((iid for iid in GIFTS if key in (TMHM[iid][0].lower(), TMHM[iid][1].lower())), None)
 
 
 @dataclass(frozen=True)
@@ -80,7 +91,7 @@ def plan(party, coins: int | None = None, owned_labels=(), tutors_done=(), gifts
             if iid in gifts_done or label in have or not can_learn(mon.species_id, iid):
                 continue
             offer(slot, mon, move, move_id, "gift", label, True, f"{label} is a free gift from {giver} ({place})",
-                  f"collect it, then teach_move('{label}', pokemon='{{pokemon}}'{{forget}})")
+                  f"tutor(move='{move}', pokemon='{{pokemon}}'{{forget}})")          # one call: it goes there, takes the TM and teaches it
         for key, (move, idx, _map, _xy, _flag, place, note) in TUTORS.items():
             if key in tutors_done or not (LEARNSETS.get(mon.species_id, 0) >> idx & 1):
                 continue
