@@ -198,7 +198,13 @@ def _post_game_line(t: Tick) -> list[str]:
     if sig == t.run.postgame_sig and t.run.step_count % 60 != 0:
         return []
     t.run.postgame_sig = sig
-    return [completion.post_game_text(ctx.owned, national, status, ctx)]
+    left = None
+    try:
+        from agent import objectives
+        left = completion.remaining(objectives.snapshot(t.reader, t.ltm, hidden=True))
+    except Exception:
+        log_once("observation._post_game_line", "observation._post_game_line: tolerated failure (the briefing goes without the target's remainder)")
+    return [completion.post_game_text(ctx.owned, national, status, ctx, left)]
 
 
 def _achievement_line(t: Tick) -> list[str]:
@@ -555,12 +561,22 @@ def _battle(t: Tick) -> list[str]:
     return out
 
 
+def _is_roamer(t: Tick) -> bool:
+    """Is this wild battle against the roaming legendary beast? (False when the flags can't be read.)"""
+    from game.constants import Addr
+    try:
+        return bool(t.reader.client.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_ROAMER)
+    except Exception:
+        return False
+
+
 def _one_shot(t: Tick, enemy, move_names, pp_view) -> str:
     """The ONE-SHOT protocol for a Snorlax / legendary foe (knowledge.one_shot), and the battle-start save it promises (slot 9, once per encounter)."""
     from knowledge.leafgreen_data import MOVE_POWER
-    from knowledge.one_shot import SAVE_SLOT, gentlest_move, is_one_shot, protocol
+    from knowledge.one_shot import SAVE_SLOT, gentlest_move, is_one_shot, protocol, roamer_protocol
     shiny = bool(enemy and not getattr(t.run, "battle_is_trainer", False) and getattr(enemy, "is_shiny", False))
-    if not enemy or not enemy.max_hp or not is_one_shot(enemy.species_id, t.map_key, shiny):
+    roamer = not shiny and _is_roamer(t)
+    if not enemy or not enemy.max_hp or not (roamer or is_one_shot(enemy.species_id, t.map_key, shiny)):
         return ""
     key = (enemy.species_id, tuple(t.map_key))
     nuzlocke = getattr(t, "nuzlocke", None)          # a Nuzlocke saves no state and offers no second try
@@ -569,6 +585,8 @@ def _one_shot(t: Tick, enemy, move_names, pp_view) -> str:
             t.run.one_shot_saved = key
     balls = {b: n for b, n in t.reader.read_bag().items() if b in BALL_IDS}
     asleep = any(w in (enemy.status or "") for w in ("asleep", "paraly"))
+    if roamer:
+        return roamer_protocol(enemy.species_id, enemy.current_hp, enemy.max_hp, balls, asleep, retry=not nuzlocke)
     return protocol(enemy.species_id, enemy.current_hp, enemy.max_hp, balls, catch_setup_hint(move_names, pp_view),
                     gentlest_move(move_names, pp_view, MOVE_POWER), asleep, map_key=t.map_key, shiny=shiny, species_name=enemy.species_name, retry=not nuzlocke)
 

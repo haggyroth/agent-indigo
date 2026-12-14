@@ -1,6 +1,6 @@
 # Run modes — design (2026-12-12)
 
-Status: phases 0 and 1 are built (problems 2-3 and the Nuzlocke mode), except one full Nuzlocke run with a model. Phase 2 is built (problem 1, the objective list, the gym order rule, the pre-League sweeps); no completionist run with a model has been made. Phase 3 is built (problems 4-5: the Sevii drivers and hidden items); the post-game evals stay marked as expected to fail until a model run passes them. Phase 4 is not started.
+Status: phases 0 and 1 are built (problems 2-3 and the Nuzlocke mode), except one full Nuzlocke run with a model. Phase 2 is built (problem 1, the objective list, the gym order rule, the pre-League sweeps); no completionist run with a model has been made. Phase 3 is built (problems 4-5: the Sevii drivers and hidden items); the post-game evals stay marked as expected to fail until a model run passes them. Phase 4 is built (problem 6, the target below); its scripts have live tests, and no model run has used them.
 
 Goal: pick the kind of run in `.env`. Today the only full run is "reach the Hall of Fame".
 
@@ -91,7 +91,7 @@ A Nuzlocke run must start from `START_NEW_GAME=true` or resume an earlier Nuzloc
 3. **Order rules.** Fight a gym's trainers before its Leader.
 4. **Sevii drivers** (built): One Island, Ruby, Sapphire, Network Machine, National Dex, Berry Forest, Icefall Cave and Tanoby Ruins each have a `quest()` script (`agent/skills/sevii.py`). Battles, and teaching HM07 Waterfall, stay with the model. The sweep also clears the four far islands and Cerulean Cave.
 5. **Hidden items** (built): in this mode `pick_up_items` and `quest('sweep …')` take every one, read from the game's flags. The few underfoot need the Itemfinder, the Game Corner's coins the Coin Case. Other modes still take only the worthwhile ones.
-6. **Long tail.** The roaming beast, the 4 achievements with no check, the Pokédex sources past Kanto.
+6. **Long tail** (built): `quest('roamer')`, `quest('selphy')` and `quest('trainer_card')` (`agent/skills/long_tail.py`), a check for every achievement of the set, the Johto sources in the Pokédex view (`knowledge/national_sources.py`), and a name for every Sevii route, cave and building `go_to` can set out for.
 
 Expect most of the effort and the bugs after the Hall of Fame: the `post_game_national_dex` eval has passed one model run, and `achievements_post_game_points` is still marked as expected to fail. A run like this is also many times longer, and costlier, than a story run.
 
@@ -103,7 +103,7 @@ Expect most of the effort and the bugs after the Hall of Fame: the `post_game_na
 | 1 | Nuzlocke: ledger, area table, guards | unit tests per rule; a live test for death → box and for a wipe; one full run |
 | 2 | Completionist through the Hall of Fame: objective list, missables, gym order | every pre-League area clears from fixtures |
 | 3 | Sevii drivers, hidden items | the post-game evals stop being expected failures |
-| 4 | Long tail | checklist reaches its target |
+| 4 | Long tail | the target of decision 5 can be reached and checked |
 
 ## Decided (2026-12-12)
 
@@ -111,3 +111,11 @@ Expect most of the effort and the bugs after the Hall of Fame: the `post_game_na
 2. The trade partner supplies the species one save cannot get, **Mew included**, so the target is all 151 (and the set's 171). No event needs emulating: the partner holds a Mew with the *fateful encounter* bit set. Without that bit the game refuses to trade a Mew (`trade.c`) and a Mew disobeys (`battle_util.c`). This lands with the completionist phases.
 3. The Nuzlocke defaults above.
 4. Nuzlocke first.
+5. (2026-12-14) **The completionist target is everything but luck** (`knowledge/completion.py`): the Hall of Fame, all 151 Kanto species, 171 in the National Pokédex, every side quest, every sweep area cleared and every achievement except five that hang on luck or a very long grind (triple 7s, the record Magikarp, the record Heracross, Mystery Gift, every VS Seeker ladder at its top). Those five are still listed. Whatever a passed point of no return took is reported and never waited for.
+
+## What the long tail cannot settle
+
+- The set's achievement conditions are not published: each check reads the game state that the description implies. Nine still report "probably", which counts as earned: the seven areas with respawning hidden items, the Move Tutors (whether a Sevii starter-move tutor counts is not published) and "Gotta Catch 'em All". That last one asks for 171 species without external trades, and the state does not say where a species came from: a run that used the trade partner passes the check, though the site might not award it.
+- Two pieces of evidence do not last (Berry Forest's berries grow back, Selphy asks again), so the journal latches them the first time it sees them. A run whose journal starts afterwards will not know.
+- No script gets the Togepi egg or raises a friendship evolution. Neither is needed for 171.
+- The Icefall Cave floors below the entrance are reached by `quest('icefall_cave')`, not by `go_to`.

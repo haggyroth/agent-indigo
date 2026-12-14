@@ -6,6 +6,13 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 ## [Unreleased]
 
 ### Added
+- **The completionist long tail** (phase 4 of [docs/run-modes-design.md](docs/run-modes-design.md)). `quest('roamer')` hunts the roaming Raikou / Entei / Suicune (the battle stays the model's, and nothing flees it for you), `quest('selphy')` brings Lady Selphy what she asks for and `quest('trainer_card')` uses the photo printer. `catch(ball=…)` names a ball; the Master Ball is only thrown when named.
+- **Every RetroAchievements achievement of the set has a local check** (nothing is unlocked on the site). Area checks now read the one-time hidden items too.
+- **The Pokédex past Kanto.** `quest('dex')`, `team_report` and `quest('todo')` show the Johto species a LeafGreen cartridge can produce without a trade, once the National Pokédex is had.
+- **Every Sevii route, cave and building has a destination name** for `go_to`, and the story-locked ones say what opens them.
+
+### Changed
+- **The completionist target is larger**: all 151, 171 species nationally, every side quest, every sweep area cleared and every achievement except five that hang on luck or a very long grind. What a point of no return took is reported, never waited for.
 - **The Sevii Islands quests are scripted** (phase 3 of [docs/run-modes-design.md](docs/run-modes-design.md)): `quest('sevii_one_island')`, `berry_forest`, `national_dex`, `sevii_ruby`, `icefall_cave`, `sevii_sapphire`, `network_machine` and `tanoby_ruins`. Battles go back to the model, and Icefall Cave asks it to teach HM07 rather than forgetting a move itself.
 - **The walker slides on ice, climbs stairs onto raised ground and climbs waterfalls** (`use_hm('Waterfall')`): Icefall Cave, Ruin Valley and Sevault Canyon need them.
 - **`quest('sweep …')` clears the far islands and Cerulean Cave.** Ladders, thin ice and doors in Cerulean and Icefall Cave are planned floor by floor (`knowledge/cave_route.py`); Five Island's Rockets are fought before the warehouse boss who sends them away.
@@ -22,6 +29,7 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 - **A move plan for the party** (user question: why did Sparkplug the Raichu never get Thunderbolt or Shock Wave?). Level-up moves and TMs already in the bag were covered, but nothing said that a TM the player does not hold yet (Game Corner prizes: Thunderbolt, Flamethrower, Ice Beam…; the Mr. Psychic and Route 12 gifts) or a free move tutor would help, so a Raichu that evolved before level 26 never met Thunderbolt. `knowledge/move_plan.py` scores every reachable TM / tutor move with the same rule as the bag advice (`bag.move_upgrade`, now shared) and `team_report` prints the best ones with the cost ("TM24 costs 4000 coins, you have 1200 — 2800 more") and the exact calls; readiness adds one stable line when a strong upgrade (score gain ≥ 40, move ≥ 90) is doable right now. Read from the game's own Coin Case, TM Case and tutor / gift flags.
 
 ### Fixed
+- **`walk_to` across water can end on a tile the surf grid calls a wall** (a door on the far shore, such as Selphy's House, was "No walkable path").
 - **The Sevii island towns are destinations.** `go_to('Five Island')` and the other six answered "Unknown destination"; from anywhere else they now take the Seagallop there. The towns also show up in the journal's visited towns.
 - **Trips from a Sevii Island back to Kanto work.** `go_to` and the quests that travel with it answered "No route"; they now take the Seagallop on their own, when the pass and the story allow it. `fly_to` from an island says the fly map shows only the islands, where it reported "didn't arrive".
 - **A walk through a door returns once the field is back.** It returned mid-fade, so the next call could not fly: `shop()` from the Indigo Plateau walked into Victory Road, and `fly_to` refused.

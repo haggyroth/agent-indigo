@@ -4,8 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from knowledge import completion
+from knowledge import completion, objectives
 from knowledge import story_beats as sb
+from knowledge.area_sweeps import AREAS
+from knowledge.ra_set import ACHIEVEMENTS
 from test_story_beats import checker
 
 ALL_DONE = sb.evaluate(lambda spec: True)
@@ -17,14 +19,43 @@ def _status(**kw):
 
 # ── pure ─────────────────────────────────────────────────────────────────────────────────────────
 
-def test_the_target_is_the_hall_of_fame_the_kanto_dex_and_every_side_quest():
-    ctx_done = sb.SideCtx(badges=8, owned=151, game_clear=True, flags=(0x89B,))
-    assert completion.reached(True, 151, ALL_DONE, ctx_done)
-    assert not completion.reached(False, 151, ALL_DONE, ctx_done)                       # no Hall of Fame
-    assert not completion.reached(True, 150, ALL_DONE, ctx_done)                         # one species short
+NATIONAL = frozenset(range(1, 172))
+
+
+def _game(**kw):
+    """A snapshot with everything in the target done; `kw` takes something away."""
+    base = dict(flag=lambda n: True, var=lambda n: 0, badges=255, owned=frozenset(range(1, 152)), here=(3, 0),
+                achievements={aid: "yes" for aid, *_ in ACHIEVEMENTS}, hidden=True, national=NATIONAL)
+    return objectives.Game(**{**base, **kw})
+
+
+def test_the_target_is_reached_only_with_the_hall_of_fame_the_dexes_the_areas_the_achievements_and_every_side_quest():
+    ctx = sb.SideCtx(badges=8, owned=151, game_clear=True, flags=(0x89B,))
+    assert completion.reached(_game(), ALL_DONE, ctx) and not completion.remaining(_game())
+    assert not completion.reached(_game(), ALL_DONE, sb.SideCtx(badges=8, owned=151, game_clear=False))                  # no Hall of Fame
+    assert completion.remaining(_game(owned=frozenset(range(1, 151)))).kanto == (151,)
+    assert completion.remaining(_game(national=frozenset(range(1, 170)))).national == 2
+    one_item = AREAS['Viridian Forest']["items"][0]
+    assert completion.remaining(_game(flag=lambda n: n != one_item)).areas == ('Viridian Forest',)
+    assert completion.remaining(_game(achievements={aid: "yes" for aid, *_ in ACHIEVEMENTS} | {541986: "no"})).achievements == (541986,)
     partial = _status(badges=range(8), flags=[0x234, 0x237])
-    assert not completion.reached(True, 151, partial, sb.SideCtx(badges=8, owned=151, game_clear=True))        # side quests still open
+    assert not completion.reached(_game(), partial, sb.SideCtx(badges=8, owned=151, game_clear=True))                  # side quests still open
     assert completion.open_side_quests(partial, sb.SideCtx(badges=8, owned=151, game_clear=True))
+
+
+def test_luck_and_the_long_grinds_are_listed_but_never_waited_for():
+    states = {aid: "yes" for aid, *_ in ACHIEVEMENTS} | {aid: "no" for aid in completion.OPTIONAL_ACHIEVEMENTS}
+    assert completion.OPTIONAL_ACHIEVEMENTS <= {aid for aid, *_ in ACHIEVEMENTS}
+    assert not completion.remaining(_game(achievements=states))
+
+
+def test_what_is_gone_for_good_does_not_block():
+    zapdos_flag = objectives.LEGEND_FOUGHT[145]
+    g = _game(owned=frozenset(range(1, 152)) - {145}, achievements={aid: "yes" for aid, *_ in ACHIEVEMENTS} | {34805: "no"})
+    assert g.flag(zapdos_flag) and objectives.lost_species(g) == {145}
+    assert not completion.remaining(g)
+    gone = _game(roamer_gone=True, national=NATIONAL, achievements={aid: "yes" for aid, *_ in ACHIEVEMENTS} | {34808: "no"})
+    assert 34808 in objectives.lost_achievements(gone) and not completion.remaining(gone)
 
 
 def test_the_post_game_text_orders_what_is_available_and_says_what_the_national_dex_needs():
@@ -32,7 +63,10 @@ def test_the_post_game_text_orders_what_is_available_and_says_what_the_national_
     text = completion.post_game_text(21, False, st, sb.SideCtx(badges=8, owned=21, game_clear=True))
     assert text.startswith("POST-GAME") and "Pokédex 21/151" in text and "side quests open now:" in text
     assert "39 more species caught" in text and "Sevii Islands (One Island)" in text and "Prof. Oak" in text
-    assert "no script yet" in text                                                       # honest about what is not scripted
+    assert "quest('roamer')" in text
+    left = completion.Remaining((145,), 3, ("Victory Road",), (541986,))
+    told = completion.post_game_text(80, True, st, sb.SideCtx(badges=8, owned=80, game_clear=True), left)
+    assert "1 Kanto species" in told and "3 more species" in told and "1 area not cleared" in told and "1 achievement (" in told
     ready = completion.post_game_text(80, False, st, sb.SideCtx(badges=8, owned=80, game_clear=True, flags=(0x89B,)))
     assert "he is waiting in Pallet Town" in ready
     done = completion.post_game_text(80, True, st, sb.SideCtx(badges=8, owned=80, game_clear=True, flags=(0x89B,)))
@@ -75,12 +109,17 @@ def _reader(owned=151, clear=True, flags=()):
 
 
 def test_the_completion_goal_is_false_until_everything_is_done_and_never_throws(monkeypatch):
+    import agent.objectives as read
     import agent.story as story
     monkeypatch.setattr(story, "story_status", lambda reader, ltm, overrides=None: ALL_DONE)
-    goal = main._completion_goal(SimpleNamespace(reader=_reader(151, True, [0x89B])))
-    assert goal(None, SimpleNamespace(data={})) is True
-    assert main._completion_goal(SimpleNamespace(reader=_reader(150, True, [0x89B])))(None, None) is False
-    assert main._completion_goal(SimpleNamespace(reader=_reader(151, False)))(None, None) is False
+    snapshot = {"game": _game()}
+    monkeypatch.setattr(read, "snapshot", lambda reader, ltm, hidden=False: snapshot["game"])
+    rt = SimpleNamespace(reader=_reader(151, True, [0x89B]))
+    assert main._completion_goal(rt)(None, SimpleNamespace(data={})) is True
+    snapshot["game"] = _game(owned=frozenset(range(1, 151)))
+    assert main._completion_goal(rt)(None, None) is False
+    snapshot["game"] = _game()
+    assert main._completion_goal(SimpleNamespace(reader=_reader(151, False)))(None, None) is False                  # before the Hall of Fame the game is not even read
     broken = SimpleNamespace(reader=SimpleNamespace(read_flag=lambda n: 1 / 0, read_pokedex=lambda: 1 / 0, read_badges=lambda: 1 / 0))
     assert main._completion_goal(broken)(None, None) is False                            # a read failure is 'not yet', not a crash
 

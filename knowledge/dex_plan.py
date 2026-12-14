@@ -5,6 +5,7 @@ Sources, in the order they are worth chasing: WILD (knowledge.wild_locations: th
 `setvar VAR_TEMP_1, SPECIES_*` in the decomp). Nothing here reads the game: pass the set of owned species ids (read_dex_owned_ids)."""
 from game.constants import SPECIES_NAMES
 from knowledge.dex_sources import EVOLVES_FROM, TRADES
+from knowledge.national_sources import NATIONAL_EVOLUTIONS, NATIONAL_WILD
 from knowledge.navigation import MAP_NAMES
 from knowledge.partner_stock import ONE_PER_SAVE, STOCK
 from knowledge.wild_locations import MAP_LABELS, WILD_LOCATIONS
@@ -152,6 +153,64 @@ def dex_view(owned, seen: int = 0, per_group: int = 12) -> str:
         out.append(f"{how.upper()} ({len(rows)}):")
         for sid, text, quest in rows[:per_group]:
             out.append(f"  {name(sid)} — {text}" + (f" [quest('{quest}')]" if quest else ""))
+        if len(rows) > per_group:
+            out.append(f"  … and {len(rows) - per_group} more")
+    return "\n".join(out)
+
+
+# ── beyond Kanto: the National Pokédex (#357) ────────────────────────────────────────────────────
+NATIONAL_TARGET = 171                              # the set's "Gotta Catch 'em All"
+_WILD_NOTES = {201: ", once the Tanoby Key puzzle is solved"}
+_NATIONAL_GIFTS = {175: "gift: the egg from the man in Five Island's Water Labyrinth (lead with a Pokémon at full friendship, then walk it open)"}
+
+
+def _obtainable() -> frozenset:
+    """The Johto species this cartridge can produce without a trade: wild, given, or evolved from something that can be had here (Kanto counts as had)."""
+    got = set(NATIONAL_WILD) | set(_NATIONAL_GIFTS)
+    for _ in range(3):
+        got |= {s for s, (pre, how) in NATIONAL_EVOLUTIONS.items() if "trade" not in how and (pre <= KANTO or pre in got)}
+    return frozenset(got)
+
+
+OBTAINABLE_JOHTO = _obtainable()
+
+
+def national_source(sid: int, owned) -> tuple[int, int, str] | None:
+    """(priority, level, text) for Johto species `sid`: its lowest-level wild spot on the Sevii Islands, else the gift or what evolves into it; None when this cartridge cannot produce it."""
+    rows = NATIONAL_WILD.get(sid)
+    if rows:
+        bank, mid, method, lo, hi = min(rows, key=lambda r: (r[3], r[4]))
+        where = MAP_NAMES.get((bank, mid)) or f"map {bank}/{mid}"
+        return 0, lo, f"wild: {where} ({method} L{lo}" + (f"-{hi}" if hi != lo else "") + ")" + _WILD_NOTES.get(sid, "")
+    if sid in _NATIONAL_GIFTS:
+        return 3, 0, _NATIONAL_GIFTS[sid]
+    if sid in NATIONAL_EVOLUTIONS and sid in OBTAINABLE_JOHTO:
+        pre, how = NATIONAL_EVOLUTIONS[sid]
+        return (1 if pre in owned else 4), 0, f"evolve {name(pre)} ({how})" + ("" if pre in owned else " — get it first")
+    return None
+
+
+def national_targets(owned, limit: int = 4) -> list:
+    """[(species id, source text)] — the easiest species beyond Kanto still to get without a trade, wild catches and evolutions of what you have first."""
+    ranked = sorted((src[0], src[1], sid, src[2]) for sid in OBTAINABLE_JOHTO if sid not in owned and (src := national_source(sid, owned)))
+    return [(sid, text) for _p, _lv, sid, text in ranked[:limit]]
+
+
+def national_line(owned, limit: int = 4) -> str:
+    """One report line towards the 171: `owned` is every national number caught. '' once the target is met."""
+    if len(owned) >= NATIONAL_TARGET:
+        return ""
+    tail = "; ".join(f"{name(s)} — {text}" for s, text in national_targets(owned, limit))
+    return f"NATIONAL DEX: {len(owned)}/{NATIONAL_TARGET} caught. Beyond Kanto, easiest next: {tail}." if tail else f"NATIONAL DEX: {len(owned)}/{NATIONAL_TARGET} caught."
+
+
+def national_view(owned, per_group: int = 12) -> str:
+    """The part of quest('dex') past Kanto (once the National Pokédex is had): the count towards 171 and where each missing Johto species comes from."""
+    rows = national_targets(owned, limit=len(OBTAINABLE_JOHTO))
+    out = [f"NATIONAL POKÉDEX: {len(owned)}/{NATIONAL_TARGET} caught ({max(0, NATIONAL_TARGET - len(owned))} to go)."]
+    if rows:
+        out.append(f"BEYOND KANTO, no trade needed ({len(rows)}):")
+        out += [f"  {name(sid)} — {text}" for sid, text in rows[:per_group]]
         if len(rows) > per_group:
             out.append(f"  … and {len(rows) - per_group} more")
     return "\n".join(out)

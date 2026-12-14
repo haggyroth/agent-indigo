@@ -380,8 +380,9 @@ class BattleMixin:
 
     # ── Catching ──────────────────────────────────────────────────────────────
     def _ball_count(self) -> int:
+        from knowledge.one_shot import BALL_NAMES
         bag = self.reader.read_bag()
-        return sum(bag.get(b, 0) for b in (1, 2, 3, 4))   # Master/Ultra/Great/Poké
+        return sum(bag.get(b, 0) for b in BALL_NAMES)     # every ball the Balls pocket can hold (Master … Premier)
 
     def _battle_bag_open(self) -> bool:
         """True only when the in-battle Bag is actually up: the main callback has left
@@ -626,9 +627,27 @@ class BattleMixin:
         from game.naming import NamingDriver
         return NamingDriver(self.mgba).enter_name(name)
 
-    def _catch(self, nickname: str = "") -> str:
+    def _choose_ball(self, name: str) -> tuple[int, int, str]:
+        """(item id, row in the Balls pocket, refusal). No `name` = the top ball that is NOT the Master Ball: there is only one, so it is thrown only when asked for."""
+        from knowledge.one_shot import BALL_NAMES, MASTER_BALL, ball_id
+        pocket = [i for i, _ in self.reader.read_balls_pocket()]
+        if not pocket:
+            return 0, 0, "No Poké Balls — buy some at a Mart with shop(), then catch."
+        have = ", ".join(BALL_NAMES.get(i, f"#{i}") for i in pocket)
+        if name:
+            want = ball_id(name)
+            if want not in pocket:
+                return 0, 0, f"No '{name}' in your Balls pocket (you have: {have}). No ball was thrown."
+        else:
+            want = next((i for i in pocket if i != MASTER_BALL), None)
+            if want is None:
+                return 0, 0, ("Only your Master Ball is left, and it is never thrown unless you ask for it: catch(ball='Master Ball') if this one is worth it, "
+                              "or buy other balls with shop(). No ball was thrown.")
+        return want, pocket.index(want), ""
+
+    def _catch(self, nickname: str = "", ball: str = "") -> str:
         """Throw a Poké Ball at the wild Pokémon. Opens the Bag, switches to the Poké
-        Balls pocket (via gBagMenuState.pocket), throws the top ball, and reports the
+        Balls pocket (via gBagMenuState.pocket), throws `ball` (see _choose_ball), and reports the
         outcome (caught / broke free). Weaken the foe with use_move first for a better
         rate. Can't catch trainer battles. With `nickname`, answers YES to the post-catch
         "give a nickname?" prompt and types it on the naming screen (else declines it)."""
@@ -698,6 +717,11 @@ class BattleMixin:
                 self._exit_battle_menus()
                 return "Couldn't throw a Safari Ball this time — you're back in the battle; try again."
         else:
+            ball_item, ball_row, refusal = self._choose_ball(ball)
+            if refusal:
+                return refusal
+            thrown = lambda: self.reader.read_bag().get(ball_item, 0) < held          # noqa: E731
+            held = self.reader.read_bag().get(ball_item, 0)
             if not self._open_battle_bag():
                 return "Couldn't open the Bag in battle — try catch again."
             self._wait_idle()
@@ -713,6 +737,9 @@ class BattleMixin:
             if self.mgba.read16(SD + Addr.BAG_POCKET_OFF) != Addr.BAG_POCKET_BALLS:
                 self._exit_battle_menus()
                 return "Couldn't reach the Poké Balls pocket — try catch again."
+            if not self._bag_cursor_to(ball_row, pocket=Addr.BAG_POCKET_BALLS):
+                self._exit_battle_menus()
+                return "Couldn't reach that ball in the pocket — try catch again."
             # Throw the ball. Selecting the ball opens a USE/CANCEL context menu (USE is
             # the default); A there throws it. Press A until a ball is actually consumed —
             # self-verifying, so a dropped input in the list→context→USE chain just means
@@ -722,9 +749,9 @@ class BattleMixin:
                 self.mgba.tap("A")
                 self._wait_idle()
                 self.mgba.tick(10)
-                if self._ball_count() < balls0:
+                if thrown():
                     break
-            if self._ball_count() >= balls0:
+            if not thrown():
                 self._exit_battle_menus()
                 return ("Couldn't throw the ball this time — you're back in the battle; "
                         "try catch() again.")
@@ -1458,9 +1485,18 @@ class BattleMixin:
         except Exception:
             return None
 
+    def _wild_roamer(self) -> bool:
+        """The roaming legendary beast is the foe (False when the flags can't be read)."""
+        from game.constants import Addr
+        try:
+            flags = self.mgba.read32(Addr.BATTLE_TYPE_FLAGS)
+            return bool(flags & Addr.BATTLE_TYPE_ROAMER) and not flags & Addr.BATTLE_TYPE_TRAINER
+        except Exception:
+            return False
+
     def _protected_wild(self) -> bool:
-        """Nuzlocke: the wild Pokémon here may be caught, so — like a shiny — no code fights or flees it."""
-        return bool(self.nuzlocke) and self.nuzlocke.protected_encounter()
+        """No code fights or flees these, like a shiny: the roaming beast (one faint and it is gone) and, in a Nuzlocke, a wild Pokémon that may be caught."""
+        return self._wild_roamer() or (bool(self.nuzlocke) and self.nuzlocke.protected_encounter())
 
     def _nuzlocke_dead(self, mon) -> bool:
         return bool(self.nuzlocke) and self.nuzlocke.is_dead(mon)

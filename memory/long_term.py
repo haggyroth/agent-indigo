@@ -30,6 +30,7 @@ DEFAULTS = {
     "dex_owned": 0,       # Kanto species caught as last read (the eval goals and the scorecard read the journal, not the emulator)
     "achievements": 0,    # RetroAchievements of the LeafGreen set unlocked as last read ('yes' only — knowledge/ra_progress.py; local tracking, #358)
     "achievement_points": 0,   # their points (of 781)
+    "ra_latched": [],     # achievement ids seen earned whose evidence does not last (knowledge.ra_progress.TRANSIENT: berries regrow, Selphy asks again)
     "shop_broke_at": None,  # money at the last shop() visit that bought nothing for lack of funds (readiness stays quiet until richer)
 }
 

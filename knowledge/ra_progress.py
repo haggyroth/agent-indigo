@@ -5,6 +5,9 @@ States per achievement: 'yes' (every check holds), 'probably' (they hold but the
 from knowledge.ra_map import CHECKS, MANUAL, PARTIAL
 from knowledge.ra_set import ACHIEVEMENTS
 
+# The game keeps no lasting trace of these two: Berry Forest's berries grow back, and Lady Selphy asks for the next Pokémon.
+TRANSIENT = (541972, 541983)
+
 
 def evaluate(check) -> dict:
     """{achievement id: 'yes' | 'probably' | 'no' | 'unknown'}. `check(spec) -> bool` answers one spec of knowledge/ra_map.py (every spec of an achievement must hold)."""
