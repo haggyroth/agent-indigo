@@ -5,7 +5,7 @@ Usage: python tools/gen_wild_locations.py [path-to-pokefirered] > knowledge/wild
 
 WILD_LOCATIONS maps a species id to where it appears in LeafGreen: [(map bank, map id, method, min level, max level)] with
 method "grass", "surf", "rock smash", "old rod", "good rod" or "super rod" (the fishing table's ten slots: 0-1 are the Old Rod's, 2-4 the Good Rod's,
-5-9 the Super Rod's — src/wild_encounter.c ChooseWildMonIndex_Fishing; a better rod can also reel in the lower slots, so "good rod" means "needs at least a Good Rod"). knowledge.team uses it to tell the model WHERE to find a Pokémon it
+5-9 the Super Rod's — src/wild_encounter.c ChooseWildMonIndex_Fishing: each rod draws ONLY its own slots, so the species needs exactly that rod). knowledge.team uses it to tell the model WHERE to find a Pokémon it
 wants (never from memory of another game version).
 """
 import json
@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 SEVII = ("_ISLAND", "ICEFALL", "ROCKET_WAREHOUSE", "LOST_CAVE", "PATTERN_BUSH", "ALTERING", "TANOBY", "MEMORIAL",
          "RESORT_GORGEOUS", "WATER_LABYRINTH", "BERRY_FOREST", "CAPE_BRINK", "BOND_BRIDGE", "TREASURE_BEACH",
          "KINDLE_ROAD", "CANYON", "RUIN_VALLEY", "OUTCAST", "SEVII")
+KANTO_ISLANDS = ("MAP_SEAFOAM", "MAP_CINNABAR")           # Kanto maps whose names also say "_ISLAND"
 FIELDS = {"land_mons": "grass", "water_mons": "surf", "rock_smash_mons": "rock smash", "fishing_mons": "fish"}
 ROD_BY_SLOT = ("old rod",) * 2 + ("good rod",) * 3 + ("super rod",) * 5
 
@@ -45,7 +46,7 @@ def main():
         gn = c2gn.get(e["map"])
         if gn is None:
             continue
-        if any(tok in e["map"] for tok in SEVII):        # the Sevii Islands are not part of the Kanto story
+        if any(tok in e["map"] for tok in SEVII) and not e["map"].startswith(KANTO_ISLANDS):        # the Sevii Islands are not part of the Kanto story
             continue
         labels[gn] = e["map"].replace("MAP_", "").replace("_", " ").title().replace("Digletts", "Diglett's").replace("Ss ", "S.S. ")
         for fld, method in FIELDS.items():

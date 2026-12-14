@@ -27,3 +27,9 @@ def test_the_dex_plan_points_at_the_quest_that_gets_the_rod():
 
 def test_grass_and_surf_rows_are_untouched():
     assert "grass" in methods(16) and "fish" not in dex_line(set())
+
+
+def test_the_kanto_islands_are_in_the_table():
+    """Seafoam and Cinnabar have "_ISLAND" in their map names, which once took them for Sevii."""
+    assert {(1, i) for i in range(83, 88)} <= {(b, m) for rows in WILD_LOCATIONS.values() for b, m, *_ in rows}
+    assert any((b, m) == (3, 8) for rows in WILD_LOCATIONS.values() for b, m, *_ in rows)
