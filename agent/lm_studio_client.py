@@ -493,7 +493,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
         like Growl-spam or a Bag<->Run bounce keeps changing those while nothing real advances."""
         r = self.reader
         sig = (r.read_current_map(), r.read_player_pos(),
-               tuple((p.species_id, p.level) for p in r.read_party()), r.read_money(), r.read_coins())
+               tuple((p.species_id, p.level) for p in r.read_party()), r.read_money(), r.read_coins(), self._paced)
         from game.state import GameContext
         if r.detect_context() == GameContext.IN_BATTLE:
             foe = r.read_enemy_lead()

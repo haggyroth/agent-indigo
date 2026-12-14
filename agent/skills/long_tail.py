@@ -16,10 +16,13 @@ ROAMER_HOME, ROAMER_HOME_NAME, ROAMER_DOOR = (3, 24), "Route 6", (19, 13)     # 
 DOOR_TRIPS = 120                   # the beast picks one of 24 other routes per door: ~24 trips on average
 GRASS_STEPS = 600
 
-FLAG_SELPHY_NOT_RESCUED, FLAG_SELPHY_NOT_HOME = 0x094, 0x095
+# found in the Lost Cave (set for good) / not yet inside her house. NOT 0x094, her sprite at the resort: walking home hides it, so it reads set both before the rescue and after.
+FLAG_SELPHY_FOUND, FLAG_SELPHY_NOT_HOME = 0x093, 0x095
 RESORT_GORGEOUS, SELPHY_HOUSE, SELPHY_TILE = (3, 54), (39, 0), (4, 4)
 VAR_SELPHY_MON, VAR_SELPHY_REWARD = 0x4036, 0x403B
-SELPHY_ROUNDS = 12                 # requests walked away per call (~250 steps each)
+SELPHY_ROUNDS = 6                  # requests walked away per call (~250 steps, one to two minutes of game time each)
+
+_STEPS = (("Down", (0, 1)), ("Up", (0, -1)), ("Left", (-1, 0)), ("Right", (1, 0)))
 
 GAME_CORNER, PRINTER_STAND = (10, 14), (16, 13)
 VAR_PHOTO_ICON, PHOTO_FEE = 0x4043, 50
@@ -79,7 +82,7 @@ class LongTailMixin:
             if tuple(self.reader.read_roamer()["map"]) != ROAMER_HOME:
                 return None
             if self.tilemap.is_tall_grass(*self.reader.read_player_pos()):
-                self._wander_step()
+                self._pace()
             else:
                 grass = self._nearest_grass()
                 if grass is None:
@@ -111,8 +114,9 @@ class LongTailMixin:
             return "You're in a battle — finish it first."
         if self.reader.read_var(VAR_SELPHY_REWARD) and not self.reader.read_var(VAR_SELPHY_MON):
             return "You already brought Selphy a Pokémon she asked for."
-        if self.reader.read_flag(FLAG_SELPHY_NOT_RESCUED):
-            return "Selphy is still lost: rescue her at the far end of Five Island's Lost Cave first (quest('sweep lost cave')), then call this again."
+        if not self.reader.read_flag(FLAG_SELPHY_FOUND):
+            return ("Selphy is still lost: rescue her at the far end of Five Island's Lost Cave first — go_to('Lost Cave Room 10'); walking in starts her scene and a battle that is yours. "
+                    f"Then call {call} again.")
         if self.reader.read_flag(FLAG_SELPHY_NOT_HOME):                        # she walks home the next time you step onto the Resort Gorgeous map
             if (msg := self._go_to_map_tuple(RESORT_GORGEOUS, "Resort Gorgeous", call)):
                 return msg
@@ -154,8 +158,27 @@ class LongTailMixin:
         for _ in range(400):
             if self.reader.read_var(VAR_SELPHY_MON) in (0, 0xFFFF):
                 return True
-            self._wander_step()
+            self._pace()
         return False
+
+    def _pace(self) -> None:
+        """One wander step of a loop that paces on purpose: a step that moved counts as progress to the watchdog. A short press that changes direction only turns the player, so
+        after facing someone (indoors, no running) every direction of _wander_step can turn without walking: then press each one twice."""
+        before = tuple(self.reader.read_player_pos())
+        self._wander_step()
+        if tuple(self.reader.read_player_pos()) == before:
+            warps = self._warp_tiles()
+            for button, (dx, dy) in _STEPS:
+                if (before[0] + dx, before[1] + dy) in warps:
+                    continue
+                for _ in range(2):                   # turn, then walk
+                    if self.reader.detect_context() == GameContext.OVERWORLD and tuple(self.reader.read_player_pos()) == before:
+                        self.mgba.tap(button)
+                if tuple(self.reader.read_player_pos()) != before:
+                    self._wander_dir = button
+                    break
+        if tuple(self.reader.read_player_pos()) != before:
+            self._paced += 1
 
     # ── the photo printer ───────────────────────────────────────────────────
     def _trainer_card_quest(self) -> str:

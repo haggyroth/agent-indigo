@@ -7,6 +7,7 @@ import pytest
 from agent import ra
 from game.constants import Addr
 from game.state import GameContext
+from live import sweep_stage
 from live.sweep_stage import post_story_team
 
 MASTER_BALL, ULTRA_BALL = 1, 2
@@ -72,16 +73,17 @@ def test_the_master_ball_is_never_thrown_unless_it_is_named(live):
 
 def test_selphy_walks_home_and_takes_what_she_asked_for(live):
     live.load("post_hof")
-    live.set_flag(0x094, False)                                              # rescued from the Lost Cave ...
+    live.set_flag(0x093)                                                     # found in the Lost Cave ...
+    live.set_flag(0x094, False)
     live.set_flag(0x095, True)                                               # ... and not home yet
     live.set_var(0x4084, 1)                                                  # the Resort Gorgeous scene that walks her there
     live.set_var(0x4036, 0)
     live.set_var(0x403B, 0)
     live.warp_to((3, 54), 39, 12)
-    live.set_dex(60)
-    live.set_var(0x4036, 150)                                                # she asks for something nobody has: the script walks the request away
+    live.set_dex(3)                                                          # she asks only for what has been seen: #1-3, one of them in the party
+    live.set_var(0x4036, 150)                                                # first she wants something nobody has: the script walks the request away
     out = ""
-    for _ in range(3):
+    for _ in range(6):
         out = _call(live, "quest", name="selphy")
         if "present" in out:
             break
@@ -89,6 +91,40 @@ def test_selphy_walks_home_and_takes_what_she_asked_for(live):
     assert not live.r.read_flag(0x095)
     assert ra.states(live.r, live.c.ltm)[541983] == "yes"
     assert "already brought" in _call(live, "quest", name="selphy")
+
+
+def test_selphy_at_home_is_visited_without_a_second_rescue(live):
+    """The state every later call starts from: she has walked home, which hides her resort sprite (0x094) again."""
+    live.load("post_hof")
+    live.set_flag(0x093)
+    live.set_flag(0x094)
+    live.set_flag(0x095, False)
+    live.set_var(0x4084, 2)
+    live.set_var(0x4036, 0)
+    live.set_var(0x403B, 0)
+    live.warp_to((3, 54), 39, 12)
+    live.set_dex(3)
+    out = ""
+    for _ in range(6):
+        out = _call(live, "quest", name="selphy")
+        if "present" in out:
+            break
+    assert "present" in out, out
+
+
+def test_a_long_wait_for_selphy_is_not_cut_off_by_the_watchdog(live):
+    live.load("post_hof")
+    live.set_flag(0x093)
+    live.set_flag(0x094)
+    live.set_flag(0x095, False)
+    live.set_var(0x4084, 2)
+    live.set_var(0x4036, 0)
+    live.set_var(0x403B, 0)
+    live.warp_to((3, 54), 39, 12)
+    live.set_dex(0)
+    live.set_dex(1, seen=1)                                                  # she can only ask for Bulbasaur, which is not in the party
+    out = _call(live, "quest", name="selphy")
+    assert "call quest('selphy') again" in out and "no progress" not in out, out
 
 
 def test_the_photo_printer_puts_the_party_on_the_trainer_card(live):
@@ -138,6 +174,29 @@ def test_go_to_reaches_a_named_place_on_the_sevii_islands(live, destination, exp
     _sevii(live)
     out = _travel(live, destination)
     assert tuple(live.r.read_current_map()) == expected, out
+
+
+def test_walking_into_the_lost_cave_room_rescues_selphy_as_the_quest_says(live):
+    """quest('selphy') sends an unrescued run to go_to('Lost Cave Room 10'): that really does start the scene, the battle and her way out."""
+    _sevii(live)
+    live.set_flag(0x093, False)                                              # she is still in the cave ...
+    live.set_flag(0x094)                                                     # ... and not at the resort
+    live.set_var(0x4083, 0)
+    live.set_var(0x4084, 0)
+    live.set_flag(0x500 + 606, False)                                        # Lady Selphy has not been fought
+    assert "Lost Cave Room 10" in _call(live, "quest", name="selphy")
+    for _ in range(8):
+        live.repel()
+        live.heal_hp()
+        _call(live, "go_to", destination="Lost Cave Room 10")
+        if live.r.detect_context() == GameContext.IN_BATTLE:
+            assert sweep_stage.win_battle(live)
+        live.c._execute("advance_dialog", "{}")
+        if not live.r.read_flag(0x095):
+            break
+    assert live.r.read_flag(0x093) and not live.r.read_flag(0x095), (live.r.read_current_map(), live.r.read_player_pos())     # found, and walked home
+    live.c._execute("close_menus", "{}")
+    assert "still lost" not in _call(live, "quest", name="selphy")
 
 
 def test_picking_up_berry_forests_berries_earns_its_achievement(live):
