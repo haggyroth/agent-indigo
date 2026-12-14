@@ -118,6 +118,33 @@ def test_read_enemy_lead_none_when_empty():
     assert make_reader(fc).read_enemy_lead() is None
 
 
+def _stage_battler(fc, personality, species, level, hp, max_hp):
+    """gBattleMons[1], the live foe (struct BattlePokemon: species +0, hp +0x28, level +0x2A, maxHP +0x2C, personality +0x48)."""
+    bm = Addr.BATTLE_MON0_SPECIES + 0x58
+    fc.set_bytes(bm, species.to_bytes(2, "little"))
+    fc.set_bytes(bm + 0x28, hp.to_bytes(2, "little"))
+    fc.set8(bm + 0x2A, level)
+    fc.set_bytes(bm + 0x2C, max_hp.to_bytes(2, "little"))
+    fc.set_bytes(bm + 0x48, personality.to_bytes(4, "little"))
+
+
+def test_read_enemy_lead_ignores_the_last_battles_foe_while_a_battle_starts():
+    fc = FakeClient()
+    fc.set_bytes(Addr.ENEMY_PARTY, build_party_mon(0xABCD, 0x1234, level=6, cur_hp=20, max_hp=22, species=72))   # this battle: a Tentacool
+    _stage_battler(fc, 0x5555, species=8, level=33, hp=0, max_hp=81)                                             # still the last one: a fainted Wartortle
+    enemy = make_reader(fc).read_enemy_lead()
+    assert (enemy.species_id, enemy.level, enemy.current_hp, enemy.max_hp) == (72, 6, 20, 22)
+
+
+def test_read_enemy_lead_follows_the_live_battler_of_this_battle():
+    fc = FakeClient()
+    fc.set_bytes(Addr.ENEMY_PARTY, build_party_mon(0x1111, 0x1234, level=12, cur_hp=0, max_hp=30, species=74))   # Brock's Geodude, fainted
+    fc.set_bytes(Addr.ENEMY_PARTY + 100, build_party_mon(0x2222, 0x1234, level=14, cur_hp=36, max_hp=36, species=95))
+    _stage_battler(fc, 0x2222, species=95, level=14, hp=21, max_hp=36)                                           # his Onix is out
+    enemy = make_reader(fc).read_enemy_lead()
+    assert (enemy.species_id, enemy.level, enemy.current_hp) == (95, 14, 21)
+
+
 def test_detect_context_overworld():
     fc = FakeClient()
     stage_overworld(fc)
