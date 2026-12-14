@@ -57,11 +57,18 @@ def test_go_to_takes_the_ferry_between_an_island_and_the_mainland(live):
     c = live.c
     assert c._execute("quest", json.dumps({"name": "ferry five"})).startswith("Sailed from Vermilion City to Five Island")
     live.repel()
-    out = c._execute("go_to", json.dumps({"destination": "map:3,16"}))       # out of the harbor, into the island's town: the trip now starts with the walk back to the dock
+    out = c._execute("go_to", json.dumps({"destination": "Five Island"}))     # out of the harbor, into the island's town: the trip now starts with the walk back to the dock
     assert tuple(live.r.read_current_map()) == (3, 16), out
     live.repel()
     out = c._execute("go_to", json.dumps({"destination": "Cerulean City"}))
     assert tuple(live.r.read_current_map()) == (3, 3), out
+
+
+def test_go_to_reaches_an_island_town_by_name(live):
+    _stage(live, 5)
+    live.repel()
+    out = live.c._execute("go_to", json.dumps({"destination": "Five Island"}))
+    assert tuple(live.r.read_current_map()) == (3, 16), out
 
 
 def test_fly_to_says_why_kanto_is_out_of_reach_from_an_island(live):
