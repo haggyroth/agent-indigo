@@ -1037,15 +1037,19 @@ def _start_mode(run_mode: str, ltm, reader, new_game: bool, ledger_root: Path, o
 
 
 def _completion_goal(rt):
-    """Goal predicate for RUN_GOAL=completion: the Hall of Fame, the whole Kanto Pokédex and every side quest (knowledge.completion.reached). Evaluated from the live game
-    each tick; any unreadable value counts as 'not yet', so a read hiccup never ends a run early."""
+    """Goal predicate for RUN_GOAL=completion: the completion target of knowledge.completion.reached (the Hall of Fame, the Pokédex, side quests, areas and achievements). Evaluated from the
+    live game each tick once the game is cleared; any unreadable value counts as 'not yet', so a read hiccup never ends a run early."""
+    from agent import objectives
     from agent.story import side_ctx, story_status
     from knowledge import completion
 
     def goal(_state, ltm) -> bool:
         try:
             ctx = side_ctx(rt.reader)
-            return completion.reached(ctx.game_clear, int(ctx.owned), story_status(rt.reader, ltm), ctx)
+            if not ctx.game_clear:                       # the rest is hundreds of reads: not before the Hall of Fame
+                return False
+            snap = objectives.snapshot(rt.reader, ltm, hidden=True)
+            return completion.reached(snap, story_status(rt.reader, ltm), ctx)
         except Exception:
             return False
     return goal

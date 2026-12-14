@@ -6,6 +6,9 @@ fails), and reload the saved state when it faints or flees, then try again more 
 SNORLAX, ARTICUNO, ZAPDOS, MOLTRES, MEWTWO = 143, 144, 145, 146, 150
 ONE_SHOT = {SNORLAX: "Snorlax", ARTICUNO: "Articuno", ZAPDOS: "Zapdos", MOLTRES: "Moltres", MEWTWO: "Mewtwo"}
 LEGENDS = frozenset({ARTICUNO, ZAPDOS, MOLTRES, MEWTWO})
+ROAMERS = {243: "Raikou", 244: "Entei", 245: "Suicune"}   # the beast that roams Kanto after the Network Machine (which one depends on the starter)
+BALL_NAMES = {1: "Master Ball", 2: "Ultra Ball", 3: "Great Ball", 4: "Poké Ball", 6: "Net Ball", 7: "Dive Ball", 8: "Nest Ball",
+              9: "Repeat Ball", 10: "Timer Ball", 11: "Luxury Ball", 12: "Premier Ball"}
 SAVE_SLOT = 9                    # the battle-start state (load_state(9) retries); the pre-gym / pre-door saves use other slots
 MASTER_BALL, ULTRA_BALL, GREAT_BALL, POKE_BALL = 1, 2, 3, 4
 RED = 0.25                       # at or below this fraction the foe is weak enough: stop attacking, use status / balls
@@ -63,3 +66,28 @@ def protocol(species_id: int, hp: int, max_hp: int, balls: dict, setup_hint: str
         step = (f"{hp}/{max_hp}: weaken it carefully, one hit at a time" + (f" — use {chip}, your gentlest damaging move" if chip else "")
                 + "; never use a strong move or a multi-hit one. Re-check its HP after every turn.")
     return f"{head} {step} {setup_hint}".strip()
+
+
+def ball_id(name: str) -> int | None:
+    """The item id of the ball called `name` ('Master Ball', 'ultra', 'poke ball'), or None."""
+    def key(text: str) -> str:
+        return text.lower().replace("é", "e").replace("ball", "").strip()
+    want = key(name)
+    return next((i for i, n in BALL_NAMES.items() if key(n) == want), None)
+
+
+def roamer_protocol(species_id: int, hp: int, max_hp: int, balls: dict, asleep_or_para: bool = False, slot: int = SAVE_SLOT, retry: bool = True) -> str:
+    """The battle block for the ROAMING beast (gBattleTypeFlags says so), which plays unlike the other one-shots: it runs away on its first turn, a thrown ball goes before it, it keeps its damage and
+    status between meetings, and a Roar ends it for good."""
+    if not max_hp or hp <= 0:
+        return ""
+    name = ROAMERS.get(species_id, "the roaming beast")
+    ball = ("catch(ball='Master Ball') — it never fails" if balls.get(MASTER_BALL) else
+            "catch(ball='Ultra Ball')" if balls.get(ULTRA_BALL) else "catch()" if any(balls.values()) else "")
+    head = (f"ROAMING {name}: it RUNS AWAY at the end of its first turn, and a ball is thrown before it can act. "
+            + (f"Make your FIRST action {ball}." if ball else "You have no Poké Balls: flee_battle() is harmless (it keeps roaming); buy balls and track it again."))
+    keep = (f" If it breaks free it flees but keeps this HP ({hp}/{max_hp}){' and its status' if asleep_or_para else ''}: quest('roamer') finds it again, "
+            "so a sleep or paralysis move (if your lead is faster) makes the next throw better.")
+    never = " NEVER knock it out, and never use Roar or Whirlwind: either deletes it from the game."
+    again = f" The battle-start state is saved in slot {slot} (load_state({slot})) if something goes wrong." if retry else ""
+    return head + (keep if ball else "") + never + again

@@ -2,6 +2,11 @@
 from agent.story import make_done_check, story_status
 from knowledge import ra_progress, sweeps
 
+VAR_SELPHY_MON, VAR_SELPHY_REWARD = 0x4036, 0x403B                      # VAR_RESORT_GORGEOUS_REQUESTED_MON / _REWARD
+# the parts of an area each spec kind reads (knowledge.sweeps.progress): "every item" counts the one-time hidden ones too
+SWEEP_PARTS = {"sweep": ("trainers", "items"), "sweep_trainers": ("trainers",), "sweep_items": ("items",),
+               "sweep_full": ("trainers", "items", "hidden"), "items_full": ("items", "hidden")}
+
 
 def make_check(reader, ltm):
     """check(spec) -> bool for one spec of knowledge/ra_map.py."""
@@ -30,6 +35,15 @@ def make_check(reader, ltm):
             return done(spec)
         if kind == "trainer":
             return any(beat_trainer(f) for f in value)
+        if kind == "trainer_all":
+            return all(beat_trainer(f) for f in value)
+        if kind == "var_is":                             # a script var holds a value: (var, value)
+            var, want = value
+            return reader.read_var(var) == want
+        if kind == "var_set":
+            return reader.read_var(value) != 0
+        if kind == "selphy":                             # Lady Selphy: a reward was chosen and nothing is asked for — true only between a fulfilled request and the next one
+            return reader.read_var(VAR_SELPHY_REWARD) != 0 and reader.read_var(VAR_SELPHY_MON) == 0
         if kind == "caught":
             return bool(reader.read_dex_owned_national(value))
         if kind == "caught_any":
@@ -52,17 +66,26 @@ def make_check(reader, ltm):
             if status is None:
                 status = story_status(reader, ltm)
             return status.get(value) == "done"
-        if kind in ("sweep", "sweep_trainers", "sweep_items"):
+        if kind in SWEEP_PARTS:
+            parts = SWEEP_PARTS[kind]
             prog = sweeps.progress(value, beat_trainer if kind == "sweep_trainers" else flag)
-            if kind == "sweep_trainers":
-                prog = {"trainers": prog["trainers"]}
-            elif kind == "sweep_items":
-                prog = {"items": prog["items"]}
-            return sweeps.complete(prog, hidden=False)
+            return sweeps.complete({k: v for k, v in prog.items() if k in parts}, hidden=True)
         return False
     return check
 
 
 def states(reader, ltm) -> dict:
-    """{achievement id: 'yes' | 'probably' | 'no' | 'unknown'} for the whole set, from the live game."""
-    return ra_progress.evaluate(make_check(reader, ltm))
+    """{achievement id: 'yes' | 'probably' | 'no' | 'unknown'} for the whole set, from the live game. An achievement whose evidence does not last (ra_progress.TRANSIENT) is latched in the
+    journal the first time it is seen, as the site's own unlock would be."""
+    out = ra_progress.evaluate(make_check(reader, ltm))
+    data = getattr(ltm, "data", None)
+    if data is None:
+        return out
+    latched = set(data.get("ra_latched", []))
+    new = {aid for aid in ra_progress.TRANSIENT if out.get(aid) in ("yes", "probably") and aid not in latched}
+    for aid in ra_progress.TRANSIENT:
+        if aid in latched | new:
+            out[aid] = "yes"
+    if new:
+        data["ra_latched"] = sorted(latched | new)
+    return out

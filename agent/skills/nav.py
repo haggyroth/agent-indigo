@@ -482,7 +482,8 @@ class NavMixin:
                 if (not self._surfing() and not surf_tried and not self._surf_search and self._can_surf()):
                     surf_tried = True
                     sg, _w, _h = self.tilemap.passable_grid(surf=True)
-                    route = find_path((px, py), (tx, ty), lambda x, y: sg[y][x], w, h) if sg is not None and self._has_water(grid, sg, w, h) else None
+                    # the goal itself is allowed, as on land: a door sits on a wall tile (Selphy's house, across the water from the resort's shore)
+                    route = find_path((px, py), (tx, ty), lambda x, y: sg[y][x] or (x, y) == (tx, ty), w, h) if sg is not None and self._has_water(grid, sg, w, h) else None
                     if route:
                         self._surf_prefer = self._launch_spot((px, py), route, grid)
                         try:

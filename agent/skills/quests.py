@@ -109,19 +109,30 @@ class QuestMixin:
 
     def _dex_view(self) -> str:
         """quest('dex'): the Kanto Pokédex by reachability (knowledge.dex_plan.dex_view)."""
-        from knowledge.dex_plan import dex_view
+        from knowledge.dex_plan import dex_view, national_view
         try:
-            return dex_view(self.reader.read_dex_owned_ids(), self.reader.read_pokedex()[1])
+            out = dex_view(self.reader.read_dex_owned_ids(), self.reader.read_pokedex()[1])
+            return out + "\n" + national_view(national) if (national := self._national_dex_ids()) is not None else out
         except Exception:
             log_once("quests._dex_view", "quests._dex_view: tolerated failure")
             return "The Pokédex could not be read right now (try again once the game is on the field)."
 
+    def _national_dex_ids(self):
+        """Every national number caught, once the National Pokédex has been given (None before that, or when unreadable)."""
+        from knowledge.completion import NATIONAL_DEX_FLAG
+        try:
+            return set(self.reader.read_dex_national_ids()) if self.reader.read_flag(NATIONAL_DEX_FLAG) else None
+        except Exception:
+            log_once("quests._national_dex_ids", "quests._national_dex_ids: tolerated failure (taken as not given)")
+            return None
+
     def _dex_note(self) -> str:
         """The DEX line for team_report (knowledge.dex_plan): the count and the easiest next catches ('' when unreadable)."""
-        from knowledge.dex_plan import dex_line
+        from knowledge.dex_plan import dex_line, national_line
         try:
             owned = self.reader.read_dex_owned_ids()
-            return dex_line(owned) if owned else ""
+            national = self._national_dex_ids()
+            return " ".join(t for t in (dex_line(owned) if owned else "", national_line(national) if national is not None else "") if t)
         except Exception:
             log_once("quests._dex_note", "quests._dex_note: tolerated failure (no dex line)")
             return ""
@@ -230,13 +241,19 @@ class QuestMixin:
             return self._safari_hunt(" ".join(words[1:]))
         if words and words[0] in ("ferry", "seagallop", "sail"):
             return self._ferry(" ".join(words[1:]))
+        if words and words[0] in ("roamer", "roaming", "beast"):
+            return self._roamer_quest()
+        if words and words[0] in ("selphy", "resort_gorgeous"):
+            return self._selphy_quest()
+        if words and words[0] in ("trainer_card", "photo", "printer"):
+            return self._trainer_card_quest()
         if words and words[0] in ("trainer_tower", "trainertower", "ttower"):
             return self._trainer_tower(" ".join(words[1:]))
         status = self._story()
         from agent.story import side_ctx
         ctx = side_ctx(self.reader)
         if not str(name or "").strip():
-            return sb.listing(status, ctx) + self._sweep_listing() + "\nquest('dex') shows the Kanto Pokédex: what is missing and where each species can be had; quest('rematch') runs the VS Seeker loop (charge, use, fight the trainers it flags); quest('fame') shows the Fame Checker (Gossip Checker); quest('trade') lists the in-game NPC trades; quest('achievements') shows the RetroAchievements checklist (progress, what can still be lost); quest('todo') is the one list of everything left (here / losable / lost); quest('fossil') revives a fossil at Cinnabar; quest('safari <species>') hunts one in the Safari Zone."
+            return sb.listing(status, ctx) + self._sweep_listing() + "\nquest('dex') shows the Kanto Pokédex: what is missing and where each species can be had; quest('rematch') runs the VS Seeker loop (charge, use, fight the trainers it flags); quest('fame') shows the Fame Checker (Gossip Checker); quest('trade') lists the in-game NPC trades; quest('achievements') shows the RetroAchievements checklist (progress, what can still be lost); quest('todo') is the one list of everything left (here / losable / lost); quest('fossil') revives a fossil at Cinnabar; quest('safari <species>') hunts one in the Safari Zone; quest('roamer') waits out the roaming legendary beast, quest('selphy') brings Selphy the Pokémon she asks for, quest('trainer_card') prints your party on your Trainer Card."
         head, *self._quest_opts = str(name).split()                 # 'new_game squirtle name=KYLE': the words after the name are the driver's options
         name = head
         beat = sb.resolve(name)

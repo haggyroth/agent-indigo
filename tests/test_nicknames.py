@@ -44,6 +44,8 @@ class _F:
     def detect_context(self): return GameContext.IN_BATTLE
     def read32(self, a): return 0
     def read_enemy_lead(self): return SimpleNamespace(species_name="Zubat")
+    def read_balls_pocket(self): return [(4, 5)]
+    def read_bag(self): return {4: 5}
     def read_party(self):
         return [PokemonStatus(slot=0, level=9, current_hp=5, max_hp=9, status="healthy",
                               species_id=1, species_name="Bulbasaur", nickname="Sprout")]

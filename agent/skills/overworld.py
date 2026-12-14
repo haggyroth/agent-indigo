@@ -1196,6 +1196,8 @@ class OverworldMixin:
                 if shiny:                                     # never flee or autopilot a shiny: hand it to the model to catch
                     return (f"A SHINY {shiny.species_name} L{shiny.level} appeared while healing ({why})! Catch it: weaken it gently, sleep/paralyse it, "
                             "then catch() (load_state(9) retries if it faints). Then call heal() / grind() again.")
+                if self._wild_roamer():
+                    return f"The ROAMING beast appeared while healing ({why})! Throw your best ball first (it flees on its first turn). Then call heal() / grind() again."
                 if self._protected_wild():
                     return f"A wild Pokémon appeared while healing ({why}). {self.nuzlocke.line(self.reader.read_party(), True)}. Decide (catch or flee_battle), then call heal() / grind() again."
                 if not (self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER):

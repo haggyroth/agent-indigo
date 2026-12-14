@@ -57,7 +57,7 @@ TOOLS = [
     }},
     {"type": "function", "function": {
         "name": "go_to",
-        "description": "Travel to a named map ('Pewter City') or waypoint ('Pokemon Center', 'Mart', 'Gym'). Travel "
+        "description": "Travel to a named map ('Pewter City', 'Berry Forest') or waypoint ('Pokemon Center', 'Mart', 'Gym'). Travel "
                        "only — it won't heal, restock, catch or level, and refuses to start while your party is hurt "
                        "or out of attack PP (heal() first; force=true overrides). A wild Pokémon or trainer ENDS the "
                        "call: play the fight (use_move / catch / switch_pokemon / flee_battle), then go_to() with no "
@@ -366,6 +366,7 @@ TOOLS = [
             "nickname": {"type": "string",
                          "description": "name YOU invent for this catch — inventive/funny, max 10 chars, "
                                         "not the species name. Omit only to skip naming."},
+            "ball": {"type": "string", "description": "e.g. 'Master Ball' (never thrown unless named)."},
         }},
     }},
     {"type": "function", "function": {

@@ -90,6 +90,14 @@ _SAILED = Req("flag_clear", 0x087, "The S.S. Anne has sailed — it is gone for 
 for _ship in ((1, 4), (1, 5), (1, 6), (1, 7), (1, 8), (1, 9), (1, 10), (1, 11)):
     MAP_GATES.setdefault(_ship, []).append(_SAILED)
 
+# Sevii places the story opens: Mt. Ember's Ruby Path (the Rockets at its mouth), the Rocket Warehouse on Five Isle Meadow (both passwords) and Ruin Valley's Dotted Hole (Cut on the braille door).
+# Icefall Cave's lower floor and back room are crossed by falling through cracked ice, which only quest('icefall_cave') knows how to do.
+MAP_GATES[(1, 103)] = [Req("flag", 0x089, "Two Rockets guard the Ruby Path's entrance on Mt. Ember — quest('sevii_ruby') gets past them.")]
+for _ice in ((1, 112), (1, 113)):
+    MAP_GATES[_ice] = [Req("flag", 0x08E, "Icefall Cave's lower floor is crossed by falling through cracked ice — quest('icefall_cave') does it.")]
+MAP_GATES[(1, 114)] = [Req("flag", 0x2D6, "The Rocket Warehouse is locked behind two passwords — quest('sevii_sapphire') learns them and opens it (after quest('icefall_cave')).")]
+MAP_GATES[(1, 115)] = [Req("flag", 0x2E3, "The Dotted Hole is sealed until its braille door is opened with Cut — quest('sevii_sapphire') does it (after quest('icefall_cave')).")]
+
 # A gate on one REGION of a split map (node = (bank, id, region)): Route 16's west end, past the Cycling Road gate house, is only reachable through its door, and the guard's
 # trigger tiles turn a walker back without the Bicycle (Route16_NorthEntrance_1F scripts: NeedBikeTrigger*). Six bikers, the road down to Route 17 and the Fly-house side road lie there.
 REGION_GATES = {(3, 34, "2"): [Req("key_item", BICYCLE, "Route 16's west end (the six bikers, the way down to the Cycling Road) lies past a gate house whose guard turns you back on foot: "

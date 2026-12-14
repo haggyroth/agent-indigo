@@ -90,6 +90,7 @@ Pokemon_LeafGreen.gba
    ├── agent/skills/victory.py  quest('victory_road'): Route 22/23 by go_to, then Victory Road's boulder puzzles (knowledge/boulder_puzzle.py + vr_route.py) to Indigo Plateau
    ├── agent/skills/silph.py    quest('silph_co'): Card Key → Lapras → Giovanni → Master Ball over knowledge/silph_route.py (floors × tiles, stairs, pads, card-key doors)
    ├── agent/skills/sweep_routes.py  quest('sweep …') through Silph, the Mansion, Victory Road, the Hideout lift and Mt. Ember, on the quests' own planners
+   ├── agent/skills/long_tail.py  quest('roamer' / 'selphy' / 'trainer_card'): the completionist long tail
    ├── agent/skills/hideout.py  quest('rocket_hideout'): Game Corner poster → 4 floors (spinner maze, Lift Key, elevator) → Giovanni → Silph Scope
    ├── agent/lm_studio_client.py OpenAI-compat client (local OR cloud): the tool-calling loop, history fitting, usage accounting;
    │                            AgentClient mixes in the skills below
@@ -216,7 +217,7 @@ elsewhere). The table below is generated — `python tools/gen_tool_docs.py` —
 | `press_button` | battle + overworld | button, times? | Press a GBA button.  Use for menus, battle, and movement. |
 | `walk_to` | overworld | x, y | Walk the player to tile (x, y) on the CURRENT map. |
 | `go_to_map` | overworld | direction | Leave the current map by crossing a seamless connection on the given edge (see 'Map edges' in the observation). |
-| `go_to` | overworld | destination?, force?, auto_trainers? | Travel to a named map ('Pewter City') or waypoint ('Pokemon Center', 'Mart', 'Gym'). |
+| `go_to` | overworld | destination?, force?, auto_trainers? | Travel to a named map ('Pewter City', 'Berry Forest') or waypoint ('Pokemon Center', 'Mart', 'Gym'). |
 | `challenge_leader` | overworld | — | Walk up to the Gym Leader and start the battle (inside the gym, healed and save_state'd first). |
 | `heal` | overworld | — | Restore the whole party (HP, PP, status) at the nearest Pokémon Center — or at home with Mom in Pallet Town when that is nearer (free; once Gary is beaten) — travels there, fleeing wild battles on the way (never a shiny: catch it). |
 | `shop` | overworld | sell?, item?, quantity? | Restock at a Poké Mart (travels there, picking the best mart itself — don't fly first): buys the badge-scaled par levels of Balls, Potions and cures with the money you have. |
@@ -247,7 +248,7 @@ elsewhere). The table below is generated — `python tools/gen_tool_docs.py` —
 | `close_menus` | battle + overworld | — | Back out of every open menu, prompt and dialogue with B until you are on the free field again. |
 | `flee_battle` | battle | — | Run from a WILD battle (trainer battles can't be fled). |
 | `safari` | menus / naming screens | action, nickname? | One turn of a SAFARI ZONE battle (the menu is BALL / BAIT / GO NEAR / RUN — no moves, party or Bag). |
-| `catch` | battle | nickname? | Throw a Poké Ball at the WILD Pokémon you're fighting (never a trainer's) — ALWAYS catch a SHINY. |
+| `catch` | battle | nickname?, ball? | Throw a Poké Ball at the WILD Pokémon you're fighting (never a trainer's) — ALWAYS catch a SHINY. |
 | `enter_name` | menus / naming screens | name | Type a name on the naming screen when one is open (a nickname, or the player/rival name in a new game) and confirm it. |
 | `read_game_state` | overworld | — | Read current game state: party HP, battle status, badges, location. |
 | `game_corner` | overworld | action?, amount? | The Celadon Game Corner (needs the Coin Case: quest('coin_case')). |

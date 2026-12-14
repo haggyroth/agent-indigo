@@ -358,6 +358,9 @@ class Addr:
     # both the player's bedroom and Pallet Town. Kept only for diagnostics — the
     # current map comes from the DMA block below (read_current_map). Do not use
     # these for context/navigation.
+    BATTLE_TYPE_ROAMER   = 0x400   # gBattleTypeFlags bit 10: the roaming legendary beast
+    ROAMER_OFFSET   = 0x30D0      # struct Roamer in SaveBlock1: +8 species, +0xA hp, +0xC level, +0x13 active
+    ROAMER_LOCATION = 0x0203F3AE  # sRoamerLocation {map bank, map id} (EWRAM; found through the ROM literal pool of GetRoamerLocation)
     MAP_BANK     = 0x02031DBC   # u8: parent outdoor map bank (stale for interiors)
     MAP_ID       = 0x02031DBD   # u8: parent outdoor map id  (stale for interiors)
 
@@ -459,7 +462,7 @@ def decode_gen3_string(raw: bytes) -> str:
     return "".join(chars)
 
 
-# Full Gen I National Dex (1–151)
+# National Dex names: Kanto (1–151) and Johto (152–251)
 SPECIES_NAMES: dict[int, str] = {
     1: "Bulbasaur",    2: "Ivysaur",      3: "Venusaur",
     4: "Charmander",   5: "Charmeleon",   6: "Charizard",
@@ -512,6 +515,27 @@ SPECIES_NAMES: dict[int, str] = {
     145: "Zapdos",   146: "Moltres",    147: "Dratini",
     148: "Dragonair",149: "Dragonite",  150: "Mewtwo",
     151: "Mew",
+    # Johto (152-251: internal id == national number), from the pokefirered decomp: the Sevii Islands and the roaming beasts
+    152: "Chikorita", 153: "Bayleef", 154: "Meganium", 155: "Cyndaquil", 156: "Quilava",
+    157: "Typhlosion", 158: "Totodile", 159: "Croconaw", 160: "Feraligatr", 161: "Sentret",
+    162: "Furret", 163: "Hoothoot", 164: "Noctowl", 165: "Ledyba", 166: "Ledian",
+    167: "Spinarak", 168: "Ariados", 169: "Crobat", 170: "Chinchou", 171: "Lanturn",
+    172: "Pichu", 173: "Cleffa", 174: "Igglybuff", 175: "Togepi", 176: "Togetic",
+    177: "Natu", 178: "Xatu", 179: "Mareep", 180: "Flaaffy", 181: "Ampharos",
+    182: "Bellossom", 183: "Marill", 184: "Azumarill", 185: "Sudowoodo", 186: "Politoed",
+    187: "Hoppip", 188: "Skiploom", 189: "Jumpluff", 190: "Aipom", 191: "Sunkern",
+    192: "Sunflora", 193: "Yanma", 194: "Wooper", 195: "Quagsire", 196: "Espeon",
+    197: "Umbreon", 198: "Murkrow", 199: "Slowking", 200: "Misdreavus", 201: "Unown",
+    202: "Wobbuffet", 203: "Girafarig", 204: "Pineco", 205: "Forretress", 206: "Dunsparce",
+    207: "Gligar", 208: "Steelix", 209: "Snubbull", 210: "Granbull", 211: "Qwilfish",
+    212: "Scizor", 213: "Shuckle", 214: "Heracross", 215: "Sneasel", 216: "Teddiursa",
+    217: "Ursaring", 218: "Slugma", 219: "Magcargo", 220: "Swinub", 221: "Piloswine",
+    222: "Corsola", 223: "Remoraid", 224: "Octillery", 225: "Delibird", 226: "Mantine",
+    227: "Skarmory", 228: "Houndour", 229: "Houndoom", 230: "Kingdra", 231: "Phanpy",
+    232: "Donphan", 233: "Porygon2", 234: "Stantler", 235: "Smeargle", 236: "Tyrogue",
+    237: "Hitmontop", 238: "Smoochum", 239: "Elekid", 240: "Magby", 241: "Miltank",
+    242: "Blissey", 243: "Raikou", 244: "Entei", 245: "Suicune", 246: "Larvitar",
+    247: "Pupitar", 248: "Tyranitar", 249: "Lugia", 250: "Ho-Oh", 251: "Celebi",
 }
 
 

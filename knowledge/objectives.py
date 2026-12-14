@@ -6,6 +6,7 @@ from typing import Callable, NamedTuple
 
 from knowledge import sweeps
 from knowledge.area_sweeps import AREAS
+from knowledge.national_sources import NATIONAL_WILD
 from knowledge.navigation import MAP_NAMES
 from knowledge.ra_map import CHECKS
 from knowledge.ra_set import ACHIEVEMENTS
@@ -20,6 +21,8 @@ VAR_VERMILION_SCENE, SHIP_SAILED = 0x407E, 3                      # VermilionCit
 VAR_ROUTE22_SCENE = 0x4054                                        # 1 = the optional first rival fight waits on Route 22; meeting the rival in Cerulean sets 2 and it is gone
 SNORLAX_GONE = (0x054, 0x080)                                     # FLAG_HIDE_ROUTE_12_SNORLAX / _16_
 SNORLAX = 143
+LEGEND_FOUGHT = {144: 0x2BE, 145: 0x2BF, 146: 0x2BD, 150: 0x2BC}                 # FLAG_FOUGHT_*: the one-shot battle is over
+BEASTS = (243, 244, 245)                                          # Raikou, Entei, Suicune: the roaming one (which of them follows the starter)
 
 
 class Game(NamedTuple):
@@ -33,6 +36,8 @@ class Game(NamedTuple):
     achievements: dict = {}                  # {id: 'yes' | 'probably' | 'no' | 'unknown'}
     quests: tuple = ()                       # (key, title, where) of the side quests open now
     hidden: bool = False                     # hidden items count too (a completionist run)
+    national: frozenset = frozenset()        # national numbers caught (1-386)
+    roamer_gone: bool = False                # the roaming beast was released and is no longer out there
 
 
 class Objective(NamedTuple):
@@ -48,7 +53,7 @@ class Objective(NamedTuple):
 
 _MISSABLE_TITLES = {aid: title for aid, title, _d, _p, kind in ACHIEVEMENTS if kind == "missable"}
 _TITLES = {aid: title for aid, title, _d, _p, _k in ACHIEVEMENTS}
-_AREA_ACHIEVEMENT = {value: aid for aid, specs in CHECKS.items() for kind, value in specs if kind in ("sweep", "sweep_trainers", "sweep_items")}
+_AREA_ACHIEVEMENT = {value: aid for aid, specs in CHECKS.items() for kind, value in specs if kind in ("sweep", "sweep_trainers", "sweep_items", "sweep_full", "items_full")}
 _AREA_ACHIEVEMENT["Pewter Gym"] = 541904                          # its check reads the one trainer's flag rather than a sweep
 
 # (achievement id, the event that ends the chance, has it happened and the thing was not done)
@@ -60,7 +65,53 @@ _EVENT_LOSSES: tuple = (
     (34805, "Zapdos faints", lambda g: g.flag(0x2BF) and 145 not in g.owned),
     (34804, "Moltres faints", lambda g: g.flag(0x2BD) and 146 not in g.owned),
     (34807, "Mewtwo faints", lambda g: g.flag(0x2BC) and 150 not in g.owned),
+    (34808, "the roaming beast faints or roars itself away", lambda g: g.roamer_gone and not any(b in g.national for b in BEASTS)),
 )
+
+
+def lost_species(g: Game) -> frozenset:
+    """Kanto species that can no longer be had at all: a legendary whose one battle ended without a catch, Snorlax with both sleepers gone. The trade partner holds neither."""
+    gone = {sid for sid, flag in LEGEND_FOUGHT.items() if sid not in g.owned and g.flag(flag)}
+    if SNORLAX not in g.owned and all(g.flag(f) for f in SNORLAX_GONE):
+        gone.add(SNORLAX)
+    return frozenset(gone)
+
+
+def area_left(area: str, g: Game) -> tuple:
+    """(trainers, item balls, hidden items) of `area` that can STILL be done, as flag lists: what a passed point of no return took is not in them."""
+    d = AREAS[area]
+    bit = _gym_bit(area)
+    badge = bit is not None and bool(g.badges >> bit & 1)
+    beaten = (lambda f: f in g.fought) if bit is not None else g.flag
+    trainers = [f for f in d["trainers"] if not beaten(f)]
+    items = [f for f in d["items"] if not g.flag(f)]
+    hidden = [f for f in d["hidden"] if not g.flag(f)]
+    if area == "S.S. Anne" and g.var(VAR_VERMILION_SCENE) == SHIP_SAILED:
+        return [], [], []
+    if badge:                                                        # the Leader's script marked the rest beaten: they can no longer be fought
+        trainers = []
+    for hide_flag, name, members in d.get("vanish", []):
+        if name in sweeps.VANISH_WHEN and g.flag(hide_flag):
+            trainers = [f for f in trainers if f not in members]
+    return trainers, items, hidden
+
+
+def area_gone(area: str, g: Game) -> bool:
+    """Has any part of `area` been lost for good, so that all of it can no longer be done?"""
+    d = AREAS[area]
+    bit = _gym_bit(area)
+    if bit is not None:
+        return bool(g.badges >> bit & 1) and any(f not in g.fought for f in d["trainers"])
+    if area == "S.S. Anne":
+        return g.var(VAR_VERMILION_SCENE) == SHIP_SAILED and any(not g.flag(f) for kind in ("trainers", "items", "hidden") for f in d[kind])
+    return any(g.flag(hide_flag) and any(not g.flag(f) for f in members) for hide_flag, name, members in d.get("vanish", []) if name in sweeps.VANISH_WHEN)
+
+
+def lost_achievements(g: Game) -> frozenset:
+    """Achievements that can no longer be earned (a missable whose point of no return has passed)."""
+    out = {aid for aid, _event, gone in _EVENT_LOSSES if gone(g)}
+    out |= {aid for area, aid in _AREA_ACHIEVEMENT.items() if area_gone(area, g)}
+    return frozenset(a for a in out if g.achievements.get(a) not in ("yes", "probably"))
 
 
 def _count(n: int, noun: str) -> str:
@@ -114,6 +165,10 @@ def catch_here(g: Game) -> list:
         if sid in g.owned:
             continue
         hit = next((r for r in spots if (r[0], r[1]) == tuple(g.here)), None)
+        if hit:
+            rows.append((hit[3], name(sid), hit[2]))
+    for sid, spots in (NATIONAL_WILD.items() if g.national else ()):          # Johto's, on the Sevii Islands (only when the national dex numbers were read)
+        hit = next((r for r in spots if (r[0], r[1]) == tuple(g.here)), None) if sid not in g.national else None
         if hit:
             rows.append((hit[3], name(sid), hit[2]))
     return [(n, method) for _lv, n, method in sorted(rows)]

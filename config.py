@@ -142,7 +142,7 @@ LEAGUE_LOSS_BUMP  = _env_int("LEAGUE_LOSS_BUMP", 2, minimum=0)
 LOG_LEVEL         = _env_choice("LOG_LEVEL", "events", ("quiet", "events", "debug"))
 STATUS_EVERY      = _env_int("STATUS_EVERY", 25, minimum=0)
 # RUN_GOAL: when a run is DONE. "hall_of_fame" (default) = the Hall of Fame is recorded (bounded runs, the evals); "completion" = keep playing past it until the completion target
-#   (the Kanto Pokédex and every side quest, knowledge/completion.py) is reached — or a budget (MAX_STEPS, TOKEN_BUDGET, MAX_WALL_SECONDS …) ends the run.
+#   (all 151, 171 species nationally, every side quest, area and achievement that does not hang on luck: knowledge/completion.py) is reached — or a budget (MAX_STEPS, TOKEN_BUDGET, MAX_WALL_SECONDS …) ends the run.
 # RUN_MODE: what KIND of run this is (knowledge/run_modes.py). "hall_of_fame" (default) | "completionist" (same as RUN_GOAL=completion) | "nuzlocke" (the story under Nuzlocke rules,
 #   enforced by the harness; starts from START_NEW_GAME=true or RESUME of a Nuzlocke run). A typo stops startup: it must not quietly start a different kind of run.
 try:

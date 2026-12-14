@@ -7,7 +7,8 @@ from knowledge.ra_set import ACHIEVEMENTS
 from knowledge.area_sweeps import AREAS
 from knowledge.story_beats import BY_KEY
 
-KINDS = {"flag", "trainer", "item", "caught", "caught_any", "dex_national", "stat", "fame_full", "rematch_top", "sweep", "sweep_trainers", "sweep_items", "beat", "badge", "tower"}
+KINDS = {"flag", "trainer", "item", "caught", "caught_any", "dex_national", "stat", "fame_full", "rematch_top", "sweep", "sweep_trainers", "sweep_items", "sweep_full", "items_full", "beat", "badge", "tower",
+         "trainer_all", "var_is", "var_set", "selphy"}
 
 
 def test_every_achievement_is_mapped_or_manual_never_both():
@@ -27,8 +28,16 @@ def test_every_spec_is_well_formed_and_points_at_something_real():
                 assert value == 1
             elif kind == "trainer":
                 assert value and all(isinstance(f, int) and 0x500 <= f <= 0x7FF for f in value), (aid, value)       # a trainer defeat flag
-            elif kind.startswith("sweep"):
+            elif kind.startswith("sweep") or kind == "items_full":
                 assert value in AREAS, (aid, value)
+            elif kind == "trainer_all":
+                assert value and all(0x500 <= f <= 0x7FF for f in value), (aid, value)
+            elif kind == "var_is":
+                assert 0x4000 <= value[0] < 0x4100 and value[1] >= 1
+            elif kind == "var_set":
+                assert 0x4000 <= value < 0x4100
+            elif kind == "selphy":
+                assert value == 1
             elif kind == "beat":
                 assert value in BY_KEY, (aid, value)
             elif kind == "badge":
@@ -52,9 +61,12 @@ def test_a_known_flag_matches_the_decomp_value():
 
 def test_evaluate_needs_every_spec_and_reports_partial_manual_and_errors():
     everything = ra_progress.evaluate(lambda spec: True)
-    assert everything[541899] == "yes" and everything[541937] == "probably" and everything[541983] == "unknown"
+    assert not MANUAL                                                       # every achievement of the set has a check
+    assert everything[541899] == "yes" and everything[541983] == "yes"
+    assert everything[541937] == "yes"                                      # the area's one-time hidden items are read too
+    assert everything[541978] == "probably" and everything[34809] == "probably"      # respawning items / partner catches: the state can't settle it
     nothing = ra_progress.evaluate(lambda spec: False)
-    assert nothing[541899] == "no" and nothing[541983] == "unknown"
+    assert nothing[541899] == "no" and nothing[541983] == "no"
     only_one_of_two = ra_progress.evaluate(lambda spec: spec == ("flag", 0x239))        # Surf+Strength needs both HM flags
     assert only_one_of_two[541933] == "no"
     def boom(spec):

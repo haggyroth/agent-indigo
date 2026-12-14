@@ -526,6 +526,10 @@ class LeafGreenReader:
         use_item needs the order to navigate the bag list cursor to a specific item."""
         return self._read_pocket(Addr.ITEMS_OFFSET, Addr.ITEMS_SLOTS)
 
+    def read_balls_pocket(self) -> list[tuple[int, int]]:
+        """The Poké Balls pocket as an ORDERED [(item_id, quantity)] list, in the order the in-game list displays — catch() walks the list cursor to a named ball."""
+        return self._read_pocket(Addr.BALLS_OFFSET, Addr.BALLS_SLOTS)
+
     def read_item_ball_tiles(self) -> list[tuple[int, int]]:
         """Grid coords of item balls currently on screen — loaded object events whose graphicsId is the item-ball sprite. A collected ball's flag suppresses
         its spawn, so this lists exactly the UNcollected balls nearby (the pickup skill walks to each and presses A)."""
@@ -626,6 +630,7 @@ class LeafGreenReader:
             return set()
 
     KANTO_DEX = 151
+    NATIONAL_IDS = 251            # internal species id == national number up to Celebi
 
     def read_pokedex(self) -> tuple[int, int]:
         """(owned, seen) counts for the 151 Kanto species (national dex numbers 1-151 = bits 0-150), or (0, 0)."""
@@ -651,10 +656,30 @@ class LeafGreenReader:
         self._cache["dex_owned_ids"] = set(owned)
         return owned
 
+    def read_dex_national_ids(self) -> set:
+        """National dex numbers (1-386) registered as CAUGHT."""
+        sb2 = self.client.read32(Addr.SAVEBLOCK2_PTR)
+        if not self._valid_ewram_ptr(sb2):
+            return set(self._cache.get("dex_national_ids", set()))
+        raw = self.client.read_range(sb2 + Addr.DEX_OWNED_OFFSET, 49)
+        owned = {n + 1 for n in range(386) if raw[n >> 3] >> (n & 7) & 1}
+        self._cache["dex_national_ids"] = set(owned)
+        return owned
+
+    def read_roamer(self) -> dict | None:
+        """The roaming legendary: {'species', 'hp', 'level', 'active', 'map'} (map is (bank, id); meaningful while active). None when SaveBlock1 isn't readable."""
+        sb1 = self.client.read32(Addr.SAVEBLOCK1_PTR)
+        if not self._valid_ewram_ptr(sb1):
+            return None
+        base = sb1 + Addr.ROAMER_OFFSET
+        return {"species": self.client.read16(base + 8), "hp": self.client.read16(base + 0xA), "level": self.client.read8(base + 0xC),
+                "active": bool(self.client.read8(base + 0x13)),
+                "map": (self.client.read8(Addr.ROAMER_LOCATION), self.client.read8(Addr.ROAMER_LOCATION + 1))}
+
     def read_dex_owned(self, species_id: int) -> bool | None:
-        """Is this species already registered as CAUGHT in the Pokédex? (Kanto species: internal id == national
-        number for 1-151.) None when unreadable or outside Kanto."""
-        if not (1 <= species_id <= self.KANTO_DEX):
+        """Is this species already registered as CAUGHT in the Pokédex? (Kanto and Johto: internal id == national
+        number for 1-251.) None when unreadable or above 251 (Hoenn's internal ids are not national numbers)."""
+        if not (1 <= species_id <= self.NATIONAL_IDS):
             return None
         sb2 = self.client.read32(Addr.SAVEBLOCK2_PTR)
         if not self._valid_ewram_ptr(sb2):
