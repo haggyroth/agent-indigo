@@ -75,6 +75,7 @@ class TutorMixin:
                 forget_idx = pick_forget(before, name, MOVE_POWER)
             if forget_idx is None:
                 return (f"{who} knows four moves and none is safe to forget ({', '.join(before)}): call tutor('{name}', '{who}', forget='<move>').")
+        from knowledge.map_graph import node_for
         dest = MAP_NAMES.get(tuple(tmap))
         from knowledge import ferry as fy
         isle = fy.island_of_map(tuple(tmap))
@@ -84,15 +85,23 @@ class TutorMixin:
                 out = self._ferry(str(isle))
                 if not out.startswith("Sailed"):
                     return f"Can't reach the {name} tutor ({place}): {out}"
+        # A split map: go to the PART the tutor stands in. "Route 4" lands on either side of Mt. Moon, and the two tutors there are only reached out of its east exit.
+        part = next((n for n in (node_for(*tmap, nx + dx, ny + dy) for dx, dy in ((0, 1), (-1, 0), (1, 0), (0, -1))) if len(n) == 3), None)
+        if part:
+            dest = f"map:{part[0]},{part[1]},{part[2]}"
+
+        def there() -> bool:
+            here = tuple(self.reader.read_current_map())
+            return here == tuple(tmap) and (part is None or node_for(*here, *self.reader.read_player_pos()) == part)
         for _ in range(8):
-            if tuple(self.reader.read_current_map()) == tuple(tmap):
+            if there():
                 break
             out = self._go_to(dest or place, mode="yield", resume_call=f"tutor({name!r})")
             if self.reader.detect_context() == GameContext.IN_BATTLE:
                 return out
-            if tuple(self.reader.read_current_map()) != tuple(tmap) and any(s in out for s in ("Can't get to", "No route", "Blocked", "gated", "no walking route")):
+            if not there() and any(s in out for s in ("Can't get to", "No route", "Blocked", "gated", "no walking route")):
                 return f"Can't reach the {name} tutor ({place}): {out}"
-        if tuple(self.reader.read_current_map()) != tuple(tmap):
+        if not there():
             return f"Didn't reach the {name} tutor ({place}) yet — call tutor({name!r}) again to continue."
         if not self._approach_adjacent(nx, ny):
             return f"Couldn't walk up to the {name} tutor at ({nx},{ny}) in {place}."

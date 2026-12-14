@@ -408,6 +408,7 @@ class NavMixin:
                         for _ in range(12):
                             self.mgba.tick(6)
                             if self.reader.read_current_map() != start_map:
+                                self._settle_after_warp()
                                 nb, ni = self.reader.read_current_map()
                                 return (f"Exited through ({tx},{ty}) to map {nb}/{ni} "
                                         f"at {self.reader.read_player_pos()}.")
@@ -536,6 +537,7 @@ class NavMixin:
                     if expected is not None:
                         self._settle_spin()          # an arrow slide ignores input until it ends
                     if self.reader.read_current_map() != start_map:
+                        self._settle_after_warp()
                         nb, ni = self.reader.read_current_map()
                         return f"Entered a new map ({nb}/{ni}) at ({self.reader.read_player_pos()})."
                     # A wild encounter or NPC/script can interrupt mid-walk — stop
@@ -831,7 +833,7 @@ class NavMixin:
         """The hint of the story gate no way from here gets round on the way to map `target` (Saffron without the Tea, the sea without Surf), or ''. For picking a place to go:
         a shop() that chose Saffron's Mart behind its gate only ever answered "Can't get to". A flight lands past the road's gates, so a town the party can fly to counts as a
         start too (from the Indigo Plateau the walk back is shut without Strength; Fly is not)."""
-        from knowledge.fly_spots import FLY_SPOTS
+        from knowledge.fly_spots import FLY_LANDINGS
         from knowledge.map_graph import node_for, route_to
 
         def gate(node) -> str | None:            # None: no route from there at all
@@ -842,8 +844,8 @@ class NavMixin:
             why = gate(node_for(*cur, *self.reader.read_player_pos()))
             if why == "":
                 return ""
-            for town, name in self._fly_towns().items():
-                if gate(node_for(*town, *FLY_SPOTS[name][1])) == "":
+            for town in self._fly_towns():
+                if gate(node_for(*town, *FLY_LANDINGS[town])) == "":
                     return ""
             return why or ""
         except Exception:
@@ -1038,6 +1040,22 @@ class NavMixin:
         except Exception:
             log_once("advance.bill", "nav: reading the Cinnabar scene variable failed (ignored)")
             return False
+
+    def _settle_after_warp(self, tries: int = 50) -> None:
+        """A warp changes the map while the screen is still fading, and a door then walks the player out: wait, pressing nothing, until the field is back and the player has stopped.
+        Returning mid-fade made the next call "not in the overworld": no flight (a shop() walked into Victory Road) and a refused fly_to."""
+        from game.state import GameContext
+        last, still = None, 0
+        for _ in range(tries):
+            self.mgba.tick(8)
+            ctx = self.reader.detect_context()
+            if ctx == GameContext.IN_BATTLE:
+                return
+            now = (tuple(self.reader.read_current_map()), tuple(self.reader.read_player_pos()))
+            still = still + 1 if ctx == GameContext.OVERWORLD and now == last else 0
+            last = now
+            if still >= 2:
+                return
 
     def _advance_to_control(self, tries: int = 10):
         """Press A to advance a dialog / menu / trainer-engagement into either
@@ -1388,7 +1406,10 @@ class NavMixin:
         from knowledge.distance import route_tiles
         from knowledge.escape import can_teleport
         from knowledge.flight import best_flight, cave_toll
+        from knowledge.fly_spots import FLY_LANDINGS
         from knowledge.map_graph import node_for, route_to
+        if self.reader.detect_context() == GameContext.TRANSITIONING:
+            self._settle_after_warp()                    # just through a door (a press_button can leave one half done)
         if self.reader.detect_context() != GameContext.OVERWORLD:
             return ""
         towns = self._fly_towns()
@@ -1423,7 +1444,7 @@ class NavMixin:
         def rest(town):                                       # each town's real route to the goal: the half of a split map (Route 20's east sea is reached from Fuchsia, not Cinnabar) and the Victory Road toll
             if goal is None and tuple(town[:2]) == target:
                 return 0.0
-            way = route_to(tuple(town), goal or target, avoid_maps=self._avoid_maps)
+            way = route_to(node_for(*town, *FLY_LANDINGS[tuple(town[:2])]), goal or target, avoid_maps=self._avoid_maps)          # from the tile the flight lands on: "the town" as a whole borrows ways out its landing has not got
             return route_tiles(way, town) + cave_toll(way) if way is not None else None
         pick = best_flight(walk, target, towns, leave=leave, here=out_map or cur, rest=rest)
         if pick is None:

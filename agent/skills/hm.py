@@ -223,6 +223,8 @@ class HMMixin:
         if not key:
             return f"Can't fly to {town!r}. Choose from: {', '.join(k.title() for k in FLY_SPOTS)}."
         (dbank, did), (cx, cy), flag = FLY_SPOTS[key]
+        if self.reader.detect_context() == GameContext.TRANSITIONING and (settle := getattr(self, "_settle_after_warp", None)):
+            settle()                                        # still coming through a door
         if self.reader.detect_context() != GameContext.OVERWORLD:
             return "Fly only from the overworld."
         if not self.reader.read_flag(flag):

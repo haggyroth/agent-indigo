@@ -10,6 +10,8 @@ def test_the_post_game_eval_start_is_a_game_that_can_exist(live):
     live.load("post_hof_played")
     from tools.make_post_game_fixture import missing
     assert tuple(live.r.read_current_map()) == (3, 0) and live.r.read_badges()[0] == 8 and not missing(live.r)
+    live.m.tick(600)                                         # at rest: a first build was saved mid-step through the front door and resumed indoors
+    assert tuple(live.r.read_current_map()) == (3, 0) and live.r.detect_context() == GameContext.OVERWORLD
     assert "▶ sevii_one_island" in live.c._quest_tool("")
     from evals.scenarios import POST_GAME_START, by_name
     assert POST_GAME_START.endswith("post_hof_played.ss1")
@@ -45,3 +47,30 @@ def test_shop_passes_over_a_mart_behind_a_gate(live):
     out = live.c._execute("shop", json.dumps({"item": "Hyper Potion"}))
     assert "can be reached yet" in out and "Tea" in out, out
     assert (tuple(live.r.read_current_map()), tuple(live.r.read_player_pos())) == before
+
+
+def test_walking_out_of_a_door_returns_with_the_field_back(live):
+    """walk_to returned mid-fade, so the next call could not fly: from the Indigo Plateau a shop() walked into Victory Road, and fly_to refused."""
+    live.load("post_hof_played")
+    live.c._execute("fly_to", json.dumps({"town": "Indigo Plateau"}))
+    live.c._execute("go_to", json.dumps({"destination": "map:13,0"}))              # into the Plateau's Center
+    assert tuple(live.r.read_current_map()) == (13, 0)
+    out = live.c._execute("walk_to", json.dumps({"x": 11, "y": 16}))
+    assert out.startswith("Exited through") and live.r.detect_context() == GameContext.OVERWORLD, out
+    out = live.c._execute("fly_to", json.dumps({"town": "Celadon"}))
+    assert tuple(live.r.read_current_map()) == (3, 6), out
+
+
+def test_the_route_4_tutor_is_reached_out_of_mt_moon(live):
+    """The two move tutors on Route 4 stand in a pocket entered only from Mt. Moon's east exit; "Route 4" landed on the Cerulean side and every try failed."""
+    live.load("post_hof_played")
+    wigglytuff = next(i for i, p in enumerate(live.r.read_party()) if p.species_name == "Wigglytuff")
+    out = ""
+    for _ in range(30):
+        out = live.c._execute("tutor", json.dumps({"move": "Mega Kick", "pokemon": "Wigglytuff", "forget": "Double Slap"}))
+        if "Mega Kick" in live.r.read_party()[wigglytuff].move_names:
+            return
+        if live.r.detect_context() == GameContext.IN_BATTLE:
+            live.c._auto_fight()
+        assert "Couldn't walk up" not in out and "Can't reach" not in out, out
+    raise AssertionError(out)

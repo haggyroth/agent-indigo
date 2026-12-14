@@ -20,6 +20,18 @@ def missing(reader) -> list[str]:
     return [what for flag, what in REQUIRED.items() if not reader.read_flag(flag)]
 
 
+def settle(m, reader, tries: int = 100) -> None:
+    """Run frames, pressing nothing, until the field is back and nothing has moved for a while."""
+    last, still = None, 0
+    for _ in range(tries):
+        m.tick(12)
+        now = (reader.detect_context().name, tuple(reader.read_current_map()), tuple(reader.read_player_pos()))
+        still = still + 1 if now == last else 0
+        last = now
+        if still >= 8 and now[0] == "OVERWORLD":
+            return
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("source", help="a save state from a real run, at or after the Hall of Fame")
@@ -49,8 +61,15 @@ def main() -> int:
             if not agent.drive_into_gameplay(m, r):
                 print("never regained control after the credits")
                 return 1
+        # Gaining control presses a direction or two, and can leave a step through the front door half taken: a state saved then resumes indoors.
+        settle(m, r)
+        for _ in range(6):
+            if tuple(r.read_current_map()) != (4, 0):
+                break
+            m.tap("Down")
+            settle(m, r)
         here = tuple(r.read_current_map())
-        if here != (3, 0) or missing(r):
+        if here != (3, 0) or r.detect_context().name != "OVERWORLD" or missing(r):
             print(f"ended on map {here}, not a finished game in Pallet Town")
             return 1
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
