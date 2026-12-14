@@ -782,6 +782,7 @@ class NavMixin:
         """Resolve a go_to destination string to (target_map, name). Accepts a map
         name (exact/partial) or a waypoint (pokemon center / mart / gym, matched
         fuzzily), routing waypoints to the nearest such map from the current spot."""
+        from knowledge.ferry import harbor_name
         from knowledge.map_graph import nearest_of_kind, node_for
         # normalise: lowercase, strip, drop accents (é→e) so "Poké Mart" matches.
         dest = str(destination).strip().lower().replace("é", "e").replace("è", "e")
@@ -796,7 +797,7 @@ class NavMixin:
                 region = parts[2].strip().upper() if parts[2].strip().isalpha() else parts[2].strip()
                 return (*goal, region), (MAP_NAMES.get(goal) or f"map {goal[0]},{goal[1]}") + f" ({region} part)"
             if len(goal) == 2:
-                return goal, MAP_NAMES.get(goal) or f"the Pokémon Center ({goal[0]}, {goal[1]})"
+                return goal, MAP_NAMES.get(goal) or harbor_name(goal) or f"the Pokémon Center ({goal[0]}, {goal[1]})"
             return None, f"Unknown destination '{destination}'."
         # Region-qualify the start so routing off a split map (Route 2) is correct.
         bank, mid = self.reader.read_current_map()
@@ -1354,8 +1355,11 @@ class NavMixin:
         self._go_depth = depth + 1
         self._stop_reason = None
         try:
-            flew = self._fly_ahead(destination)
-            out = self._go_to_inner(destination, mode, auto_trainers, resume_call, stop_at_maps)
+            flew = ""
+            out = self._cross_water(destination, mode, auto_trainers, resume_call)
+            if out is None:
+                flew = self._fly_ahead(destination)
+                out = self._go_to_inner(destination, mode, auto_trainers, resume_call, stop_at_maps)
             if flew:
                 out = f"{out} {flew}"
         finally:
@@ -1407,6 +1411,7 @@ class NavMixin:
         from knowledge.escape import can_teleport
         from knowledge.flight import best_flight, cave_toll
         from knowledge.fly_spots import FLY_LANDINGS
+        from knowledge.ferry import side_of
         from knowledge.map_graph import node_for, route_to
         if self.reader.detect_context() == GameContext.TRANSITIONING:
             self._settle_after_warp()                    # just through a door (a press_button can leave one half done)
@@ -1417,7 +1422,7 @@ class NavMixin:
             return ""
         target, _name = self._resolve_destination(destination)
         cur = tuple(self.reader.read_current_map())
-        if target is None or cur in self._fly_failed:
+        if target is None or cur in self._fly_failed or side_of(cur):          # the islands' fly map has no Kanto towns
             return ""
         px, py = self.reader.read_player_pos()
         start = node_for(*cur, px, py)
