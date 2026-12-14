@@ -13,6 +13,9 @@ def _setvar(live, n, v):
 
 
 def test_tutor_explosion_ferries_to_one_island_and_teaches_it(live):
+    import sys
+    sys.path.insert(0, "tests/live")
+    from test_sweep_live import _end_battle
     name, bit, _tmap, _npc, flag, *_ = TUTORS["explosion"]
     assert LEARNSETS[VOLTORB] & (1 << bit)
     live.load("vermilion")
@@ -30,7 +33,7 @@ def test_tutor_explosion_ferries_to_one_island_and_teaches_it(live):
         if live.r.read_flag(flag):
             break
         if live.r.detect_context().name == "IN_BATTLE":
-            live.c._flee_battle()
+            _end_battle(live)                                                             # a trainer on the road can't be fled: win it, as the model would
             live.c._advance_to_control(tries=20)
     assert live.r.read_flag(flag), out
     assert name in live.r.read_party()[0].move_names, out

@@ -57,3 +57,20 @@ def test_quest_mewtwo_surfs_up_the_river_to_the_cave_beach_and_reaches_mewtwo(li
             _end_battle(live)
     assert foe is not None and foe.species_id == 150 and foe.level == 70, out
     assert "Mewtwo (L70) is in front of you" in out, out
+
+
+def test_use_move_straight_after_a_travel_hand_off_is_not_refused_on_the_last_battles_moves(live):
+    """A hand-off can return during the battle's intro, when the game still holds the LAST battle's battler: a move the Pokémon knows was "not a known move", and nothing was pressed."""
+    live.load("vermilion")
+    live.league_ready(45)
+    live.patch_mon(0, moves=[57, 70, 15, 249], pps=[15, 15, 30, 15])        # Surf is new to the fixture's Ivysaur: the stale battler has no Surf
+    live.set_badges(0xFF)
+    live.set_flag(0x89B)
+    _setvar(live, 0x407E, 3)
+    _setvar(live, 0x4076, 5)
+    live.repel()
+    out = live.c._execute("quest", json.dumps({"name": "moltres", "auto_trainers": False}))
+    assert live.r.detect_context().name == "IN_BATTLE", out
+    assert live.m.read8(Addr.BATTLE_MON0_SPECIES + 0x2A) != 45, "the intro had already finished: this run does not exercise the stale battler"
+    out = live.c._execute("use_move", json.dumps({"move": "Surf"}))
+    assert "not a known move" not in out, out

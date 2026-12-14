@@ -98,6 +98,13 @@ class BattleMixin:
                     break
                 self.mgba.tick(30)
                 _ids, move_names, pp, dslot, dturns = self._active_moves_view()
+            # Or STALE: until the intro has sent ours out it holds the LAST battle's moves (a travel hand-off returns that early), and refusing on those
+            # presses nothing, so the battle never moved. A name that isn't there gets the intro pressed through and one more look.
+            wanted = name.lower().strip()
+            choosing = (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE)        # already at a choice: the battler is current, press nothing
+            if wanted != "struggle" and wanted not in [m.lower() for m in move_names] and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in choosing:
+                self._advance_dialog()
+                _ids, move_names, pp, dslot, dturns = self._active_moves_view()
         else:
             move_names, pp = party[0].move_names, party[0].pp
         names = [n.lower() for n in move_names]

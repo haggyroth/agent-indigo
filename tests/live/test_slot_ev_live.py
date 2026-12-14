@@ -56,10 +56,16 @@ def test_the_stop_loss_ends_a_session_and_says_so(live, monkeypatch):
     live.set_coins(300)
     monkeypatch.setattr(gc, "MAX_SLOT_LOSS", 0)
     start = live.r.read_coins()
+    spin = live.c._slot_spin
+
+    def losing(addr):
+        result = spin(addr)
+        live.set_coins(start - 3)                                          # stage a lost spin: with the real reels a lucky run is never behind, and the test was decided by it
+        return result
+    monkeypatch.setattr(live.c, "_slot_spin", losing)
     out = live.c._execute("game_corner", json.dumps({"action": "slots", "amount": 60}))
     print("SLOT_STOP", live.r.read_coins() - start, out[:200])
-    assert "stop-loss" in out, out
-    assert live.r.read_coins() < start + 14 * 60, out                      # it stopped early, well short of 60 spins' worth of winnings
+    assert "stop-loss" in out and "Played 1 spins" in out, out           # behind after one spin: it stops there
     live.set_coins(2)                                                      # less than one bet
     out = live.c._execute("game_corner", json.dumps({"action": "slots", "amount": 5}))
     assert live.r.detect_context().name == "OVERWORLD" and live.r.read_coins() == 2, out
