@@ -14,6 +14,13 @@ MAP_NAMES: dict[tuple[int, int], str] = {
     (3, 8):  "Cinnabar Island",
     (3, 9):  "Indigo Plateau",
     (3, 10): "Saffron City",
+    (3, 12): "One Island",                       # the Sevii towns: the sea is between them, go_to takes the Seagallop
+    (3, 13): "Two Island",
+    (3, 14): "Three Island",
+    (3, 15): "Four Island",
+    (3, 16): "Five Island",
+    (3, 17): "Seven Island",
+    (3, 18): "Six Island",
     (3, 19): "Route 1",
     (3, 20): "Route 2",
     (3, 21): "Route 3",

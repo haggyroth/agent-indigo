@@ -66,3 +66,12 @@ def test_an_encounter_on_the_way_to_the_dock_resumes_toward_the_destination():
     c = _Client(FIVE_ISLAND, dock_says="A wild battle started.")
     assert _cross(c) == "A wild battle started."
     assert c._trip == {"dest": "Cerulean City", "target": "Cerulean City", "call": None}
+
+
+def test_each_island_town_is_a_destination_on_its_own_island():
+    """go_to("Five Island") has to name that island's town, and that town has to be across the sea from Kanto."""
+    from knowledge.ferry import NAMES, side_of
+    from knowledge.navigation import MAP_NAMES
+    towns = {name: mp for mp, name in MAP_NAMES.items() if mp[0] == 3}
+    for island in range(1, 8):
+        assert side_of(towns[NAMES[island]]) == island
