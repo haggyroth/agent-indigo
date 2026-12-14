@@ -91,6 +91,7 @@ Pokemon_LeafGreen.gba
    ├── agent/skills/silph.py    quest('silph_co'): Card Key → Lapras → Giovanni → Master Ball over knowledge/silph_route.py (floors × tiles, stairs, pads, card-key doors)
    ├── agent/skills/sweep_routes.py  quest('sweep …') through Silph, the Mansion, Victory Road, the Hideout lift and Mt. Ember, on the quests' own planners
    ├── agent/skills/long_tail.py  quest('roamer' / 'selphy' / 'trainer_card'): the completionist long tail
+   ├── agent/skills/gifts.py    The completionist errands, quest('town_map' / 'everstone' / 'rock_smash' / 'thirsty_girl' / …): one-off rewards (knowledge/gifts.py)
    ├── agent/skills/hideout.py  quest('rocket_hideout'): Game Corner poster → 4 floors (spinner maze, Lift Key, elevator) → Giovanni → Silph Scope
    ├── agent/lm_studio_client.py OpenAI-compat client (local OR cloud): the tool-calling loop, history fitting, usage accounting;
    │                            AgentClient mixes in the skills below

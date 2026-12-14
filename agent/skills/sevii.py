@@ -47,7 +47,7 @@ class SeviiMixin:
             self.mgba.tick(20)
         return f"A scene is still playing for {label} — call {call} again."
 
-    def _sv_at(self, target: tuple, call: str, label: str) -> str | None:
+    def _sv_at(self, target: tuple, call: str, label: str, auto_trainers: bool = False) -> str | None:
         """Be on map `target`, by ferry and on foot; None once there (or once a scene on the way moved the story on)."""
         out = None
         for _ in range(4):
@@ -60,7 +60,7 @@ class SeviiMixin:
                 if self._sv_side(self._sv_map()) != want:
                     return out
             else:
-                out = self._go_to_map_tuple(target, f"map:{target[0]},{target[1]}", call)
+                out = self._go_to_map_tuple(target, f"map:{target[0]},{target[1]}", call, auto_trainers=auto_trainers)
                 if self.reader.detect_context() == GameContext.IN_BATTLE:
                     return out
             before = self._sv_story()

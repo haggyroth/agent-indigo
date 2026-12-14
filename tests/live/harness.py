@@ -147,6 +147,12 @@ class Live:
         sb1 = self.m.read32(Addr.SAVEBLOCK1_PTR)
         self.m.write16(sb1 + Addr.VARS_OFFSET + 2 * (n - 0x4000), value)
 
+    def national_dex(self) -> None:
+        """What the game's EnableNationalPokedex writes: the flag, the var and the Pokédex's magic byte (the game checks all three)."""
+        self.set_flag(0x840)
+        self.set_var(0x404E, 0x6258)
+        self.m.write8(self.m.read32(Addr.SAVEBLOCK2_PTR) + 0x18 + 3, 0xB9)            # gSaveBlock2Ptr->pokedex.nationalMagic
+
     def set_badges(self, mask: int) -> None:
         sb1 = self.m.read32(Addr.SAVEBLOCK1_PTR)
         self.m.write8(sb1 + Addr.BADGES_OFFSET, mask)

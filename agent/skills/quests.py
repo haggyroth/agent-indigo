@@ -15,6 +15,7 @@ so nothing past Cerulean — Vermilion, Cut, Surge — is reachable. The script,
 """
 from agent.skills.base import log_once
 from game.state import GameContext
+from knowledge import gifts
 
 SS_TICKET_ITEM = 265
 FLAG_GOT_SS_TICKET = 0x234
@@ -206,7 +207,7 @@ class QuestMixin:
         missable = [r for r in rows if r[4] == "missable" and r[5] != "unknown"]
         others = [r for r in rows if r[4] != "missable" and r[5] != "unknown"]
         limit = 200 if want == "all" else 10
-        fmt = lambda r: f"• {r[1]} — {r[2]} ({r[3]} pts){mark[r[5]]}"                  # noqa: E731
+        fmt = lambda r: f"• {r[1]} — {r[2]} ({r[3]} pts){mark[r[5]]}" + (f" → quest('{q}')" if (q := gifts.QUEST_FOR.get(r[0])) else "")   # noqa: E731
         parts = [ra_progress.line(states)]
         if missable:
             parts.append("Can be lost for good — do these before the point of no return:\n" + "\n".join(fmt(r) for r in missable[:limit]))
@@ -245,6 +246,8 @@ class QuestMixin:
             return self._roamer_quest()
         if words and words[0] in ("selphy", "resort_gorgeous"):
             return self._selphy_quest()
+        if words and (errand := gifts.resolve(words[0])):
+            return self._gift_quest(errand, auto_trainers)
         if words and words[0] in ("trainer_card", "photo", "printer"):
             return self._trainer_card_quest()
         if words and words[0] in ("trainer_tower", "trainertower", "ttower"):
@@ -317,7 +320,7 @@ class QuestMixin:
                 "sevii_one_island": self._get_sevii_one_island, "berry_forest": self._get_berry_forest, "national_dex": self._get_national_dex,
                 "sevii_ruby": self._get_sevii_ruby, "sevii_sapphire": self._get_sevii_sapphire, "network_machine": self._get_network_machine,
                 "icefall_cave": self._get_icefall_cave, "tanoby_ruins": self._get_tanoby_ruins,
-                "flash": self._get_flash, "fly": self._get_fly, "dig": self._get_dig, "hitmon": self._get_hitmon, "copycat": self._get_copycat,
+                "vs_seeker": lambda a: self._gift_quest("vs_seeker", a), "flash": self._get_flash, "fly": self._get_fly, "dig": self._get_dig, "hitmon": self._get_hitmon, "copycat": self._get_copycat,
                 "magikarp": self._get_magikarp, "eevee": self._get_eevee, "old_amber": self._get_old_amber, "mt_moon_fossil": self._get_mt_moon_fossil, "itemfinder": self._get_itemfinder, "exp_share": self._get_exp_share,
                 "old_rod": lambda a: self._get_rod("old", a), "good_rod": lambda a: self._get_rod("good", a),
                 "super_rod": lambda a: self._get_rod("super", a), "bike": self._get_bike, "new_game": self._get_new_game, "zapdos": self._get_zapdos, "articuno": self._get_articuno, "moltres": self._get_moltres, "mewtwo": self._get_mewtwo,
