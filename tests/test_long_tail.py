@@ -84,8 +84,8 @@ def test_selphy_says_when_she_is_done_or_still_lost():
     done = _overworld(read_var=lambda n: {0x403B: 11, 0x4036: 0}.get(n, 0), read_flag=lambda n: False)
     assert "already brought Selphy" in done._selphy_quest()
     lost = _overworld(read_var=lambda n: 0, read_flag=lambda n: n == 0x094)
-    out = lost._selphy_quest()
-    assert "still lost" in out and "go_to('Lost Cave Room 10')" in out
+    lost._sv_at = lambda target, *a: f"on the way to {target}"
+    assert lost._selphy_quest() == "on the way to (2, 22)"                                    # she is lost: the quest goes to the far end of the Lost Cave
     home = _overworld(read_var=lambda n: 0, read_flag=lambda n: n in (0x093, 0x094))         # found and walked home: the resort sprite is hidden again
     home._go_to_map_tuple = lambda *a: "on the way"
     assert home._selphy_quest() == "on the way"

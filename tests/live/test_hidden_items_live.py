@@ -2,7 +2,6 @@
 and as coins in the Game Corner."""
 import pytest
 
-from game.constants import Addr
 from knowledge import sweeps
 from knowledge.area_sweeps import AREAS
 from knowledge.run_modes import COMPLETIONIST, HALL_OF_FAME
@@ -18,13 +17,6 @@ def _completionist(live):
     live.set_var(0x4076, 5)
     live.c.run_mode = COMPLETIONIST
     live.c.ltm.data.pop("hidden_taken", None)
-
-
-def _national_dex(live) -> None:
-    """What EnableNationalPokedex writes: the flag, the var and the Pokédex's magic byte (all three are checked)."""
-    live.set_flag(0x840)
-    live.set_var(0x404E, 0x6258)
-    live.m.write8(live.m.read32(Addr.SAVEBLOCK2_PTR) + 0x18 + 3, 0xB9)        # gSaveBlock2Ptr->pokedex.nationalMagic
 
 
 def _pick_up(live, mp) -> str:
@@ -111,7 +103,7 @@ def test_a_sweep_reaches_the_awkward_hidden_items(live, area, spots):
     try:
         sweep_stage.stage(live, area)
         live.give_key_item(ITEMFINDER)
-        _national_dex(live)                                             # the Dunsparce Tunnel is dug out only with it
+        live.national_dex()                                             # the Dunsparce Tunnel is dug out only with it
         live.defeat_all_trainers()
         for flag in AREAS[area]["items"]:
             live.set_flag(flag)

@@ -5,6 +5,7 @@ flags, nothing is claimed. The snapshot of the game it reads is built by agent/o
 from typing import Callable, NamedTuple
 
 from knowledge import sweeps
+from knowledge.gifts import QUEST_FOR
 from knowledge.area_sweeps import AREAS
 from knowledge.national_sources import NATIONAL_WILD
 from knowledge.navigation import MAP_NAMES
@@ -187,7 +188,9 @@ def objectives(g: Game) -> list:
     for aid, event, gone in _EVENT_LOSSES:
         if g.achievements.get(aid) not in ("yes", "probably") and aid in _MISSABLE_TITLES:
             lost = bool(gone(g))
-            out.append(Objective("achievement", _MISSABLE_TITLES[aid], next(d for a, _t, d, _p, _k in ACHIEVEMENTS if a == aid), loses=event, lost=lost))
+            errand = "" if lost else QUEST_FOR.get(aid, "")
+            out.append(Objective("achievement", _MISSABLE_TITLES[aid], next(d for a, _t, d, _p, _k in ACHIEVEMENTS if a == aid), f"quest('{errand}')" if errand else "",
+                                 loses=event, lost=lost))
     return out
 
 

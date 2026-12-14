@@ -19,6 +19,7 @@ GRASS_STEPS = 600
 # found in the Lost Cave (set for good) / not yet inside her house. NOT 0x094, her sprite at the resort: walking home hides it, so it reads set both before the rescue and after.
 FLAG_SELPHY_FOUND, FLAG_SELPHY_NOT_HOME = 0x093, 0x095
 RESORT_GORGEOUS, SELPHY_HOUSE, SELPHY_TILE = (3, 54), (39, 0), (4, 4)
+LOST_CAVE_ROOM = (2, 22)                  # Lost Cave Room 10
 VAR_SELPHY_MON, VAR_SELPHY_REWARD = 0x4036, 0x403B
 SELPHY_ROUNDS = 6                  # requests walked away per call (~250 steps, one to two minutes of game time each)
 
@@ -114,9 +115,13 @@ class LongTailMixin:
             return "You're in a battle — finish it first."
         if self.reader.read_var(VAR_SELPHY_REWARD) and not self.reader.read_var(VAR_SELPHY_MON):
             return "You already brought Selphy a Pokémon she asked for."
-        if not self.reader.read_flag(FLAG_SELPHY_FOUND):
-            return ("Selphy is still lost: rescue her at the far end of Five Island's Lost Cave first — go_to('Lost Cave Room 10'); walking in starts her scene and a battle that is yours. "
-                    f"Then call {call} again.")
+        if not self.reader.read_flag(FLAG_SELPHY_FOUND):                       # lost at the far end of Five Island's Lost Cave: walking in starts her scene, and a battle
+            if (msg := self._sv_at(LOST_CAVE_ROOM, call, "Selphy's rescue")):
+                return msg
+            if (msg := self._sv_settle(call, "Selphy's rescue")):
+                return msg
+            if not self.reader.read_flag(FLAG_SELPHY_FOUND):
+                return f"Selphy's scene didn't finish — call {call} again."
         if self.reader.read_flag(FLAG_SELPHY_NOT_HOME):                        # she walks home the next time you step onto the Resort Gorgeous map
             if (msg := self._go_to_map_tuple(RESORT_GORGEOUS, "Resort Gorgeous", call)):
                 return msg

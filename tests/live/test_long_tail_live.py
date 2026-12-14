@@ -176,27 +176,25 @@ def test_go_to_reaches_a_named_place_on_the_sevii_islands(live, destination, exp
     assert tuple(live.r.read_current_map()) == expected, out
 
 
-def test_walking_into_the_lost_cave_room_rescues_selphy_as_the_quest_says(live):
-    """quest('selphy') sends an unrescued run to go_to('Lost Cave Room 10'): that really does start the scene, the battle and her way out."""
+def test_quest_selphy_goes_to_the_lost_cave_and_rescues_her(live):
+    """An unrescued Selphy: the quest goes to the far end of the Lost Cave, which starts the scene and the battle, and then on to her."""
     _sevii(live)
     live.set_flag(0x093, False)                                              # she is still in the cave ...
     live.set_flag(0x094)                                                     # ... and not at the resort
     live.set_var(0x4083, 0)
     live.set_var(0x4084, 0)
     live.set_flag(0x500 + 606, False)                                        # Lady Selphy has not been fought
-    assert "Lost Cave Room 10" in _call(live, "quest", name="selphy")
     for _ in range(8):
         live.repel()
         live.heal_hp()
-        _call(live, "go_to", destination="Lost Cave Room 10")
+        out = _call(live, "quest", name="selphy")
         if live.r.detect_context() == GameContext.IN_BATTLE:
-            assert sweep_stage.win_battle(live)
-        live.c._execute("advance_dialog", "{}")
+            assert sweep_stage.win_battle(live), out
+            continue
         if not live.r.read_flag(0x095):
             break
     assert live.r.read_flag(0x093) and not live.r.read_flag(0x095), (live.r.read_current_map(), live.r.read_player_pos())     # found, and walked home
-    live.c._execute("close_menus", "{}")
-    assert "still lost" not in _call(live, "quest", name="selphy")
+    assert ra.states(live.r, live.c.ltm)[34812] == "yes"
 
 
 def test_picking_up_berry_forests_berries_earns_its_achievement(live):
