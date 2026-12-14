@@ -107,7 +107,7 @@ def test_dex_goal_and_the_post_game_scenario():
     g = goals.dex_owned_at_least(30)
     assert not g(None, SimpleNamespace(data={"dex_owned": 29})) and g(None, SimpleNamespace(data={"dex_owned": 30}))
     sc = scenarios.by_name("post_game_national_dex")
-    assert sc and sc.start_state.endswith("post_hof.ss1") and sc.xfail
+    assert sc and sc.start_state.endswith("post_hof_played.ss1") and sc.xfail
     assert all(scenarios.by_name(n).run_mode == "completionist" for n in ("post_game_national_dex", "achievements_post_game_points"))
 
 
