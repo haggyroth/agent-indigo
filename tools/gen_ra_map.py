@@ -48,7 +48,8 @@ CURATED: dict[int, tuple] = {
     541921: (("flag", "FLAG_GOT_EEVEE"),),
     541922: (("flag", "FLAG_GOT_COIN_CASE"),),
     541923: (("flag", "FLAG_GOT_10_COINS_FROM_GAMBLER"), ("flag", "FLAG_GOT_20_COINS_FROM_GAMBLER"), ("flag", "FLAG_GOT_20_COINS_FROM_GAMBLER_2"),
-             ("flag", "FLAG_HIDDEN_ITEM_CELADON_CITY_GAME_CORNER_COINS"), ("flag", "FLAG_HIDDEN_ITEM_CELADON_CITY_GAME_CORNER_COINS_2"), ("flag", "FLAG_HIDDEN_ITEM_CELADON_CITY_GAME_CORNER_COINS_3")),
+             ("flag", "FLAG_HIDDEN_ITEM_CELADON_CITY_GAME_CORNER_COINS"),
+             *(("flag", f"FLAG_HIDDEN_ITEM_CELADON_CITY_GAME_CORNER_COINS_{n}") for n in range(2, 13))),
     541924: (("sweep_trainers", "Celadon Gym"),),
     34788: (("badge", 3),),
     541926: (("var_is", ("VAR_MAP_SCENE_ROUTE5_ROUTE6_ROUTE7_ROUTE8_GATES", 1)),),   # set once a guard has drunk the Tea
