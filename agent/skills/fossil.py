@@ -94,6 +94,7 @@ class FossilMixin:
         """Run the scientist's dialogue. At REVIVE_STATE 0 the fossil list appears BY ITSELF once "Have you a fossil for me?" has printed (a script `message` + `multichoice`, no button
         between; the text has three paragraphs before it) and it is not the small-menu cursor the Yes/No probe reads — so wait for the text, move to row `option` (0 = first) and press A; then A through the text and YES to the
         confirmation. Later conversations (REVIVE_STATE 2) just advance the text and say NO to the nickname."""
+        collecting = self.reader.read_var(VAR_REVIVE_STATE) == 2       # read now: the script clears it BEFORE it asks about a nickname
         if self.reader.read_var(VAR_REVIVE_STATE) == 0:
             for _ in range(3):                                         # "Hiya!" / "I am important doctor…" / "Here, I study…" — three paragraphs, then "Have you a fossil for me?" and the list
                 self.mgba.tap("A")
@@ -106,11 +107,11 @@ class FossilMixin:
             self.mgba.tick(40)
         for _ in range(60):
             if self._menus.choice_live():
-                self._menus.answer_prompt("no" if self.reader.read_var(VAR_REVIVE_STATE) == 2 else "yes")
+                self._menus.answer_prompt("no" if collecting else "yes")
                 self.mgba.tick(30)
-            elif self.reader.detect_context() == GameContext.OVERWORLD and self.reader.read_var(VAR_REVIVE_STATE) != 0:
+            elif self.reader.detect_context() == GameContext.OVERWORLD and (collecting or self.reader.read_var(VAR_REVIVE_STATE) != 0):
                 break
             else:
-                self.mgba.tap("A")
+                self.mgba.tap("B" if collecting else "A")           # B says NO to the nickname box even when it appears under the press
                 self.mgba.tick(25)
         self._advance_to_control(tries=10)

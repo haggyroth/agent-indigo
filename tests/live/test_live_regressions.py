@@ -1617,12 +1617,14 @@ def test_early_gift_quests_dig_hitmon_and_magikarp(live):
     assert not live.r.read_flag(0x278)
     out = run("hitmon chan", 0x278, 10)
     assert live.r.read_flag(0x278) and "Hitmonchan" in out, out
+    assert set(live.nicknames_of(107)) == {"HITMONCHAN"}, live.nicknames_of(107)           # the Dojo sets its flag BEFORE it asks about a nickname
     c._execute("go_to", json.dumps({"destination": "Saffron City", "force": True}))        # out of the Dojo: Fly works outdoors only
     live.fly_to("pewter city", badges=0xFF)
     live.set_money(2000)
     money = live.r.read_money()
     out = run("magikarp", 0x249)
     assert live.r.read_flag(0x249) and live.r.read_money() == money - 500, out
+    assert "MAGIKARP" in live.nicknames_of(129) and "AAAAAAAA" not in live.nicknames_of(129), live.nicknames_of(129)
 
 
 def test_oak_aides_give_the_itemfinder_and_the_exp_share_for_species_caught(live):
@@ -1919,6 +1921,7 @@ def test_zapdos_quest_surfs_to_the_power_plant_and_hands_the_one_shot_battle_to_
     live.load("celadon_gym_door")
     if live.r.read_current_map() != (10, 16):
         pytest.skip("fixture is not at the Celadon gym door")
+    live.give_balls()
     c = live.c
     for _ in range(6):
         c._execute("go_to", json.dumps({"destination": "Celadon City", "force": True}))
@@ -1959,6 +1962,7 @@ def test_articuno_quest_drops_the_b3f_boulders_stops_the_current_and_hands_over_
     live.load("celadon_gym_door")
     if live.r.read_current_map() != (10, 16):
         pytest.skip("fixture is not at the Celadon gym door")
+    live.give_balls()
     c = live.c
     for _ in range(6):
         c._execute("go_to", json.dumps({"destination": "Celadon City", "force": True}))

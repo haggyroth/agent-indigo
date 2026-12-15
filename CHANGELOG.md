@@ -16,6 +16,10 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 - **"Gotta Catch 'em All" no longer passes on the trade partner's species.** It counts only what a LeafGreen save can register without trading with another game (171, counted from the decomp: `tools/gen_obtainable.py`), and `quest('dex')` shows that count. It and the Togepi egg no longer hold up a completionist run.
+- **A one-shot legendary is no longer knocked out or left behind** (a watched run beat Zapdos). In a wild battle against a legendary, a shiny, the roaming beast or anything a ball was already thrown at, `use_move` refuses a move that could faint it or end the battle, and `flee_battle` refuses to run from a legendary while balls remain. The model is told which moves are safe; with no ball left, asking again goes through.
+- **Enough Ultra Balls for a legendary.** The Zapdos, Moltres, Articuno and Mewtwo quests ask for a stock of them first (40; a Master Ball satisfies it) when you can afford it, and a completionist `shop` buys them ahead of other items, detouring to a Mart that sells them.
+- **A gift Pokémon is no longer named "AAAAAAAA".** The gift and fossil quests decline the nickname box with B, and nothing presses A on an open naming screen.
+- **Safari Zone catches are reported correctly.** A catch could read as "It broke free!" while "Gotcha!" was still on screen, then stick on the naming screen; one throw could also spend two balls. The end of a visit now walks back to a free field.
 - **The Lickitung trade asks for a Slowbro.** `quest('trade lickitung')` and the Pokédex advice had FireRed's price, a Golduck, which LeafGreen cannot produce.
 
 ### Changed

@@ -184,7 +184,7 @@ def test_use_move_notes_the_move_for_the_battle_summary():
     c = AgentClient.__new__(AgentClient)
     c.reader = r
     replies = iter(["Used Vine Whip. [foe RATTATA 5/14]", "Used Tackle (battle ended).", "'Foo' is not a known move."])
-    c._use_move_inner = lambda name: next(replies)
+    c._use_move_inner = lambda name, guard: next(replies)
     seen = []
     events.on_battle_end(seen.append)
     for n in ("Vine Whip", "Tackle", "Foo"):

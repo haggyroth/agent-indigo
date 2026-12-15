@@ -24,6 +24,7 @@ from knowledge.battle import (battle_idle_nudge, battle_summary, overworld_pp_su
 from knowledge.catch_policy import evaluate as catch_evaluate
 from knowledge.escape import hint as escape_hint
 from knowledge.gym_advice import brief as gym_brief
+from knowledge.one_shot import BIRDS_AND_MEWTWO
 from knowledge.run_modes import COMPLETIONIST, HALL_OF_FAME
 from knowledge.game_corner import PRIZES
 from knowledge.game_corner_data import COIN_CASE, GAME_CORNER, PRIZE_ROOM
@@ -72,6 +73,7 @@ class Tick:
     grind: dict | None = None           # the live grind session (AgentClient._grind_run), if any
     nuzlocke: object = None             # agent.nuzlocke.NuzlockeRun in a Nuzlocke run
     run_mode: str = HALL_OF_FAME        # knowledge.run_modes
+    ball_thrown_at: int = 0             # personality of the wild foe a ball was thrown at (the client's catch guard)
 
     @property
     def overworld(self) -> bool:
@@ -511,7 +513,8 @@ def _battle(t: Tick) -> list[str]:
     vol = _safe("volatiles", lambda: r.read_battle_volatiles(0), {})
     trapped = bool(vol.get("wrapped") or vol.get("escape_prevention"))      # the game refuses switch AND run: advice to do either only makes the model try (a watched run failed 6 switches)
     hint = ("Teammates that can still attack: " + ", ".join(backups) + " — switch_pokemon to one.") if backups and not trapped else ""
-    out.append(battle_summary(move_names, run.current_enemy, me.hp_percent, pp_view, attacker_types=lead_types,
+    catching = _safe("catch_kind", lambda: _catch_kind(t, enemy), "")
+    out.append(battle_summary(move_names, run.current_enemy, me.hp_percent, pp_view, attacker_types=lead_types, catching=bool(catching),
                               opponent_status=enemy.status if enemy else "", disabled_slot=d_slot, disabled_turns=d_turns,
                               backup_hint=hint, wild=not run.battle_is_trainer, user_level=me.level, user_hp_frac=me.hp_percent,
                               foe_level=(enemy.level or 0) if enemy else 0, foe_hp=enemy.current_hp if enemy else 0,
@@ -541,7 +544,7 @@ def _battle(t: Tick) -> list[str]:
         out.append(xp)
     out.extend(_volatiles(vol))
     foe_types = POKEMON_TYPES.get((enemy.species_name or "").upper().strip(), ()) if enemy else ()
-    nudge = battle_idle_nudge(stm.action_history, AgentClient._best_damaging_move(
+    nudge = battle_idle_nudge(stm.action_history, None if catching else AgentClient._best_damaging_move(
         move_names, pp_view, lead_types, foe_types,
         {"user_level": me.level, "user_hp_frac": me.hp_percent, "foe_level": (enemy.level or 0) if enemy else 0,
          "foe_asleep": "asleep" in (enemy.status if enemy else "")}))
@@ -558,7 +561,35 @@ def _battle(t: Tick) -> list[str]:
         else:
             out.append("WILD battle — you may flee_battle() to escape if you're just passing through or HP is low.")
         out.extend(_catch_advice(t, enemy, move_names, pp_view))
+        if catching:
+            line = _safe("catch_moves", lambda: _catch_moves(t, catching, enemy, move_names, pp_view, lead_types, foe_types, me), "")
+            if line:
+                out.append(line)
     return out
+
+
+def _catch_kind(t: Tick, enemy) -> str:
+    """knowledge.catch_guard.target_kind for the foe on screen ('' for trainers: theirs cannot be caught)."""
+    from game.constants import Addr
+    from knowledge.catch_guard import target_kind
+    if not enemy or not enemy.current_hp or t.reader.client.read32(Addr.BATTLE_TYPE_FLAGS) & (Addr.BATTLE_TYPE_TRAINER | Addr.BATTLE_TYPE_SAFARI):
+        return ""
+    bag = t.reader.read_bag()
+    return target_kind(enemy.species_id, t.map_key, shiny=bool(getattr(enemy, "is_shiny", False)), roamer=_is_roamer(t),
+                       owned=t.reader.read_dex_owned(enemy.species_id),
+                       thrown=bool(enemy.personality) and enemy.personality == t.ball_thrown_at, balls=sum(bag.get(b, 0) for b in BALL_IDS))
+
+
+def _catch_moves(t: Tick, kind: str, enemy, move_names, pp_view, my_types, foe_types, me) -> str:
+    """Which moves use_move will refuse against a catch target, and which are safe."""
+    from knowledge.catch_guard import observation_line, split_moves
+    user, foe = t.reader.read_battler(0), t.reader.read_battler(1)
+    if not user or not foe:
+        return ""
+    user["types"], foe["types"] = my_types, foe_types
+    user["hp_frac"] = user["hp"] / user["max_hp"] if user["max_hp"] else 1.0
+    safe, risky = split_moves(move_names, pp_view, user, foe, kind, hidden_power=hidden_power(me.ivs))
+    return observation_line(kind, enemy.species_name or "the wild Pokémon", safe, risky)
 
 
 def _is_roamer(t: Tick) -> bool:
@@ -646,7 +677,8 @@ def _supplies(t: Tick) -> list[str]:
         pp_line, pp_warn = overworld_pp_summary(lead.move_names, lead.pp)
         out.extend(x for x in (pp_line, pp_warn) if x)
     if MAP_KIND.get(t.here) == "mart" and _safe("pokedex_flag", lambda: r.read_flag(FLAG_POKEDEX), True):      # the Viridian Mart sells nothing before Oak's Pokédex
-        rec = shopping_summary(bag, t.ltm.data["badges_earned"], money)
+        legends = t.run_mode == COMPLETIONIST and _safe("legends", lambda: any(r.read_dex_owned(s) is False for s in BIRDS_AND_MEWTWO), False)
+        rec = shopping_summary(bag, t.ltm.data["badges_earned"], money, legends=legends)
         if rec:
             out.append("MART — " + rec + ". Call shop() to buy the recommended restock automatically.")
     if t.here == (3, 6) or t.here[0] == 10:                    # Celadon City / its Dept. Store: the only place that sells evolution stones (4F)
@@ -835,9 +867,10 @@ def _nuzlocke(t: Tick) -> list[str]:
 
 def build_observation(*, state: "GameState", diff: "StateDiff", in_battle: bool, run, reader: "LeafGreenReader",
                       tilemap: "TilemapReader", ltm: "LongTermMemory", stm: "ShortTermMemory", map_key: tuple,
-                      trip: dict | None = None, grind: dict | None = None, nuzlocke=None, run_mode: str = HALL_OF_FAME) -> str:
+                      trip: dict | None = None, grind: dict | None = None, nuzlocke=None, run_mode: str = HALL_OF_FAME,
+                      ball_thrown_at: int = 0) -> str:
     """The one-line observation the LLM sees each tick (sections joined with ' | ')."""
-    t = Tick(state, diff, in_battle, run, reader, tilemap, ltm, stm, map_key, trip, grind, nuzlocke, run_mode)
+    t = Tick(state, diff, in_battle, run, reader, tilemap, ltm, stm, map_key, trip, grind, nuzlocke, run_mode, ball_thrown_at)
     parts = _header(t)
     parts += _nuzlocke(t)          # early: it decides what the rest of the observation is allowed to suggest
     if not in_battle and t.overworld:

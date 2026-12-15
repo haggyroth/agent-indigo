@@ -233,6 +233,8 @@ class MenuDriver:
                 return f"Dialogue finished ({pressed} presses); back on the field."
             if c == GameContext.IN_BATTLE:
                 return "A battle started — use battle tools."
+            if self.mgba.read32(Addr.GMAIN_CALLBACK2) == Addr.NAMING_CB2:
+                return "Naming screen open — call enter_name('<name>') (letters/digits)."        # A would type a letter
             if c == GameContext.IN_MENU and self.choice_live():
                 return (f"A choice/menu is waiting (cursor {self.menu_cursor()}). "
                         f"answer_prompt('yes'/'no') for Yes/No, or navigate it.")

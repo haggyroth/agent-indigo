@@ -657,7 +657,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
             case "challenge_leader":
                 return self._challenge_leader()
             case "use_move":
-                return self._use_move(args["move"])
+                return self._use_move(args["move"], guard=True)
             case "flee_battle":
                 return self._flee_battle()
             case "catch":

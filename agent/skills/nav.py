@@ -152,9 +152,9 @@ class NavMixin:
         label = "Rock Smash" if rock else "Cut"
         return "cut" if self._use_hm(label.lower()).startswith(f"Used {label}") else ""
 
-    def _press_on_tile(self, stand: tuple, face: str, yesno: bool = False, idle: bool = False) -> bool:
+    def _press_on_tile(self, stand: tuple, face: str, yesno: bool = False, idle: bool = False, open_only: bool = False) -> bool:
         """Walk to `stand`, face `face`, press A, then clear the result (a 'press the switch?' YES/NO,
-        or just text)."""
+        or just text). With `open_only` it stops at that A: the caller reads the dialogue and answers its boxes."""
         from game.state import GameContext
         self._in_puzzle = True                   # the walk to the tile must not start another puzzle
         try:
@@ -173,6 +173,8 @@ class NavMixin:
         self.mgba.tick(8)
         self.mgba.tap("A")
         self.mgba.tick(30)
+        if open_only:
+            return True
         if idle:
             # A switch/statue script (the Mansion): text, then 'Press it?' (the cursor starts on YES), then the result.
             # Don't probe for the choice — a stale menu flag makes this dialogue read IN_MENU and the probe's
@@ -1069,6 +1071,9 @@ class NavMixin:
             ctx = self.reader.detect_context()
             if ctx in (GameContext.OVERWORLD, GameContext.IN_BATTLE):
                 return ctx
+            from game.constants import Addr
+            if self.mgba.read32(Addr.GMAIN_CALLBACK2) == Addr.NAMING_CB2:
+                return ctx                             # the naming keyboard: every A types a letter (enter_name names it)
             sender = getattr(self, "_send_next_mon", None)
             if sender is not None:
                 try:
@@ -1078,7 +1083,6 @@ class NavMixin:
                     log_once("advance.send_next_mon", "nav: _send_next_mon failed while advancing to control (ignored)")
             # A stray full-screen menu (Bag / party / summary / TM Case / map): A would USE or
             # SELECT things in it (that is how a left-open Bag drank potions in a loop) — back out.
-            from game.constants import Addr
             in_screen = self.mgba.read32(Addr.GMAIN_CALLBACK2) in Addr.FULLSCREEN_MENU_CB2
             back = in_screen or self._bill_scene_pending()
             self.mgba.tap("B" if back else "A")

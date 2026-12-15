@@ -357,6 +357,20 @@ class LeafGreenReader:
             eff[slot] = 0
         return ids, names, eff, slot, turns
 
+    def read_battler(self, index: int) -> dict:
+        """gBattleMons[index] (0 = ours, 1 = the foe): the numbers a damage estimate needs — level, the computed stats,
+        their stat stages (6 = neutral), HP, ability, personality. {} when the slot is empty."""
+        base = Addr.BATTLE_MON0_SPECIES + 0x58 * index
+        c = self.client
+        if not c.read16(base):
+            return {}
+        return {"species": c.read16(base), "attack": c.read16(base + 0x02), "defense": c.read16(base + 0x04),
+                "sp_attack": c.read16(base + 0x08), "sp_defense": c.read16(base + 0x0A),
+                "attack_stage": c.read8(base + 0x19), "defense_stage": c.read8(base + 0x1A),
+                "sp_attack_stage": c.read8(base + 0x1C), "sp_defense_stage": c.read8(base + 0x1D),
+                "ability": c.read8(base + 0x20), "hp": c.read16(base + 0x28), "level": c.read8(base + 0x2A),
+                "max_hp": c.read16(base + 0x2C), "personality": c.read32(base + 0x48)}
+
     def read_active_battle_species(self) -> int:
         """Species of the active player battler (gBattleMons[0].species)."""
         return self.client.read16(Addr.BATTLE_MON0_SPECIES)

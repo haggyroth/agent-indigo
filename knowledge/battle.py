@@ -162,7 +162,7 @@ def battle_summary(move_names: list[str],
                    foe_hp: int = 0,
                    user_hp_frac: float = 1.0,
                    hidden_power: tuple | None = None,
-                   foe_ability: int = 0) -> str:
+                   foe_ability: int = 0, catching: bool = False) -> str:
     """Full battle analysis block injected into the obs string during IN_BATTLE.
 
     `attacker_types` (the acting Pokémon's types) enables a STAB bonus when
@@ -234,7 +234,7 @@ def battle_summary(move_names: list[str],
                 if score > 0 or eff == 0:          # an immune move stays in the list so the all-immune warning fires
                     scored.append((score, eff, name))
         best_move = None
-        if scored:
+        if scored and not catching:               # catching: a "best" (hardest-hitting) move is the wrong advice
             scored.sort(reverse=True)
             _score, best_eff, best_move = scored[0]
             from knowledge.move_semantics import gets_stab

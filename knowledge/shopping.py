@@ -8,6 +8,8 @@ feeds them here; the deterministic `buy` skill (separate) executes the result.
 """
 from dataclasses import dataclass
 
+from knowledge.one_shot import GREAT_BALL, LEGEND_BALLS, LEGEND_BALLS_MIN, ULTRA_BALL, legend_ball_stock
+
 # Item ids (pokefirered constants/items.h) and display names — only the consumables
 # the agent restocks. Balls, healing, status, escape.
 ITEM_NAMES: dict[int, str] = {
@@ -72,7 +74,7 @@ BUY_POLICY: list[BuyRule] = [
 
 
 def compute_shopping_list(bag: dict[int, int], badges: int, money: int,
-                          reserve: int = 0) -> dict:
+                          reserve: int = 0, legends: bool = False) -> dict:
     """Given the current bag ({item_id: qty}), badge count, and money, return the
     restock plan. Buys up to each active rule's par, in priority order, spending no
     more than (money - reserve). Returns:
@@ -89,7 +91,10 @@ def compute_shopping_list(bag: dict[int, int], badges: int, money: int,
         price = ITEM_PRICES.get(rule.item_id)
         if not price:
             continue
-        need = rule.par - bag.get(rule.item_id, 0)
+        par = rule.par
+        if legends and rule.item_id == ULTRA_BALL and badges >= LATE_BADGES:        # a legendary is still uncaught
+            par = max(par, LEGEND_BALLS)
+        need = par - bag.get(rule.item_id, 0)
         if need <= 0:
             continue
         affordable_qty = min(need, (budget - total) // price)
@@ -109,9 +114,9 @@ def compute_shopping_list(bag: dict[int, int], badges: int, money: int,
     return {"lines": lines, "total": total, "affordable": fully_affordable}
 
 
-def shopping_summary(bag: dict[int, int], badges: int, money: int) -> str:
+def shopping_summary(bag: dict[int, int], badges: int, money: int, legends: bool = False) -> str:
     """One-line human/agent-readable restock recommendation, or '' if nothing to buy."""
-    plan = compute_shopping_list(bag, badges, money)
+    plan = compute_shopping_list(bag, badges, money, legends=legends)
     if not plan["lines"]:
         return ""
     parts = [f"{ln['qty']}× {ln['name']} (¥{ln['subtotal']})" for ln in plan["lines"]]
@@ -179,6 +184,7 @@ def approach_options(clerk: tuple, passable, reachable=None) -> list[tuple]:
 # BUY_POLICY above picks tiers by badge count, which is a guess about the mart: a Mart that sells Ultra Balls at 3 badges still got Great Balls, and a rich
 # player (¥26,000, 17 balls, 1 Potion — a watched run) carried the same par of 10 as a broke one. This plan reads what the open buy menu actually lists.
 BALL_TIERS = (2, 3, 4)               # Ultra, Great, Poké — best first
+LEGEND_SHARE = 0.6                   # the most of the money Ultra Balls may take while a legendary is uncaught
 HEAL_TIERS = (19, 20, 21, 22, 13)    # Full Restore, Max Potion, Hyper, Super, Potion
 FULL_HEAL, REVIVE = 23, 24
 CURES = (14, 18, 17, 15, 16)         # Antidote, Paralyze Heal, Awakening, Burn Heal, Ice Heal
@@ -213,6 +219,20 @@ def hyper_marts() -> list[tuple[int, int]]:
     return sorted(((b, m) for b, m, _x, _y, items in SHOPS if HYPER in items and b <= 14 and b != 2), key=lambda bm: bm != (14, 5))      # bank 2 is the Sevii Trainer Tower
 
 
+def ultra_marts() -> list[tuple[int, int]]:
+    """The Kanto marts that sell Ultra Balls, Cinnabar's first (it sells Hyper Potions too), then Fuchsia's."""
+    from knowledge.shop_stock import SHOPS
+    found = {(b, m) for b, m, _x, _y, items in SHOPS if ULTRA_BALL in items and b <= 14 and b not in (2, 13)}
+    return sorted(found, key=lambda bm: (bm != (12, 7), bm != (11, 1), bm))
+
+
+def wants_ball_mart(badges: int, money: int, bag: dict[int, int], here) -> bool:
+    """With a legendary uncaught: is it worth a trip for Ultra Balls (short of them, the money for ten, not already where they are sold)?"""
+    from knowledge.shop_stock import SHOPS
+    at_one = any((b, m) == tuple(here[:2]) and ULTRA_BALL in items for b, m, _x, _y, items in SHOPS)
+    return badges >= LATE_BADGES and money >= 10 * ITEM_PRICES[ULTRA_BALL] and legend_ball_stock(bag) < LEGEND_BALLS_MIN and not at_one
+
+
 def shop_destination_note(badges: int, money: int) -> str:
     """Where shop() will go and why, for the model's hints ('' before the late game, when it is simply the nearest mart). The model otherwise picks a mart itself — Celadon's Dept. Store one run, Saffron's
     the next — and Hyper Potions are only at Saffron / Cinnabar. Two cases, one rule: from LATE_BADGES badges shop() goes to Saffron with HYPER_DETOUR_YEN, else it buys at the nearest mart."""
@@ -241,7 +261,7 @@ def best_tier(tiers, sold, money: int, par=None, max_units: int = 99) -> int | N
     return offered[-1] if offered else None
 
 
-def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reserve: int = 0) -> dict:
+def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reserve: int = 0, legends: bool = False) -> dict:
     """What to buy at a mart whose buy menu lists `sold` (item ids): the best ball and healing tier it has that the money supports, up to par (priority order, each
     family within its share of the money), then — with spare yen beyond that — extra stock (more balls and potions, Revives, Full Heals). Returns the shape of
     compute_shopping_list plus "missing": better items a different mart sells, as names."""
@@ -254,6 +274,12 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
     share = {**FAMILY_SHARE, **(LATE_SHARE if late else {})}
     heal_tiers = (LATE_HEAL_TIERS if HYPER in sold else LATE_NO_HYPER_TIERS) if late else HEAL_TIERS
     ball = best_tier(BALL_TIERS, sold, budget * share["ball"])
+    hunting = legends and late and ULTRA_BALL in sold and bag.get(ULTRA_BALL, 0) < LEGEND_BALLS
+    if hunting:                                             # a legendary is still uncaught: Ultra Balls first, and enough of them
+        ball = ULTRA_BALL
+        par[ULTRA_BALL] = LEGEND_BALLS
+        stock_par[ULTRA_BALL] = max(stock_par.get(ULTRA_BALL, 0), LEGEND_BALLS)
+        share["ball"] = LEGEND_SHARE
     heal = best_tier(heal_tiers, sold, budget * share["heal"], par, max_units=3 if late else 99)
     wants: list[tuple[int, str]] = []                       # (item id, family) in priority order
     if ball:
@@ -278,6 +304,8 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
             if item_id in tiers:
                 i = tiers.index(item_id)
                 cheaper = sum(bag.get(t, 0) for t in tiers[i + 1:]) // 2
+                if hunting and tiers is BALL_TIERS:
+                    cheaper = bag.get(GREAT_BALL, 0) // 2        # Poké Balls are no stock against a legendary
                 if late and tiers is HEAL_TIERS:
                     cheaper = 0                                  # a Potion / Super Potion does not heal a L50+ team: it is no stock toward the Hyper Potions the Elite Four needs
                 have += sum(bag.get(t, 0) for t in tiers[:i]) + cheaper

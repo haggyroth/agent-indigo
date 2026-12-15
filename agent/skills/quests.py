@@ -455,9 +455,9 @@ class QuestMixin:
         spot = self._clerk_approach(min(near, key=lambda t: abs(t[0] - home[0]) + abs(t[1] - home[1])))
         return [spot] if spot else []
 
-    def _talk_to(self, spots) -> bool:
+    def _talk_to(self, spots, open_only: bool = False) -> bool:
         for stand, face in [*self._live_spots(spots), *spots]:
-            if self._press_on_tile(stand, face):
+            if self._press_on_tile(stand, face, open_only=open_only):
                 return True
         return False
 

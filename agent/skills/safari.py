@@ -44,6 +44,7 @@ class SafariMixin:
             if self.reader.detect_context() == GameContext.IN_BATTLE:
                 return self._safari_encounter(sid, name, call)
             if not self._in_safari_zone():
+                self._advance_to_control(tries=30)           # the "time's up" announcement and the walk back to the entrance
                 return f"The Safari Zone visit ended (out of steps or Safari Balls) — call {call} again to re-enter (¥500)."
             if (abort := self._grass_step(st, call)):
                 return abort
@@ -56,6 +57,10 @@ class SafariMixin:
 
     def _safari_encounter(self, sid: int, name: str, call: str) -> str:
         from game.constants import Addr
+        for _ in range(40):                  # the foe's data is filled during the intro: read too early it named a "#6360"
+            if self.mgba.read32(Addr.BATTLE_CTRL_FUNC) in (*Addr.SAFARI_MENU, Addr.CTRL_SAFARI_TEXT):
+                break
+            self.mgba.tick(20)
         foe = self.reader.read_enemy_lead()
         found = (foe.species_name if foe else "a Pokémon").title()
         balls, steps = self.mgba.read8(Addr.SAFARI_BALLS), self.mgba.read16(Addr.SAFARI_STEPS)

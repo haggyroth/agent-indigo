@@ -107,22 +107,30 @@ class ErrandsMixin:
         if tuple(self.reader.read_current_map()) != dest_map:
             return f"Didn't reach {dest} yet — call {call} again to continue (it resumes)."
         for attempt in range(3):                     # a wandering NPC can step aside while we walk up: look again, and talk to where they are now
-            if not self._talk_to(spots):
+            if not self._talk_to(spots, open_only=True):      # open it only: the loop below answers each box, so none is A-mashed
                 if (b := self._quest_battle(call, who)):
                     return b
                 return f"Couldn't reach {who} — walk up to them, face them and press A."
             if (b := self._hideout_fight(call, who, auto_trainers)):
                 return b
             asked = 0
-            for _ in range(14):
-                if self.reader.read_flag(flag) and not self._menus.choice_live():
-                    break
-                if self._menus.choice_live():
+            for step in range(160):                  # one press at a time, so no Yes/No box is ever answered by a press meant to advance text
+                choosing = self._menus.choice_live()
+                if not choosing and self.reader.detect_context() == GameContext.OVERWORLD:
+                    if self.reader.read_flag(flag):
+                        break                        # (some scripts set the flag BEFORE they ask about a nickname: wait for the field, not the flag)
+                    if asked or step > 20:
+                        break
+                    self.mgba.tick(10)
+                elif choosing:
                     self._menus.answer_prompt(answers[min(asked, len(answers) - 1)])
                     asked += 1
                     self.mgba.tick(30)
+                elif answers[min(asked, len(answers) - 1)] == "no":
+                    self.mgba.tap("B")               # B advances text and says NO to a box that appears under it: A there typed "AAAAAAAA" as a nickname (watched run)
+                    self.mgba.tick(20)
                 else:
-                    self._advance_to_control(tries=30)
+                    self._advance_to_control(tries=1)
                 if (b := self._hideout_fight(call, who, auto_trainers)):
                     return b
             if self.reader.read_flag(flag):
