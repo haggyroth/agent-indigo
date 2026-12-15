@@ -196,6 +196,7 @@ def test_the_catches_here_include_johto_once_the_national_numbers_are_read():
 
 def test_quest_dex_adds_the_national_part_once_the_dex_is_given():
     c = _client(read_dex_owned_ids=lambda: {1, 4}, read_pokedex=lambda: (2, 5), read_dex_national_ids=lambda: {1, 4}, read_flag=lambda n: n == completion.NATIONAL_DEX_FLAG)
+    c.ltm = SimpleNamespace(data={})
     assert "NATIONAL POKÉDEX: 2/171" in c._quest_tool("dex")
     c.reader.read_flag = lambda n: False
     assert "NATIONAL" not in c._quest_tool("dex")

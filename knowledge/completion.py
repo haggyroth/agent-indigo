@@ -2,7 +2,8 @@
 
 `RUN_MODE=completionist` keeps a run going past the Hall of Fame; this module says what "complete" means and describes the remainder, ordered by what is available now.
 The target (decided 2026-12-14): the Hall of Fame, every Kanto species, 171 species in the National Pokédex, every side quest, every sweep area cleared (trainers, item balls, one-time
-hidden items) and every achievement of the RetroAchievements set except the ones that hang on luck or a very long grind. Whatever a passed point of no return took is reported, never waited for."""
+hidden items) and every achievement of the RetroAchievements set except the ones that hang on luck or a very long grind, and two no script can earn: "Gotta Catch 'em All" (171 species without an
+external trade is every one the cartridge has, Day Care breeding included) and the Togepi egg. Whatever a passed point of no return took is reported, never waited for."""
 from typing import NamedTuple
 
 from knowledge import objectives
@@ -11,12 +12,13 @@ from knowledge.area_sweeps import AREAS
 from knowledge.ra_set import ACHIEVEMENTS
 
 KANTO_DEX = 151
-NATIONAL_TARGET = 171              # the set's "Gotta Catch 'em All"
+NATIONAL_TARGET = 171              # species in the National Pokédex, the trade partner's included (the set's own "Gotta Catch 'em All" bars them)
 NATIONAL_DEX_FLAG = 0x840          # FLAG_SYS_NATIONAL_DEX (set by EnableNationalPokedex, with nationalMagic 0xB9 and VAR_NATIONAL_DEX 0x6258)
 ONE_ISLAND_FLAG = 0x89B            # FLAG_WORLD_MAP_ONE_ISLAND: Oak's National Dex scene needs it (the Sevii Islands visited) AND 60 species caught, after the Hall of Fame
 NATIONAL_DEX_CAUGHT = 60
-# Listed like the others, never waited for: 7-7-7 on the slots, a record Magikarp, a record Heracross, Mystery Gift (the Mart questionnaire's phrase) and every VS Seeker ladder at its top.
-OPTIONAL_ACHIEVEMENTS = frozenset({541989, 541962, 541982, 541903, 541992})
+# Listed like the others, never waited for: 7-7-7 on the slots, a record Magikarp, a record Heracross, Mystery Gift (the Mart questionnaire's phrase), every VS Seeker ladder at its top,
+# 171 species without an external trade (decided 2026-12-14: it needs breeding) and the Togepi egg (it needs maximum friendship).
+OPTIONAL_ACHIEVEMENTS = frozenset({541989, 541962, 541982, 541903, 541992, 34809, 541981})
 
 
 class Remaining(NamedTuple):

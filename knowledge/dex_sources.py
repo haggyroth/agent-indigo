@@ -81,7 +81,7 @@ TRADES: dict[int, tuple[int, str]] = {
     83: (21, 'Vermilion City, house 2'),
     86: (77, 'Cinnabar Pokémon Lab, the experiment room'),
     101: (26, 'Cinnabar Pokémon Lab, the lounge'),
-    108: (55, 'Route 18 gatehouse, 2F'),
+    108: (80, 'Route 18 gatehouse, 2F'),
     114: (48, 'Cinnabar Pokémon Lab, the lounge'),
     122: (63, 'Route 2 house (the scientist)'),
     124: (61, 'Cerulean City, house 3'),

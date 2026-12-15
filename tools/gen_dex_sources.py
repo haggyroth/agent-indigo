@@ -37,6 +37,7 @@ def main():
     trades = {}
     txt = open(f"{pf}/src/data/ingame_trades.h").read()
     for part in re.split(r"\[INGAME_TRADE_", txt)[1:]:                      # one chunk per trade (the last one has no closing neighbour)
+        part = re.sub(r"#if defined\(FIRERED\).*?#elif defined\(LEAFGREEN\)(.*?)#endif", r"\1", part, flags=re.S)      # this is LeafGreen: drop FireRed's branch
         names = re.findall(r"\.species = SPECIES_(\w+)", part)
         wants = re.findall(r"\.requestedSpecies = SPECIES_(\w+)", part)
         if len(names) == 1 and names[0] in sp and wants and names[0] in PLACES:

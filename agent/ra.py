@@ -48,8 +48,10 @@ def make_check(reader, ltm):
             return bool(reader.read_dex_owned_national(value))
         if kind == "caught_any":
             return any(reader.read_dex_owned_national(n) for n in value)
-        if kind == "dex_national":                       # at least this many national dex numbers registered as caught
-            return (reader.read_dex_owned_count_national() or 0) >= value
+        if kind == "dex_no_trade":                       # at least this many species registered that count without an external trade
+            from knowledge.dex_plan import trade_free_count
+            delivered = (getattr(ltm, "data", None) or {}).get("partner_species", [])
+            return trade_free_count(reader.read_dex_national_ids(), delivered) >= value
         if kind == "stat":                               # a game stat reached a value: (constants/game_stat.h index, minimum)
             index, least = value
             return (reader.read_game_stat(index) or 0) >= least

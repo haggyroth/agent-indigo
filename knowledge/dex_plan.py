@@ -7,6 +7,7 @@ from game.constants import SPECIES_NAMES
 from knowledge.dex_sources import EVOLVES_FROM, TRADES
 from knowledge.national_sources import NATIONAL_EVOLUTIONS, NATIONAL_WILD
 from knowledge.navigation import MAP_NAMES
+from knowledge.obtainable import CEILING, DOJO, EEVEE, EEVEELUTIONS, NO_TRADE, ONE_PER_SAVE_LINES
 from knowledge.partner_stock import ONE_PER_SAVE, STOCK
 from knowledge.wild_locations import MAP_LABELS, WILD_LOCATIONS
 
@@ -196,6 +197,25 @@ def national_targets(owned, limit: int = 4) -> list:
     return [(sid, text) for _p, _lv, sid, text in ranked[:limit]]
 
 
+def trade_free_count(owned, delivered=()) -> int:
+    """How many of the `owned` national numbers count for "Gotta Catch 'em All": species this cartridge can register without trading with another game (knowledge.obtainable),
+    one line per one-per-save choice. `delivered` is what link_trade brought in (the dex does not record that): a partner's Hitmon or Eevee does not add a second one."""
+    got = set(owned) & NO_TRADE
+    for lines in ONE_PER_SAVE_LINES:
+        held = [set(line) & got for line in lines]
+        got -= set().union(*lines) - max(held, key=len)
+    for brought, family in ((set(DOJO), DOJO), ({EEVEE}, EEVEELUTIONS)):
+        if brought & set(delivered):
+            got -= set(sorted(got & set(family))[1:])
+    return len(got)
+
+
+def trade_free_line(owned, delivered=()) -> str:
+    """The honest count beside the 171 goal: what counts without a trade, and why the harness cannot finish it."""
+    return (f"'Gotta Catch 'em All' counts only species had without trading: {trade_free_count(owned, delivered)}/{CEILING['breeding']}. It needs every one, "
+            f"Day Care breeding included, and there is no script for that ({CEILING['plain']} are reachable without it), so it does not hold up the run.")
+
+
 def national_line(owned, limit: int = 4) -> str:
     """One report line towards the 171: `owned` is every national number caught. '' once the target is met."""
     if len(owned) >= NATIONAL_TARGET:
@@ -204,7 +224,7 @@ def national_line(owned, limit: int = 4) -> str:
     return f"NATIONAL DEX: {len(owned)}/{NATIONAL_TARGET} caught. Beyond Kanto, easiest next: {tail}." if tail else f"NATIONAL DEX: {len(owned)}/{NATIONAL_TARGET} caught."
 
 
-def national_view(owned, per_group: int = 12) -> str:
+def national_view(owned, per_group: int = 12, delivered=()) -> str:
     """The part of quest('dex') past Kanto (once the National Pokédex is had): the count towards 171 and where each missing Johto species comes from."""
     rows = national_targets(owned, limit=len(OBTAINABLE_JOHTO))
     out = [f"NATIONAL POKÉDEX: {len(owned)}/{NATIONAL_TARGET} caught ({max(0, NATIONAL_TARGET - len(owned))} to go)."]
@@ -213,4 +233,5 @@ def national_view(owned, per_group: int = 12) -> str:
         out += [f"  {name(sid)} — {text}" for sid, text in rows[:per_group]]
         if len(rows) > per_group:
             out.append(f"  … and {len(rows) - per_group} more")
+    out.append(trade_free_line(owned, delivered))
     return "\n".join(out)

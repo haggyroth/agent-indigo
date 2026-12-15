@@ -40,3 +40,38 @@ def test_the_report_line_counts_and_names_quests():
     assert dex_line(set(range(1, 152))) == "DEX: all 151 Kanto species caught."
     assert "[quest('silph_co')]" in dex_line(set(range(1, 152)) - {131})                           # Lapras: a gift with a driver
     assert "link_trade('Hitmonlee'" in dex_line(set(range(1, 152)) - {106})                        # the Dojo choice was Hitmonchan
+
+
+# ── "Gotta Catch 'em All": species counted without an external trade ──────────────────────────────
+
+def test_the_trade_free_ceiling_is_the_achievements_171():
+    """The decomp count lands exactly on the set's number, so the achievement needs every species a LeafGreen save can get alone."""
+    from knowledge.completion import NATIONAL_TARGET
+    from knowledge.dex_plan import trade_free_count
+    from knowledge.obtainable import CEILING, NO_TRADE
+    assert CEILING == {"plain": 155, "egg": 156, "friendship": 159, "breeding": 171} and CEILING["breeding"] == NATIONAL_TARGET
+    assert trade_free_count(NO_TRADE) == trade_free_count(range(1, 387)) == 171
+
+
+def test_trade_only_species_and_second_choices_do_not_count():
+    from knowledge.dex_plan import trade_free_count
+    assert trade_free_count({23, 43, 65, 68, 76, 94, 125, 151, 186, 249}) == 0        # FireRed's, trade evolutions, Mew, an event legendary
+    assert trade_free_count({1, 2, 3}) == 3
+    assert trade_free_count({1, 2, 4, 7}) == 2                                        # one starter line, the fullest
+    assert trade_free_count({138, 140, 141}) == 2                                     # one Mt. Moon fossil
+    assert trade_free_count({243, 244, 245}) == 1                                     # one roaming beast
+
+
+def test_a_partner_hitmon_or_eevee_does_not_add_a_second():
+    from knowledge.dex_plan import trade_free_count
+    both = {106, 107, 133, 134, 135, 136}
+    assert trade_free_count(both) == 6                                                # bred natively: all of them count
+    assert trade_free_count(both, delivered=[107]) == 5
+    assert trade_free_count(both, delivered=[133]) == 4                               # one Eevee, one evolution
+    assert trade_free_count({106, 133, 135}, delivered=[106, 133]) == 3
+
+
+def test_the_dex_view_reports_the_trade_free_count():
+    from knowledge.dex_plan import national_view
+    out = national_view({1, 4, 16, 23, 161})
+    assert "without trading: 3/171" in out and "does not hold up the run" in out

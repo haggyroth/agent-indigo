@@ -114,7 +114,7 @@ class QuestMixin:
         try:
             out = dex_view(self.reader.read_dex_owned_ids(), self.reader.read_pokedex()[1])
             if (national := self._national_dex_ids()) is not None:
-                out += "\n" + national_view(national)
+                out += "\n" + national_view(national, delivered=self.ltm.data.get("partner_species", ()))
             return out + "\nquest('hunt <species>') goes to a wild one's home and looks until it shows."
         except Exception:
             log_once("quests._dex_view", "quests._dex_view: tolerated failure")
