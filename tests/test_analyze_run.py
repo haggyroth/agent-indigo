@@ -140,3 +140,62 @@ def test_tool_usage_reports_the_button_presses_each_tool_cost():
 def test_a_log_without_press_counts_has_no_cost_columns():
     u = ar.tool_usage(LOG)
     assert u["total_presses"] == 0 and u["costliest"] == []
+
+
+# ── movement: border jitter, bag loops, standing still, detours ──────────────────────────────────
+
+def _at(t, name, map_, pos=(1, 1), ctx="OVERWORLD", args="{}", result="ok", presses=10):
+    return {"t": t, "kind": "tool", "name": name, "args": args, "result": result, "secs": 1.0, "map": list(map_), "pos": list(pos), "ctx": ctx, "presses": presses}
+
+
+def test_border_jitter_is_a_map_pair_crossed_back_and_forth():
+    recs = [_at(i, "go_to", (3, 19 + i % 2)) for i in range(8)]
+    j = ar.movement(recs)["border_jitter"]
+    assert len(j) == 1 and sorted(j[0]["maps"]) == [[3, 19], [3, 20]] and j[0]["crossings"] >= 6
+
+
+def test_one_trip_there_and_back_is_not_jitter():
+    recs = [_at(i, "go_to", m) for i, m in enumerate([(3, 1), (3, 2), (3, 3), (3, 2), (3, 1)])]
+    assert ar.movement(recs)["border_jitter"] == []
+
+
+def test_the_same_bag_tool_in_a_row_is_a_bag_streak_even_with_different_arguments():
+    recs = [_at(i, "open_menu", (3, 1), args=json.dumps({"menu": m})) for i, m in enumerate(["Bag", "Pokemon", "Bag", "Pokemon", "Bag"])]
+    st = ar.movement(recs)["streaks"]
+    assert st and st[0]["tool"] == "open_menu" and st[0]["length"] == 5 and st[0]["bag"] and st[0]["distinct_args"] == 2
+
+
+def test_battle_moves_are_never_a_streak():
+    recs = [_at(i, "use_move", (3, 1), ctx="IN_BATTLE") for i in range(10)]
+    assert ar.movement(recs)["streaks"] == []
+
+
+def test_many_calls_that_leave_the_player_on_one_tile_are_standing_still():
+    recs = [_at(i, name, (3, 5), pos=(7, 9)) for i, name in enumerate(["go_to", "go_to", "walk_to", "go_to", "go_to"])]
+    st = ar.movement(recs)["standing_still"]
+    assert st and st[0]["calls"] == 5 and st[0]["pos"] == [7, 9]
+
+
+def test_a_battle_in_place_is_not_standing_still():
+    recs = [_at(i, "go_to", (3, 5), pos=(7, 9), ctx="IN_BATTLE") for i in range(6)]
+    assert ar.movement(recs)["standing_still"] == []
+
+
+def test_a_travel_call_far_above_the_median_is_a_detour():
+    recs = [_at(i, "go_to", (3, i), presses=60) for i in range(6)] + [_at(9, "go_to", (3, 9), presses=900, args='{"destination":"Fuchsia City"}')]
+    d = ar.movement(recs)["detours"]
+    assert len(d) == 1 and d[0]["presses"] == 900 and d[0]["median"] == 60
+
+
+def test_the_report_carries_and_renders_the_movement_section():
+    recs = [_at(i, "go_to", (3, 19 + i % 2)) for i in range(8)]
+    report = ar.analyze(recs)
+    assert "movement" in report and "border-jitter" in ar.render(report)
+    assert all(len(row) == 3 for row in ar.diff(report, report))
+
+
+def test_resolve_finds_an_eval_run_directory(tmp_path):
+    d = tmp_path / "20261215-010101-achievements_post_game_points"
+    d.mkdir()
+    (d / "run.jsonl").write_text("{}\n")
+    assert ar.resolve("latest", runs_dir=tmp_path) == d / "run.jsonl"

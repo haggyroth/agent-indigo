@@ -77,7 +77,7 @@ def test_the_roamer_hunt_says_why_it_cannot_start():
     assert "already caught Raikou" in _overworld(read_dex_owned_national=lambda n: True, **base)._roamer_quest()
     assert "gone for good" in _overworld(read_dex_owned_national=lambda n: False, **base)._roamer_quest()
     out["active"] = True
-    assert "Buy balls first" in _overworld(read_balls_pocket=lambda: [], **base)._roamer_quest()
+    assert "no ball to throw" in _overworld(read_balls_pocket=lambda: [], read_money=lambda: 0, **base)._roamer_quest()
 
 
 def test_selphy_says_when_she_is_done_or_still_lost():

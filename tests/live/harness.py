@@ -45,6 +45,17 @@ class Live:
                 return
         raise AssertionError("Items pocket is full")
 
+    def nicknames_of(self, species_id: int) -> list[str]:
+        """The names of every Pokémon of `species_id` in the party and the PC: a gift that was not nicknamed carries the species name."""
+        return ([p.nickname for p in self.r.read_party() if p.species_id == species_id]
+                + [b["nickname"] for b in self.r.read_boxes() if b["species_id"] == species_id])
+
+    def give_balls(self, item_id: int = 2, qty: int = 30) -> None:
+        """Set the Balls pocket's first slot to `qty` of `item_id` (Ultra Balls by default): quest('zapdos') & co. ask for a stock first."""
+        base = self.m.read32(Addr.SAVEBLOCK1_PTR) + Addr.BALLS_OFFSET
+        self.m.write16(base, item_id)
+        self.m.write16(base + 2, qty ^ (self.r._encryption_key() & 0xFFFF))
+
     def give_key_item(self, item_id: int) -> None:
         """Put a key item (Silph Scope, Poké Flute, Secret Key, …) in the first free Key Items slot. Quantities are XOR'd like the Items pocket."""
         sb1 = self.m.read32(Addr.SAVEBLOCK1_PTR)

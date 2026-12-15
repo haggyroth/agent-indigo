@@ -9,7 +9,39 @@ LEGENDS = frozenset({ARTICUNO, ZAPDOS, MOLTRES, MEWTWO})
 ROAMERS = {243: "Raikou", 244: "Entei", 245: "Suicune"}   # the beast that roams Kanto after the Network Machine (which one depends on the starter)
 BALL_NAMES = {1: "Master Ball", 2: "Ultra Ball", 3: "Great Ball", 4: "Poké Ball", 6: "Net Ball", 7: "Dive Ball", 8: "Nest Ball",
               9: "Repeat Ball", 10: "Timer Ball", 11: "Luxury Ball", 12: "Premier Ball"}
-SAVE_SLOT = 9                    # the battle-start state (load_state(9) retries); the pre-gym / pre-door saves use other slots
+SAVE_SLOT = 9
+
+# Balls for a legendary: a catch rate of 3 means even an Ultra Ball on an almost fainted, sleeping bird lands only a few
+# throws in a hundred. A watched run met Zapdos with a handful.
+BIRDS_AND_MEWTWO = (144, 145, 146, 150)
+LEGEND_BALLS = 40           # Ultra Balls to carry while one of them is still uncaught
+LEGEND_BALLS_MIN = 20       # quest('zapdos') & co. ask to stock up below this (if the money is there)
+ULTRA_BALL, GREAT_BALL, MASTER_BALL = 2, 3, 1
+
+
+def stock_up_first(name: str, bag: dict[int, int], money: int) -> str:
+    """'' when the quest for a legendary may go ahead, else what to buy first. It asks only when the money is there to
+    reach the minimum (or there is nothing to throw at all), so a poor run with some balls is not held back."""
+    stock = legend_ball_stock(bag)
+    short = LEGEND_BALLS_MIN - stock
+    if short <= 0:
+        return ""
+    affordable = money // 1200
+    if affordable >= short:
+        return (f"Stock up first: {name} has a catch rate of 3, so most throws fail — carry at least {LEGEND_BALLS_MIN} Ultra Balls "
+                f"({LEGEND_BALLS} is better) and you have {stock}. shop(item='Ultra Ball', quantity={min(affordable, LEGEND_BALLS - stock)}) "
+                "buys them; then call this quest again.")
+    if stock or bag.get(4):
+        return ""
+    return (f"Not yet: {name} can only be caught and you have no ball to throw. "
+            + (f"shop(item='Ultra Ball', quantity={affordable}) first." if affordable else "Earn money (trainer battles pay), then shop(item='Ultra Ball')."))
+
+
+def legend_ball_stock(bag: dict[int, int]) -> int:
+    """Balls worth throwing at a legendary, in Ultra Balls (a Great Ball counts half). A Master Ball is the whole stock."""
+    if bag.get(MASTER_BALL):
+        return LEGEND_BALLS
+    return bag.get(ULTRA_BALL, 0) + bag.get(GREAT_BALL, 0) // 2                    # the battle-start state (load_state(9) retries); the pre-gym / pre-door saves use other slots
 MASTER_BALL, ULTRA_BALL, GREAT_BALL, POKE_BALL = 1, 2, 3, 4
 RED = 0.25                       # at or below this fraction the foe is weak enough: stop attacking, use status / balls
 

@@ -93,6 +93,8 @@ class SkillState:
     # ── battle ──────────────────────────────────────────────────────────────────────────────────
     _status_streak = (None, 0)   # (status, turns) so a long-lasting status is not re-explained every turn
     _nick_refused = None         # nickname the naming screen refused, so catch() does not retry the same one
+    _ball_thrown_at = 0          # personality of the wild Pokémon a ball has been thrown at: use_move will not knock it out (knowledge.catch_guard)
+    _guard_warned = None         # (personality, action) refused once while out of balls: asking again goes through
     _current_opponent = ""       # main.py hands the foe name to the client here (and clears it); battle reads it as a fallback
 
     # ── move learning (level-up move offers) ─────────────────────────────────────────────────────

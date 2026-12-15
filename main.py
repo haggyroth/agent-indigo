@@ -862,6 +862,7 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
                                     run=run, reader=reader, tilemap=tilemap,
                                     ltm=ltm, stm=stm, map_key=map_key,
                                     trip=getattr(client, "_trip", None), grind=getattr(client, "_grind_run", None), nuzlocke=nz,
+                                    ball_thrown_at=getattr(client, "_ball_thrown_at", 0),
                                     run_mode=getattr(client, "run_mode", HALL_OF_FAME))
             events.emit("note", f"OBS: {obs[:140]}", debug=True, log=False)
 

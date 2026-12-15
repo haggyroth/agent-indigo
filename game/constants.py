@@ -63,11 +63,11 @@ class Addr:
     # Safari Zone battles have their own controller (battle_controller_safari.c): its HandleInputChooseAction is up while the
     # BALL / BAIT / GO NEAR / RUN menu waits (live-verified). The 2x2 menu cursor (ACTION_CURSOR): 0 BALL, 1 BAIT, 2 GO NEAR
     # (throw a rock), 3 RUN.
-    CTRL_SAFARI_ACTION = 0x080DD739
-    # …and on every later turn the menu is the same function under another value (like the normal battle's ALT), seen while it
-    # waited for input; A pressed there re-commits the cursor, so BOTH count as "the menu is up".
-    CTRL_SAFARI_ACTION_ALT = 0x080DD57D
-    SAFARI_MENU = (CTRL_SAFARI_ACTION, CTRL_SAFARI_ACTION_ALT)
+    CTRL_SAFARI_ACTION = 0x080DD57D    # HandleInputChooseAction: the D-pad moves the cursor here and nowhere else (live-probed)
+    # CompleteOnInactiveTextPrinter: battle TEXT is up, often waiting for A (the intro, "Gotcha!"). It is NOT the menu: counting
+    # it as one made catch() report "broke free" over a caught Pokémon, and the next tool's presses typed on the nickname keyboard.
+    CTRL_SAFARI_TEXT = 0x080DD739
+    SAFARI_MENU = (CTRL_SAFARI_ACTION,)
     SAFARI_CURSOR = {"ball": 0, "bait": 1, "rock": 2, "run": 3}
     # gNumSafariBalls (u8) and gSafariZoneStepCounter (u16): EnterSafariMode sets 30 / 600 (live: found by scanning EWRAM for
     # that pair right after paying the entrance fee). Both read 0 outside the Safari Zone.

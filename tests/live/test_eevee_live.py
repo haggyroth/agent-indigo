@@ -20,4 +20,6 @@ def test_quest_eevee_walks_to_the_roof_room_and_takes_the_eevee(live):
     party = live.r.read_party()
     in_party = any(p.species_id == 133 for p in party)
     assert in_party or len(party) == before, (party, out)         # a full party sends it to the PC box instead
+    mine = live.nicknames_of(133)
+    assert mine and set(mine) == {"EEVEE"}, mine                                # the nickname box was answered NO (a watched run typed AAAAAAAA)
     assert "Eevee" in out

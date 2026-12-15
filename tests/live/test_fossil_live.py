@@ -29,6 +29,7 @@ def test_the_old_amber_is_revived_into_an_aerodactyl(live):
     assert live.r.read_flag(0x2EE), out
     assert any(p.species_id == 142 for p in live.r.read_party()) or len(live.r.read_party()) == before, out
     assert 354 not in live.r.read_key_items()                                   # the Amber was handed over
+    assert live.nicknames_of(142) and set(live.nicknames_of(142)) == {"AERODACTYL"}, live.nicknames_of(142)     # the nickname box said NO
     assert "already revived" in live.c._execute("quest", json.dumps({"name": "fossil amber"}))
 
 

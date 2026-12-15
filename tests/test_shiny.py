@@ -48,6 +48,7 @@ def test_the_flee_battle_skill_refuses_to_run_from_a_shiny():
     c.reader = NS(detect_context=lambda: GameContext.IN_BATTLE, read_wild_shiny=lambda: _mon(0x0001_0002, 0x0001_0002))
     c.mgba = NS(read32=lambda a: 0)
     c._battle_trapped = lambda: False
+    c._advance_dialog = lambda: ""                  # the battle is already at its menu
     c._ball_count = lambda: 3
     out = c._flee_battle()
     assert out.startswith("Not fleeing") and "SHINY" in out

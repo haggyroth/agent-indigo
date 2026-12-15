@@ -152,9 +152,9 @@ class NavMixin:
         label = "Rock Smash" if rock else "Cut"
         return "cut" if self._use_hm(label.lower()).startswith(f"Used {label}") else ""
 
-    def _press_on_tile(self, stand: tuple, face: str, yesno: bool = False, idle: bool = False) -> bool:
+    def _press_on_tile(self, stand: tuple, face: str, yesno: bool = False, idle: bool = False, open_only: bool = False) -> bool:
         """Walk to `stand`, face `face`, press A, then clear the result (a 'press the switch?' YES/NO,
-        or just text)."""
+        or just text). With `open_only` it stops at that A: the caller reads the dialogue and answers its boxes."""
         from game.state import GameContext
         self._in_puzzle = True                   # the walk to the tile must not start another puzzle
         try:
@@ -173,6 +173,8 @@ class NavMixin:
         self.mgba.tick(8)
         self.mgba.tap("A")
         self.mgba.tick(30)
+        if open_only:
+            return True
         if idle:
             # A switch/statue script (the Mansion): text, then 'Press it?' (the cursor starts on YES), then the result.
             # Don't probe for the choice — a stale menu flag makes this dialogue read IN_MENU and the probe's
@@ -479,7 +481,11 @@ class NavMixin:
                 # rather than reporting the target unreachable forever.
                 trees = self._cut_tree_tiles(w, h)
                 rocks = self._rock_tiles(w, h)
-                if (not self._surfing() and not surf_tried and not self._surf_search and self._can_surf()):
+                # A way over dry land exists once the NPCs are ignored: the thing in the way is a person, not water. Surfing off to a far shore for it walked Route 13 to its east end and back
+                # (one trainer stood in the corridor to the west edge); the NPC is dealt with below instead.
+                land_open = find_path((px, py), (tx, ty), lambda x, y: (x, y) == (tx, ty) or (grid[y][x] and (x, y) not in avoid), w, h,
+                                      ledge=_ledge, edge_ok=edge_ok) is not None
+                if (not self._surfing() and not surf_tried and not self._surf_search and self._can_surf() and not land_open):
                     surf_tried = True
                     sg, _w, _h = self.tilemap.passable_grid(surf=True)
                     # the goal itself is allowed, as on land: a door sits on a wall tile (Selphy's house, across the water from the resort's shore)
@@ -1069,6 +1075,9 @@ class NavMixin:
             ctx = self.reader.detect_context()
             if ctx in (GameContext.OVERWORLD, GameContext.IN_BATTLE):
                 return ctx
+            from game.constants import Addr
+            if self.mgba.read32(Addr.GMAIN_CALLBACK2) == Addr.NAMING_CB2:
+                return ctx                             # the naming keyboard: every A types a letter (enter_name names it)
             sender = getattr(self, "_send_next_mon", None)
             if sender is not None:
                 try:
@@ -1078,7 +1087,6 @@ class NavMixin:
                     log_once("advance.send_next_mon", "nav: _send_next_mon failed while advancing to control (ignored)")
             # A stray full-screen menu (Bag / party / summary / TM Case / map): A would USE or
             # SELECT things in it (that is how a left-open Bag drank potions in a loop) — back out.
-            from game.constants import Addr
             in_screen = self.mgba.read32(Addr.GMAIN_CALLBACK2) in Addr.FULLSCREEN_MENU_CB2
             back = in_screen or self._bill_scene_pending()
             self.mgba.tap("B" if back else "A")

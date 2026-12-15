@@ -20,6 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNS = ROOT / "logs" / "runs"
+EVAL_RUNS = ROOT / "logs" / "eval" / "runs"           # `python -m evals` writes one run directory per scenario here
 
 # A tool result that reads like the tool refusing or failing (the "unknown move", "can't switch", "trainer battle started" classes of a watched run).
 REFUSAL_RE = re.compile(
@@ -33,16 +34,18 @@ _BENIGN_RE = re.compile(r"^(arrived|used |healed|pressed|waited|state saved|stat
 
 def resolve(target: str | None, runs_dir: Path = RUNS) -> Path:
     """The run.jsonl a path / run directory / 'latest' names."""
+    roots = [runs_dir] if runs_dir != RUNS else [RUNS, EVAL_RUNS]
     if not target or target == "latest":
-        dirs = sorted((d for d in runs_dir.glob("*") if (d / "run.jsonl").exists()), key=lambda d: d.name)
+        dirs = sorted((d for r in roots for d in r.glob("*") if (d / "run.jsonl").exists()), key=lambda d: d.name)
         if not dirs:
-            raise FileNotFoundError(f"no runs under {runs_dir}")
+            raise FileNotFoundError(f"no runs under {', '.join(map(str, roots))}")
         return dirs[-1] / "run.jsonl"
     p = Path(target).expanduser()
     if p.is_dir():
         p = p / "run.jsonl"
-    if not p.exists() and (runs_dir / target / "run.jsonl").exists():
-        p = runs_dir / target / "run.jsonl"
+    for r in roots:
+        if not p.exists() and (r / target / "run.jsonl").exists():
+            p = r / target / "run.jsonl"
     if not p.exists():
         raise FileNotFoundError(f"no run.jsonl at {target}")
     return p
@@ -153,6 +156,69 @@ def loops(recs: list[dict], min_run: int = 3) -> dict:
             "read_game_state_per_100_calls": round(100 * reads / len(tools), 1) if tools else 0.0}
 
 
+# Tools whose job is to look at or use the Bag / menus: the same one many times in a row, with nothing else between, is a loop even if the arguments differ.
+_BAG_TOOLS = frozenset({"open_menu", "use_item", "give_item", "pick_up_items", "teach_move", "pc", "shop", "close_menus", "answer_prompt", "advance_dialog"})
+_FIGHT_TOOLS = frozenset({"use_move", "press_button", "read_game_state"})
+
+
+def movement(recs: list[dict], min_trips: int = 2, min_streak: int = 4, min_stand: int = 4) -> dict:
+    """Where the agent went: border jitter (a map pair crossed back and forth), tool streaks (the same tool again and again — a bag loop), standing still
+    (many calls that leave the player on the same tile) and detours (one go_to / walk_to that cost far more presses than its siblings)."""
+    tools = [r for r in recs if r.get("kind") == "tool"]
+    # border jitter: the map sequence A B A B ... (collapsed) with at least `min_trips` round trips
+    maps, ats = [], []
+    for r in tools:
+        mp = tuple(r["map"]) if r.get("map") else None
+        if mp is not None and (not maps or maps[-1] != mp):
+            maps.append(mp)
+            ats.append(r.get("t"))
+    jitter, i = [], 0
+    while i + 3 < len(maps):
+        a, b = maps[i], maps[i + 1]
+        j = i + 2
+        while j < len(maps) and maps[j] == (a if (j - i) % 2 == 0 else b):
+            j += 1
+        trips = (j - i - 1) // 2
+        if a != b and trips >= min_trips:
+            jitter.append({"maps": [list(a), list(b)], "crossings": j - i - 1, "at_t": ats[i]})
+            i = j - 1
+        else:
+            i += 1
+    # streaks of one tool
+    streaks, i = [], 0
+    while i < len(tools):
+        name = tools[i].get("name")
+        j = i
+        while j + 1 < len(tools) and tools[j + 1].get("name") == name:
+            j += 1
+        n = j - i + 1
+        if n >= min_streak and name not in _FIGHT_TOOLS:
+            streaks.append({"tool": name, "length": n, "bag": name in _BAG_TOOLS, "at_t": tools[i].get("t"),
+                            "last_result": str(tools[j].get("result") or "")[:100], "distinct_args": len({t.get("args") for t in tools[i:j + 1]})})
+        i = j + 1
+    # standing still: consecutive calls in the field that leave the player on the same tile
+    stuck, i = [], 0
+    while i < len(tools):
+        key = (tuple(tools[i].get("map") or ()), tuple(tools[i].get("pos") or ()))
+        j = i
+        while j + 1 < len(tools) and (tuple(tools[j + 1].get("map") or ()), tuple(tools[j + 1].get("pos") or ())) == key:
+            j += 1
+        calls = [t for t in tools[i:j + 1] if t.get("name") not in _FIGHT_TOOLS and t.get("ctx", "OVERWORLD") in ("OVERWORLD", "DIALOG_OPEN", "IN_MENU")]
+        if key[0] and len(calls) >= min_stand:
+            stuck.append({"map": list(key[0]), "pos": list(key[1]), "calls": len(calls), "tools": dict(Counter(t.get("name") for t in calls).most_common(4)), "at_t": calls[0].get("t")})
+        i = j + 1
+    # detours: travel calls far above the median cost of their kind
+    travel = [t for t in tools if t.get("name") in ("go_to", "walk_to", "go_to_map") and t.get("presses")]
+    detours = []
+    if len(travel) >= 4:
+        presses = sorted(t["presses"] for t in travel)
+        med = presses[len(presses) // 2]
+        detours = [{"tool": t["name"], "args": (t.get("args") or "")[:50], "presses": t["presses"], "median": med, "at_t": t.get("t"), "result": str(t.get("result") or "")[:90]}
+                   for t in travel if t["presses"] >= max(300, 4 * med)]
+        detours.sort(key=lambda d: -d["presses"])
+    return {"border_jitter": jitter, "streaks": sorted(streaks, key=lambda x: -x["length"]), "standing_still": sorted(stuck, key=lambda x: -x["calls"]), "detours": detours[:5]}
+
+
 def model_behaviour(recs: list[dict]) -> dict:
     llm = [r for r in recs if r.get("kind") == "llm"]
     ticks = [r for r in recs if r.get("kind") == "tick"]
@@ -166,7 +232,7 @@ def model_behaviour(recs: list[dict]) -> dict:
 
 
 def analyze(recs: list[dict], top: int = 5) -> dict:
-    return {"timeline": timeline(recs), "tools": tool_usage(recs, top), "refusals": refusals(recs, top * 2), "loops": loops(recs),
+    return {"timeline": timeline(recs), "tools": tool_usage(recs, top), "refusals": refusals(recs, top * 2), "loops": loops(recs), "movement": movement(recs),
             "model": model_behaviour(recs)}
 
 
@@ -182,6 +248,8 @@ _DIFF_ROWS = [
     ("LLM calls / step", lambda a: a["model"]["calls_per_step"]), ("prompt tokens", lambda a: a["model"]["prompt_tokens"]),
     ("completion tokens", lambda a: a["model"]["completion_tokens"]), ("cache hit rate", lambda a: a["model"]["cache_hit_rate"]),
     ("empty rounds", lambda a: a["model"]["empty_rounds"]),
+    ("border-jitter spots", lambda a: len(a["movement"]["border_jitter"])), ("tool streaks", lambda a: len(a["movement"]["streaks"])),
+    ("standing-still spots", lambda a: len(a["movement"]["standing_still"])), ("detours", lambda a: len(a["movement"]["detours"])),
 ]
 
 
@@ -214,6 +282,16 @@ def render(report: dict, title: str = "") -> str:
     out.append(f"\nLoops: {len(lp['repeats'])} runs of identical calls · read_game_state {lp['read_game_state_calls']} calls ({lp['read_game_state_per_100_calls']}/100)")
     for r in lp["repeats"][:8]:
         out.append(f"  {r['length']:>4}×  {r['tool']}({r['args']}) -> {r['result']}   (from t={r['at_t']})")
+    mv = report["movement"]
+    out.append(f"\nMovement: {len(mv['border_jitter'])} border-jitter spots · {len(mv['streaks'])} same-tool streaks · {len(mv['standing_still'])} standing-still spots · {len(mv['detours'])} detours")
+    for j in mv["border_jitter"][:5]:
+        out.append(f"  jitter  {j['crossings']:>3} crossings between map {j['maps'][0]} and {j['maps'][1]}   (from t={j['at_t']})")
+    for st in mv["streaks"][:6]:
+        out.append(f"  streak  {st['length']:>3}× {st['tool']}{' (bag/menu)' if st['bag'] else ''}, {st['distinct_args']} distinct args   (from t={st['at_t']}) last -> {st['last_result']}")
+    for st in mv["standing_still"][:5]:
+        out.append(f"  still   {st['calls']:>3} calls at map {st['map']} {st['pos']} {st['tools']}   (from t={st['at_t']})")
+    for d in mv["detours"]:
+        out.append(f"  detour  {d['presses']:>5} presses (median {d['median']}) {d['tool']}({d['args']}) at t={d['at_t']} -> {d['result']}")
     out.append(f"\nModel: {m['llm_calls']} LLM calls ({m['calls_per_step']} per step, deepest round {m['max_round']}) · {m['prompt_tokens']} prompt + {m['completion_tokens']} completion tokens"
                f" · cache hit {m['cache_hit_rate']:.0%} · {m['empty_rounds']} empty rounds")
     return "\n".join(out)

@@ -11,6 +11,7 @@ from game.constants import Addr
 from game.state import GameContext
 from knowledge import seafoam_data as sd
 from knowledge import seafoam_route as sr
+from knowledge.one_shot import stock_up_first
 
 POWER_PLANT = (1, 95)
 MT_EMBER_SUMMIT, MOLTRES_TILE, FLAG_FOUGHT_MOLTRES, FLAG_HIDE_MOLTRES, MOLTRES = (1, 101), (9, 6), 0x2BD, 0x052, 146
@@ -61,6 +62,10 @@ class LegendsMixin:
             return f"{name}{lvl} is in front of you — ONE-SHOT: catch it, never knock it out. " + (self._quest_battle(call, name) or "")
         return f"Stood next to {name} but the battle didn't start — face it at {tile} and press A, then call {call} again."
 
+    def _ball_gate(self, name: str) -> str:
+        """'' when there is enough to throw at it, else what to buy first (knowledge.one_shot.stock_up_first)."""
+        return stock_up_first(name, self.reader.read_bag(), self.reader.read_money())
+
     def _legend_gate(self, name: str, species: int, fought: int, hidden: int):
         """None when the bird can be hunted; else the message (in a battle / already caught / gone)."""
         if self.reader.detect_context() == GameContext.IN_BATTLE:
@@ -75,7 +80,7 @@ class LegendsMixin:
     # ── Zapdos ─────────────────────────────────────────────────────────────────────────────────────────────────────────
     def _get_zapdos(self, auto_trainers: bool = False) -> str:
         call = "quest('zapdos')"
-        if (msg := self._legend_gate("Zapdos", ZAPDOS, FLAG_FOUGHT_ZAPDOS, FLAG_HIDE_ZAPDOS)):
+        if (msg := self._legend_gate("Zapdos", ZAPDOS, FLAG_FOUGHT_ZAPDOS, FLAG_HIDE_ZAPDOS) or self._ball_gate("Zapdos")):
             return msg
         for _ in range(10):
             if tuple(self.reader.read_current_map()) == POWER_PLANT:
@@ -98,6 +103,8 @@ class LegendsMixin:
             return msg
         if not self.reader.read_flag(FLAG_WORLD_MAP_ONE_ISLAND):
             return "Moltres lives on Mt. Ember (One Island, the Sevii Islands): quest('sevii_one_island') first (Bill's sail after Blaine, then Celio)."
+        if (msg := self._ball_gate("Moltres")):
+            return msg
         if not on_sevii(self.reader.read_current_map()):
             out = self._ferry("one")
             if not out.startswith("Sailed"):
@@ -113,6 +120,8 @@ class LegendsMixin:
             return msg
         if not self.reader.read_flag(FLAG_NETWORK_MACHINE):
             return "The Cerulean Cave guard still blocks the way: link the Network Machine first (quest('network_machine'))."
+        if (msg := self._ball_gate("Mewtwo")):
+            return msg
         if (msg := self._go_to_map_tuple(CERULEAN_CAVE_B1F, "map:1,74", call)):
             return msg
         return self._engage_legend(call, "Mewtwo", MEWTWO, MEWTWO_TILE, "Cerulean Cave")
@@ -164,6 +173,8 @@ class LegendsMixin:
             return "Seafoam Islands need Surf (and Strength for its boulders): quest('surf'), then quest('strength')."
         if not self._knows_move(STRENGTH_MOVE):
             return "B3F's boulders need a Pokémon that knows Strength: quest('strength')."
+        if (msg := self._ball_gate("Articuno")):
+            return msg
         stuck, last = 0, None
         for _ in range(140):
             if (b := self._hideout_fight(call, "Seafoam Islands", auto_trainers)):

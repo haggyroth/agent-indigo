@@ -41,14 +41,14 @@ class BattleMixin:
             return True
         return self.mgba.read8(Addr.BATTLE_OUTCOME) != 0
 
-    def _use_move(self, name: str) -> str:
+    def _use_move(self, name: str, guard: bool = False) -> str:
         """Use a move (see _use_move_inner), then let the event stream notice what the turn did (a KO, a level-up,
         a faint, the battle ending) — grind/go_to play hundreds of these inside one tool call."""
         from agent import events
         events.observe(getattr(self, "reader", None))       # sees the battle START even if this move ends it
         out = ""
         try:
-            out = self._use_move_inner(name)
+            out = self._use_move_inner(name, guard)
             return out
         finally:
             m = re.match(r"Used ([^.\[(,]+)", str(out))
@@ -56,7 +56,7 @@ class BattleMixin:
                 events.note_move(m.group(1).strip())
             events.observe(getattr(self, "reader", None))
 
-    def _use_move_inner(self, name: str) -> str:
+    def _use_move_inner(self, name: str, guard: bool = False) -> str:
         """Use a move by name in battle, deterministically.
 
         Per pokefirered HandleInputChooseMove, pressing A commits
@@ -102,7 +102,9 @@ class BattleMixin:
             # presses nothing, so the battle never moved. A name that isn't there gets the intro pressed through and one more look.
             wanted = name.lower().strip()
             choosing = (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE)        # already at a choice: the battler is current, press nothing
-            if wanted != "struggle" and wanted not in [m.lower() for m in move_names] and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in choosing:
+            unknown = wanted != "struggle" and wanted not in [m.lower() for m in move_names]
+            unread = guard and not self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER      # the catch guard judges this battle's numbers
+            if (unknown or unread) and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in choosing:
                 self._advance_dialog()
                 _ids, move_names, pp, dslot, dturns = self._active_moves_view()
         else:
@@ -139,6 +141,8 @@ class BattleMixin:
             if others:
                 return (f"Refused: {move_label} faints your own Pokémon (no XP, and it has to be revived). "
                         f"Attack with {', '.join(others)} instead.")
+        if in_battle and guard and (refused_msg := self._catch_guard(move_label, move_names, pp)):
+            return refused_msg                                   # the model's own call only: the autopilot never fights a catch target
         # Remember who's giving the order so we can tell if it fainted mid-turn (#68):
         # a faster foe can KO our lead before our move executes, in which case PP never
         # drops and the naive success check would mash A blindly through the forced
@@ -329,6 +333,25 @@ class BattleMixin:
             log_once("battle._battle_trapped", "battle._battle_trapped: tolerated failure (continuing with a default)")
             return False
 
+    def _escape_blocker(self) -> str:
+        """'' when Run can work, else why not: the foe's Shadow Tag / Arena Trap / Magnet Pull (knowledge.run_away). Run into one failed every
+        turn, and the answer "try again" kept the model (and go_to's own flee) pressing it for ever."""
+        from game.constants import Addr
+        from knowledge.run_away import escape_refusal, trapping_ability
+        try:
+            foe, me = self.reader.read_battler(1), self.reader.read_battler(0)
+            if not foe or not me:
+                return ""
+            mine, _theirs = self._battle_types()
+            ability = trapping_ability(foe["ability"], me["ability"], mine, self.mgba.read16(Addr.BATTLE_MON0_SPECIES + 0x2E))
+            if not ability:
+                return ""
+            en = self.reader.read_enemy_lead()
+            return escape_refusal(ability, (en.species_name if en and en.species_id else "the foe") or "the foe")
+        except Exception:
+            log_once("battle._escape_blocker", "battle._escape_blocker: tolerated failure (running as before)")
+            return ""
+
     def _trapped_message(self, what: str) -> str:
         v = {}
         try:
@@ -355,6 +378,19 @@ class BattleMixin:
             return "Can't run from a trainer battle — win it or switch Pokémon."
         if not self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_SAFARI and self._battle_trapped():
             return self._trapped_message("run")
+        if not self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_SAFARI and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in (
+                Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE):
+            self._advance_dialog()           # the intro is still up: the foe's species reads as garbage, so a legendary would pass for an ordinary Pokémon and be run from
+        held = None if self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_SAFARI else self._escape_blocker()
+        if held:
+            return held
+        if self._catch_kind() == "one_shot" and not self.nuzlocke:       # a legendary that is run from is gone for good; losing to it leaves it there
+            foe = self.reader.read_enemy_lead()
+            balls, key = self._ball_count(), (foe.personality, "flee")
+            if balls or self._guard_warned != key:
+                self._guard_warned = key
+                return (f"Not fleeing: {foe.species_name} appears once and running loses it for good (losing the battle leaves it there). "
+                        + (f"Catch it: catch() ({balls} balls left)." if balls else "You have no balls: call flee_battle() again if you mean to give it up."))
         shiny = self._wild_shiny()
         if shiny and self._ball_count() > 0:
             return (f"Not fleeing: that is a SHINY {shiny.species_name} (1 in 8192). Weaken it gently (see the ONE-SHOT/SHINY block), "
@@ -379,6 +415,50 @@ class BattleMixin:
                 "try flee_battle again, or use_move to fight.")
 
     # ── Catching ──────────────────────────────────────────────────────────────
+    def _catch_kind(self) -> str:
+        """Why the wild foe must not be knocked out or run from ('' = it may be): knowledge.catch_guard.target_kind."""
+        from game.constants import Addr
+        from knowledge.catch_guard import target_kind
+        try:
+            flags = self.mgba.read32(Addr.BATTLE_TYPE_FLAGS)
+            if flags & (Addr.BATTLE_TYPE_TRAINER | Addr.BATTLE_TYPE_SAFARI):
+                return ""
+            foe = self.reader.read_enemy_lead()
+            if not foe or foe.current_hp <= 0:
+                return ""
+            return target_kind(foe.species_id, self.reader.read_current_map(), shiny=bool(self._wild_shiny()), roamer=self._wild_roamer(),
+                               owned=self.reader.read_dex_owned(foe.species_id), thrown=bool(foe.personality) and foe.personality == self._ball_thrown_at,
+                               balls=self._ball_count())
+        except Exception:
+            log_once("battle._catch_kind", "battle._catch_kind: tolerated failure (no guard this turn)")
+            return ""
+
+    def _catch_guard(self, move: str, move_names, pp) -> str:
+        """'' when `move` is fine to use, else why not: it could faint a Pokémon that is being caught. With no balls left
+        it warns once and lets a repeat through (nothing could catch it then, and a refusal would only loop)."""
+        from knowledge.catch_guard import loses_target, refusal, split_moves
+        from knowledge.mon_quality import hidden_power
+        kind = self._catch_kind()
+        if not kind:
+            return ""
+        user, foe = self.reader.read_battler(0), self.reader.read_battler(1)
+        lead = self.reader.read_enemy_lead()
+        if not user or not foe or not lead:
+            return ""
+        user["types"], foe["types"] = self._battle_types()
+        user["hp_frac"] = user["hp"] / user["max_hp"] if user["max_hp"] else 1.0
+        mine = next((q for q in self.reader.read_party() if q.species_id == user["species"]), None)
+        hp_type = hidden_power(mine.ivs) if mine else None
+        reason = loses_target(move, user, foe, kind, hidden_power=hp_type)
+        if not reason:
+            return ""
+        balls = self._ball_count()
+        if not balls and self._guard_warned == (foe["personality"], move):
+            return ""
+        self._guard_warned = (foe["personality"], move)
+        safe, _risky = split_moves(move_names, pp, user, foe, kind, hidden_power=hp_type)
+        return refusal(move, reason, kind, lead.species_name or "Pokémon", safe, balls)
+
     def _ball_count(self) -> int:
         from knowledge.one_shot import BALL_NAMES
         bag = self.reader.read_bag()
@@ -755,6 +835,8 @@ class BattleMixin:
                 self._exit_battle_menus()
                 return ("Couldn't throw the ball this time — you're back in the battle; "
                         "try catch() again.")
+        if not safari:
+            self._ball_thrown_at = foe_pid
         # A ball was thrown. Resolve using gBattleOutcome — the ONLY reliable verdict:
         # a transient action-menu handler flickers through even a successful catch, and
         # the party count lags. == B_OUTCOME_CAUGHT the instant the catch succeeds.
@@ -792,11 +874,14 @@ class BattleMixin:
             wobble_seen = wobble_seen + 1 if (ctrl == Addr.CTRL_CHOOSE_ACTION and not caught) else 0
             if menu_seen >= 10 or wobble_seen >= 30:      # B is still pressed up to here: the value reads "menu" for a moment DURING the throw text too, where B advances it — skipping those presses stalled five live catch tests
                 break
-            if nickname and not at_menu and not named and self._battle_yesno_live():
+            box = (safari or bool(nickname)) and not at_menu and not named and self._battle_yesno_live()      # probed ONCE: the probe itself runs frames
+            if nickname and box:
                 named = self._give_nickname(nickname, species, taken)    # YES -> naming screen -> OK
                 continue
-            # Safari battle text waits for A (B does nothing there), but the post-catch "nickname?" box must still be declined with B.
-            self.mgba.tap("A" if safari and not at_menu and not self._battle_yesno_live() else "B")
+            # Safari battle text waits for A (B does nothing there), but the post-catch "nickname?" box must still be declined with B. A goes ONLY to the text controller, read
+            # NOW: the probe above ran frames, and an A decided on the old reading met the Safari menu and threw a second ball.
+            text = safari and not box and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) == Addr.CTRL_SAFARI_TEXT
+            self.mgba.tap("A" if text else "B")
         if not caught and forced_party_screen(self.mgba, self.reader):
             return ("It broke free — and your Pokémon fainted. The game is forcing a replacement: call "
                     f"switch_pokemon('<name or slot>'), then weaken it more and catch() again. Healthy: {_healthy_roster(self.reader)}.")
@@ -828,8 +913,12 @@ class BattleMixin:
                 and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE, *Addr.SAFARI_MENU)):
             return ("The ball's result is still playing out — the game is not back at the action menu yet, so it did NOT break free (so far). Call advance_dialog() until it finishes "
                     "(if it asks 'Give a nickname?', answer_prompt('yes') then enter_name('<name>'); or answer_prompt('no')). Do NOT use_move yet: its A presses would type into the prompt.")
-        return ("It broke free! Weaken it more with use_move (bring its HP low, or "
-                "inflict a status like sleep), then catch() again.")
+        if self.reader.detect_context() != GameContext.IN_BATTLE:
+            return "It broke free and got away — the battle is over." + (f" {self.mgba.read8(Addr.SAFARI_BALLS)} Safari Balls left." if safari else "")
+        if safari:
+            return (f"It broke free! {self.mgba.read8(Addr.SAFARI_BALLS)} Safari Balls left: safari('ball') again, or safari('bait' / 'rock' / 'run').")
+        return ("It broke free! Throw again with catch(), or first weaken it / put it to sleep with use_move (it now refuses "
+                "a move that could faint it).")
 
     # ── Safari Zone battles ──────────────────────────────────────────────────────────────────────────
     # The Safari battle menu is BALL / BAIT / GO NEAR / RUN: no moves, no party, no Bag. BALL throws a Safari Ball (30 per
@@ -852,12 +941,19 @@ class BattleMixin:
             return self.reader.detect_context() != GameContext.IN_BATTLE or bool(self.mgba.read8(Addr.BATTLE_OUTCOME))
 
         for _attempt in range(3):
-            for _ in range(60):                  # the menu comes up by itself after the intro / the previous turn
+            waiting = 0
+            for _ in range(90):                  # the menu comes after the intro / the previous turn's text, which may wait for A
                 if over():
                     return True
                 self._wait_idle()
-                if self.mgba.read32(Addr.BATTLE_CTRL_FUNC) in Addr.SAFARI_MENU:
+                ctrl = self.mgba.read32(Addr.BATTLE_CTRL_FUNC)
+                if ctrl in Addr.SAFARI_MENU:
                     break
+                waiting = waiting + 1 if ctrl == Addr.CTRL_SAFARI_TEXT else 0
+                if waiting >= 8:                 # long enough to be waiting for a button, not printing
+                    self.mgba.write8(Addr.ACTION_CURSOR, Addr.SAFARI_CURSOR[action])      # so an A that meets the menu does what was asked
+                    self.mgba.tap("A")
+                    waiting = 0
                 self.mgba.tick(10)
             else:
                 return False
@@ -886,7 +982,8 @@ class BattleMixin:
         name = (foe.species_name if foe else "") or "the Pokémon"
         if not self._safari_commit(action):
             return "The Safari menu didn't come up — try again."
-        for _ in range(80):                       # the throw and the foe's reaction play out by themselves; wait for the next menu
+        waiting = 0
+        for _ in range(120):                      # the throw and the foe's reaction play out; wait for the next menu
             self._wait_idle()
             if self.reader.detect_context() != GameContext.IN_BATTLE or self.mgba.read8(Addr.BATTLE_OUTCOME):
                 for _ in range(30):               # the battle is over: let the fade finish
@@ -895,8 +992,14 @@ class BattleMixin:
                     self.mgba.tick(20)
                 self._advance_to_control(tries=12)          # the fade back to the field
                 return f"{name} ran away (the battle is over) — carry on."
-            if self.mgba.read32(Addr.BATTLE_CTRL_FUNC) in Addr.SAFARI_MENU:
+            ctrl = self.mgba.read32(Addr.BATTLE_CTRL_FUNC)
+            if ctrl in Addr.SAFARI_MENU:
                 break
+            waiting = waiting + 1 if ctrl == Addr.CTRL_SAFARI_TEXT else 0
+            if waiting >= 12:                     # the reaction text waits for A
+                self.mgba.write8(Addr.ACTION_CURSOR, Addr.SAFARI_CURSOR[action])
+                self.mgba.tap("A")
+                waiting = 0
             self.mgba.tick(10)
         balls = self.mgba.read8(Addr.SAFARI_BALLS)
         what = ("threw bait — it eats, so it is LESS likely to flee but HARDER to catch (catch rate halved)" if action == "bait" else

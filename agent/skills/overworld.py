@@ -738,7 +738,25 @@ class OverworldMixin:
         cur = tuple(self.reader.read_current_map())
         if not wants_hyper_mart(self.ltm.data["badges_earned"], self.reader.read_money(), cur):
             return None
-        marts = [m for m in hyper_marts() if not self._closed_by_gate(m)]
+        return self._reachable_mart(hyper_marts())
+
+    def _legends_uncaught(self) -> bool:
+        """A completionist run with a legendary still to catch: the shop then stocks Ultra Balls for it."""
+        from knowledge.one_shot import BIRDS_AND_MEWTWO
+        return self._completion_run() and any(self.reader.read_dex_owned(s) is False for s in BIRDS_AND_MEWTWO)
+
+    def _ball_mart(self) -> tuple | None:
+        """None normally; short of Ultra Balls with a legendary to catch, the (bank, id) of a Kanto mart that sells them."""
+        from knowledge.shopping import ultra_marts, wants_ball_mart
+        if not self._legends_uncaught() or not wants_ball_mart(self.ltm.data["badges_earned"], self.reader.read_money(), self.reader.read_bag(),
+                                                               tuple(self.reader.read_current_map())):
+            return None
+        return self._reachable_mart(ultra_marts())
+
+    def _reachable_mart(self, candidates) -> tuple | None:
+        """The first of `candidates` that is open and, without Fly, a short walk away."""
+        cur = tuple(self.reader.read_current_map())
+        marts = [m for m in candidates if not self._closed_by_gate(m)]
         if not self._fly_towns():
             from knowledge.distance import tiles_between
             from knowledge.map_graph import node_for
@@ -757,7 +775,14 @@ class OverworldMixin:
         if str(item or "").strip():
             return self._shop_for(str(item), quantity)
         from knowledge.shopping import compute_shopping_list, ITEM_NAMES, ITEM_PRICES
-        detour = self._hyper_mart()
+        legends = self._legends_uncaught()
+        balls_at = self._ball_mart()
+        if balls_at:
+            from knowledge.shop_stock import SHOP_NAMES
+            res = self._go_to(f"map:{balls_at[0]},{balls_at[1]}")
+            if tuple(self.reader.read_current_map()) != balls_at:
+                return f"On the way to {SHOP_NAMES.get(balls_at, 'a Mart')} for Ultra Balls (a legendary is still uncaught): {res}"
+        detour = None if balls_at else self._hyper_mart()
         if detour:
             # The League is next and this clerk sells no Hyper Potion (the Plateau's has only Max Potions and Full Restores): go where ¥1200 buys 200 HP.
             from knowledge.shop_stock import SHOP_NAMES
@@ -765,13 +790,13 @@ class OverworldMixin:
             if tuple(self.reader.read_current_map()) != detour:
                 return (f"On the way to {SHOP_NAMES.get(detour, 'a Mart')} — Hyper Potions (¥1200, 200 HP) are twice the HP per yen of Max Potions, and Revives are cheaper than Full Restores: {res} "
                         "(shop(item='Max Potion') buys from the nearest mart instead.)")
-        elif not self._at_a_shop():
+        elif not balls_at and not self._at_a_shop():
             res = self._go_to("Mart")
             if not self._at_a_shop():
                 return f"On the way to a Mart to restock: {res}"
         money = self.reader.read_money()
         plan = compute_shopping_list(self.reader.read_bag(),
-                                     self.ltm.data["badges_earned"], money)
+                                     self.ltm.data["badges_earned"], money, legends=legends)
         from knowledge.shopping import LATE_BADGES
         if not plan["lines"] and self.ltm.data["badges_earned"] < LATE_BADGES:          # the badge policy is the early game's: from the late par the stock plan below decides
             return f"Bag is already stocked (¥{money}) — nothing to buy."
@@ -793,7 +818,7 @@ class OverworldMixin:
         sold = set(self._shop_item_list())
         # What THIS mart lists decides the tiers (Ultra over Great over Poké, Hyper over Super over Potion) and, with spare money, a bigger stock.
         from knowledge.shopping import compute_stock_plan
-        stock = compute_stock_plan(self.reader.read_bag(), self.ltm.data["badges_earned"], money, sold, reserve=500)
+        stock = compute_stock_plan(self.reader.read_bag(), self.ltm.data["badges_earned"], money, sold, reserve=500, legends=legends)
         bought, spent, skipped = [], 0, []
         lines = stock["lines"] or plan["lines"]
         for n, line in enumerate(lines):
