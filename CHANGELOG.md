@@ -14,6 +14,9 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 - **The Pokédex past Kanto.** `quest('dex')`, `team_report` and `quest('todo')` show the Johto species a LeafGreen cartridge can produce without a trade, once the National Pokédex is had.
 - **Every Sevii route, cave and building has a destination name** for `go_to`, and the story-locked ones say what opens them.
 
+### Fixed
+- **The Lickitung trade asks for a Slowbro.** `quest('trade lickitung')` and the Pokédex advice had FireRed's price, a Golduck, which LeafGreen cannot produce.
+
 ### Changed
 - **The completionist target is larger**: all 151, 171 species nationally, every side quest, every sweep area cleared and every achievement except five that hang on luck or a very long grind. What a point of no return took is reported, never waited for.
 - **The Sevii Islands quests are scripted** (phase 3 of [docs/run-modes-design.md](docs/run-modes-design.md)): `quest('sevii_one_island')`, `berry_forest`, `national_dex`, `sevii_ruby`, `icefall_cave`, `sevii_sapphire`, `network_machine` and `tanoby_ruins`. Battles go back to the model, and Icefall Cave asks it to teach HM07 rather than forgetting a move itself.
