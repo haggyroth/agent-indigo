@@ -1950,6 +1950,9 @@ def test_zapdos_quest_surfs_to_the_power_plant_and_hands_the_one_shot_battle_to_
     t = NS(run=NS(), map_key=(1, 95), reader=live.r)
     text = _one_shot(t, foe, list(names), list(pp))
     assert "ONE-SHOT: Zapdos" in text and "load_state(9)" in text and t.run.one_shot_saved == (145, (1, 95)), text
+    live.give_balls()
+    out = c._execute("flee_battle", "{}")                                            # asked straight from the hand-off: running would lose it for good
+    assert "Not fleeing" in out and live.r.detect_context().name == "IN_BATTLE" and live.r.read_enemy_lead().species_id == 145, out
 
 
 def test_articuno_quest_drops_the_b3f_boulders_stops_the_current_and_hands_over_the_fight(live):

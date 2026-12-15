@@ -102,7 +102,9 @@ class BattleMixin:
             # presses nothing, so the battle never moved. A name that isn't there gets the intro pressed through and one more look.
             wanted = name.lower().strip()
             choosing = (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE)        # already at a choice: the battler is current, press nothing
-            if wanted != "struggle" and wanted not in [m.lower() for m in move_names] and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in choosing:
+            unknown = wanted != "struggle" and wanted not in [m.lower() for m in move_names]
+            unread = guard and not self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER      # the catch guard judges this battle's numbers
+            if (unknown or unread) and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in choosing:
                 self._advance_dialog()
                 _ids, move_names, pp, dslot, dturns = self._active_moves_view()
         else:
@@ -357,6 +359,9 @@ class BattleMixin:
             return "Can't run from a trainer battle — win it or switch Pokémon."
         if not self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_SAFARI and self._battle_trapped():
             return self._trapped_message("run")
+        if not self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_SAFARI and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in (
+                Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE):
+            self._advance_dialog()           # the intro is still up: the foe's species reads as garbage, so a legendary would pass for an ordinary Pokémon and be run from
         if self._catch_kind() == "one_shot" and not self.nuzlocke:       # a legendary that is run from is gone for good; losing to it leaves it there
             foe = self.reader.read_enemy_lead()
             balls, key = self._ball_count(), (foe.personality, "flee")

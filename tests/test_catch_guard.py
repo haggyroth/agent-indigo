@@ -81,6 +81,7 @@ def _battle(hp=15, owned=False, balls=10, flags=0, thrown=0, species=145):
     c._wild_shiny = lambda: None
     c._battle_types = lambda: (("NOR",), ("ELE", "FLY"))
     c._battle_trapped = lambda: False
+    c._advance_dialog = lambda: ""                          # the battle is already at its menu
     c._ball_thrown_at = thrown
     return c
 
