@@ -10,7 +10,7 @@ Spec kinds in CURATED (an achievement is unlocked when ALL of its specs hold):
   ("flag", NAME|int)              a game flag is set            ("trainer", (NAME, ...))     any of these trainers is beaten
   ("beat", key)                   a story beat is done          ("badge", bit)               a gym badge
   ("item", NAME)                  a key item is in the bag      ("caught", NAME)             the species is caught (national dex number <= 251: internal id == national number)
-  ("caught_any", (NAME, ...))     any of these species is caught    ("dex_national", n)     at least n of the 386 national dex numbers are caught
+  ("caught_any", (NAME, ...))     any of these species is caught    ("dex_no_trade", n)     at least n species caught that this cartridge can register without an external trade (knowledge.dex_plan.trade_free_count)
   ("trainer_all", (NAME, ...))    every one of these trainers is beaten        ("var_is", (NAME, v))        a script var holds v       ("var_set", NAME)   it is not 0
   ("sweep_full", area)            trainers + item balls + one-time hidden items ("items_full", area)        item balls + one-time hidden items
   ("selphy", 1)                   Lady Selphy's request is fulfilled (a reward is set and nothing is asked for)
@@ -150,7 +150,7 @@ CURATED: dict[int, tuple] = {
     34802: (("stat", ("GAME_STAT_ENTERED_HOF", 2)),),                  # the Hall of Fame entered a second time
     34812: (("flag", "FLAG_HIDE_LOST_CAVE_SELPHY"),),                  # set by the 'take me home' scene in Lost Cave Room 10
     34808: (("caught_any", ("RAIKOU", "ENTEI", "SUICUNE")),),
-    34809: (("dex_national", 171),),
+    34809: (("dex_no_trade", 171),),
     541983: (("selphy", 1),),
     541986: (("var_set", "VAR_TRAINER_CARD_MON_ICON_1"),),                # UpdateTrainerCardPhotoIcons writes the party into these vars
     541989: (("stat", ("GAME_STAT_SLOT_JACKPOTS", 1)),),                 # the slot machine counts its 7-7-7 wins
@@ -164,7 +164,7 @@ BERRY_FOREST_ACHIEVEMENT, BERRY_FOREST = 541972, (1, 109)
 _RENEWABLE = "its hidden items that respawn may count too; the check reads the one-time ones"
 PARTIAL = {
     541988: "the 15 one-time tutors; whether a Sevii starter-move tutor counts too is not published",
-    34809: "171 caught is necessary, but trades and the FireRed exclusives count towards the Pokédex yet not towards the achievement",
+    34809: "a Hitmon or Eevee traded in before this journal began cannot be told from a bred one, and the site's own test for a trade is not published",
 }
 for _area_ach in (541950, 541968, 541971, 541976, 541978, 541979, 541980):          # the areas that hold renewable hidden items
     PARTIAL[_area_ach] = _RENEWABLE
@@ -252,8 +252,8 @@ def main():
                 rows.append(("caught", num(species, "SPECIES_" + a, "species")))
             elif kind == "caught_any":
                 rows.append(("caught_any", tuple(num(species, "SPECIES_" + n, "species") for n in a)))
-            elif kind == "dex_national":
-                rows.append(("dex_national", a))
+            elif kind == "dex_no_trade":
+                rows.append((kind, a))
             elif kind == "stat":
                 rows.append(("stat", (num(stats, a[0], "game stat"), a[1])))
             elif kind in ("fame_full", "rematch_top"):

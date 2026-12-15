@@ -132,6 +132,10 @@ class LinkPartnerMixin:
         got = self.reader.read_party()[slot]
         if got.species_id != wanted:
             return f"The trade ran but slot {slot + 1} holds {got.species_name} now, not {SPECIES_NAMES[wanted].title()}."
+        brought = self.ltm.data.setdefault("partner_species", [])
+        if wanted not in brought:                             # the Pokédex keeps no origin: the achievement check reads this
+            brought.append(wanted)
+            self.ltm.save()
         return f"Traded {who} to the FireRed partner for {got.species_name} L{got.level} — {why(wanted)}. {who} stays with the partner."
 
     def _reach_cable_counter(self, tool: str) -> str:

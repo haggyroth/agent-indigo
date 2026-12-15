@@ -70,7 +70,7 @@ CHECKS: dict[int, tuple] = {
     34805: (('caught', 145),),
     34804: (('caught', 146),),
     34808: (('caught_any', (243, 244, 245)),),
-    34809: (('dex_national', 171),),
+    34809: (('dex_no_trade', 171),),
     541905: (('flag', 585),),
     541911: (('flag', 589),),
     541912: (('flag', 584),),
@@ -134,7 +134,7 @@ CHECKS: dict[int, tuple] = {
 
 # achievement id -> why the check can be true before the achievement unlocks
 PARTIAL: dict[int, str] = {
-    34809: '171 caught is necessary, but trades and the FireRed exclusives count towards the Pokédex yet not towards the achievement',
+    34809: "a Hitmon or Eevee traded in before this journal began cannot be told from a bred one, and the site's own test for a trade is not published",
     541950: 'its hidden items that respawn may count too; the check reads the one-time ones',
     541968: 'its hidden items that respawn may count too; the check reads the one-time ones',
     541971: 'its hidden items that respawn may count too; the check reads the one-time ones',

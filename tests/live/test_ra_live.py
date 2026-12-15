@@ -68,7 +68,7 @@ def test_the_game_stat_and_national_dex_readers_and_the_new_checks_on_real_fixtu
     assert live.r.read_game_stat(Addr.GAME_STAT_ENTERED_HOF) == 0
     live.load("post_hof")                                                # the Hall of Fame entered once
     assert live.r.read_game_stat(Addr.GAME_STAT_ENTERED_HOF) == 1
-    assert live.r.read_dex_owned_count_national() == live.r.read_pokedex()[0]          # 21 caught: all Kanto, none of Johto's
+    assert len(live.r.read_dex_national_ids()) == live.r.read_pokedex()[0]          # 21 caught: all Kanto, none of Johto's
     assert live.r.read_dex_owned_national(243) is False                  # no Raikou
     st = _states(live)
     assert st[34797] == "yes"                                            # champion once ...

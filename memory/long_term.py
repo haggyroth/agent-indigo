@@ -27,6 +27,7 @@ DEFAULTS = {
     "hidden_taken": [],   # "bank/id/x/y" hidden-item tiles already searched (overworld._pick_hidden_here)
     "pc_visited": [],     # "bank,id" towns whose Pokémon Center was visited on first arrival (nav._maybe_visit_new_town)
     "model_milestones": [],  # milestones the MODEL recorded by hand (record_milestone), not derived from the game — startup drops any the cartridge contradicts (#379)
+    "partner_species": [],    # national numbers link_trade brought in: the Pokédex keeps no origin, and "Gotta Catch 'em All" asks for no external trades
     "dex_owned": 0,       # Kanto species caught as last read (the eval goals and the scorecard read the journal, not the emulator)
     "achievements": 0,    # RetroAchievements of the LeafGreen set unlocked as last read ('yes' only — knowledge/ra_progress.py; local tracking, #358)
     "achievement_points": 0,   # their points (of 781)

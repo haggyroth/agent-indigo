@@ -707,14 +707,6 @@ class LeafGreenReader:
         n = number - 1
         return bool(self.client.read8(sb2 + Addr.DEX_OWNED_OFFSET + (n >> 3)) >> (n & 7) & 1)
 
-    def read_dex_owned_count_national(self) -> int | None:
-        """How many of the 386 national dex numbers are registered as CAUGHT (None when unreadable)."""
-        sb2 = self.client.read32(Addr.SAVEBLOCK2_PTR)
-        if not self._valid_ewram_ptr(sb2):
-            return None
-        raw = self.client.read_range(sb2 + Addr.DEX_OWNED_OFFSET, 49)                # 386 bits = 48 bytes + 2 bits
-        return sum(bin(b).count("1") for b in raw[:48]) + bin(raw[48] & 0x03).count("1")
-
     def read_game_stat(self, index: int) -> int | None:
         """gSaveBlock1.gameStats[index] (constants/game_stat.h; XOR'd with the encryption key like money). None when unreadable."""
         sb1 = self.client.read32(Addr.SAVEBLOCK1_PTR)

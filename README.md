@@ -101,7 +101,7 @@ A cloud model spends real money: set `MAX_LLM_CALLS` / `TOKEN_BUDGET` first ([mo
 | Mode | What it is |
 |---|---|
 | `hall_of_fame` (default) | The story, start to the Hall of Fame |
-| `completionist` | Keeps playing until all 151 are caught (171 nationally), every side quest and area is done and every achievement that does not hang on luck is earned. On the way, one to-do list (`quest('todo')`: areas, catches, quests, achievements and what moving on would lose), and a Gym's trainers are fought before its Leader |
+| `completionist` | Keeps playing until all 151 are caught (171 nationally), every side quest and area is done and every achievement is earned except those that hang on luck and two that need breeding or friendship. On the way, one to-do list (`quest('todo')`: areas, catches, quests, achievements and what moving on would lose), and a Gym's trainers are fought before its Leader |
 | `nuzlocke` | The story under Nuzlocke rules, **enforced by the harness**: one catch per area, a fainted Pokémon is dead, every catch is nicknamed, a blackout ends the run, no save states. The battle decisions stay the model's |
 
 ```sh

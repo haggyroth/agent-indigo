@@ -7,7 +7,7 @@ from knowledge.ra_set import ACHIEVEMENTS
 from knowledge.area_sweeps import AREAS
 from knowledge.story_beats import BY_KEY
 
-KINDS = {"flag", "trainer", "item", "caught", "caught_any", "dex_national", "stat", "fame_full", "rematch_top", "sweep", "sweep_trainers", "sweep_items", "sweep_full", "items_full", "beat", "badge", "tower",
+KINDS = {"flag", "trainer", "item", "caught", "caught_any", "dex_no_trade", "stat", "fame_full", "rematch_top", "sweep", "sweep_trainers", "sweep_items", "sweep_full", "items_full", "beat", "badge", "tower",
          "trainer_all", "var_is", "var_set", "selphy"}
 
 
@@ -48,7 +48,7 @@ def test_every_spec_is_well_formed_and_points_at_something_real():
                 assert value <= 251                                          # internal species id == national dex number up to 251
             if kind == "caught_any":
                 assert value and all(1 <= n <= 251 for n in value)
-            if kind == "dex_national":
+            if kind == "dex_no_trade":
                 assert 1 <= value <= 386
             if kind == "stat":
                 assert 0 <= value[0] < 64 and value[1] >= 1
@@ -126,7 +126,7 @@ def test_the_achievement_line_names_at_most_three_unlocks():
 
 def _reader(**kw):
     from types import SimpleNamespace
-    base = dict(read_flag=lambda n: False, read_key_items=lambda: [], read_badges=lambda: (0, 0), read_dex_owned_national=lambda n: False, read_dex_owned_count_national=lambda: 0,
+    base = dict(read_flag=lambda n: False, read_key_items=lambda: [], read_badges=lambda: (0, 0), read_dex_owned_national=lambda n: False,
                 read_game_stat=lambda i: 0, read_fame_checker=lambda: {i: set() for i in range(16)}, read_trainer_tower=lambda: [{"prize": False}] * 4)
     base.update(kw)
     return SimpleNamespace(**base)
@@ -138,12 +138,10 @@ def test_the_new_check_kinds_read_the_game():
     from agent import ra
     ltm = SimpleNamespace(data={"milestones": []})
     check = ra.make_check(_reader(), ltm)
-    assert not check(("stat", (10, 2))) and not check(("caught_any", (243, 244, 245))) and not check(("dex_national", 171)) and not check(("fame_full", 1))
+    assert not check(("stat", (10, 2))) and not check(("caught_any", (243, 244, 245))) and not check(("fame_full", 1))
     assert ra.make_check(_reader(read_game_stat=lambda i: 2 if i == 10 else 0), ltm)(("stat", (10, 2)))
     assert not ra.make_check(_reader(read_game_stat=lambda i: 1), ltm)(("stat", (10, 2)))                    # one Hall of Fame entry is not two
     assert ra.make_check(_reader(read_dex_owned_national=lambda n: n == 244), ltm)(("caught_any", (243, 244, 245)))     # Entei alone is enough
-    assert ra.make_check(_reader(read_dex_owned_count_national=lambda: 171), ltm)(("dex_national", 171))
-    assert not ra.make_check(_reader(read_dex_owned_count_national=lambda: 170), ltm)(("dex_national", 171))
     full = {i: set(range(6)) for i in range(16)}
     assert ra.make_check(_reader(read_fame_checker=lambda: full), ltm)(("fame_full", 1))
     assert not ra.make_check(_reader(read_fame_checker=lambda: {**full, 7: {0, 1, 2, 3, 4}}), ltm)(("fame_full", 1))     # one flavor text short
@@ -158,3 +156,18 @@ def test_rematch_top_needs_every_ladder_at_the_top():
     assert not ra.make_check(_reader(), ltm)(("rematch_top", 1))                                              # nothing beaten
     every_flag = lambda n: True                                                                                # noqa: E731
     assert ra.make_check(_reader(read_flag=every_flag), ltm)(("rematch_top", 1)) == (rematches.status(every_flag)["at_top"] == len(rematches.REMATCHES))
+
+
+def test_gotta_catch_em_all_ignores_what_only_a_trade_brings():
+    from knowledge.obtainable import NO_TRADE
+    spec = ("dex_no_trade", 171)
+    assert CHECKS[34809] == (spec,)
+    from types import SimpleNamespace
+
+    from agent import ra
+    ltm = SimpleNamespace(data={})
+    assert ra.make_check(_reader(read_dex_national_ids=lambda: set(NO_TRADE)), ltm)(spec)
+    short = set(NO_TRADE) - {172, 173}
+    assert not ra.make_check(_reader(read_dex_national_ids=lambda: short | {65, 125, 151}), ltm)(spec)     # partner species never make up the difference
+    brought = SimpleNamespace(data={"partner_species": [133]})
+    assert not ra.make_check(_reader(read_dex_national_ids=lambda: set(NO_TRADE)), brought)(spec)
