@@ -333,6 +333,25 @@ class BattleMixin:
             log_once("battle._battle_trapped", "battle._battle_trapped: tolerated failure (continuing with a default)")
             return False
 
+    def _escape_blocker(self) -> str:
+        """'' when Run can work, else why not: the foe's Shadow Tag / Arena Trap / Magnet Pull (knowledge.run_away). Run into one failed every
+        turn, and the answer "try again" kept the model (and go_to's own flee) pressing it for ever."""
+        from game.constants import Addr
+        from knowledge.run_away import escape_refusal, trapping_ability
+        try:
+            foe, me = self.reader.read_battler(1), self.reader.read_battler(0)
+            if not foe or not me:
+                return ""
+            mine, _theirs = self._battle_types()
+            ability = trapping_ability(foe["ability"], me["ability"], mine, self.mgba.read16(Addr.BATTLE_MON0_SPECIES + 0x2E))
+            if not ability:
+                return ""
+            en = self.reader.read_enemy_lead()
+            return escape_refusal(ability, (en.species_name if en and en.species_id else "the foe") or "the foe")
+        except Exception:
+            log_once("battle._escape_blocker", "battle._escape_blocker: tolerated failure (running as before)")
+            return ""
+
     def _trapped_message(self, what: str) -> str:
         v = {}
         try:
@@ -362,6 +381,9 @@ class BattleMixin:
         if not self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_SAFARI and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in (
                 Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE):
             self._advance_dialog()           # the intro is still up: the foe's species reads as garbage, so a legendary would pass for an ordinary Pokémon and be run from
+        held = None if self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_SAFARI else self._escape_blocker()
+        if held:
+            return held
         if self._catch_kind() == "one_shot" and not self.nuzlocke:       # a legendary that is run from is gone for good; losing to it leaves it there
             foe = self.reader.read_enemy_lead()
             balls, key = self._ball_count(), (foe.personality, "flee")

@@ -481,7 +481,11 @@ class NavMixin:
                 # rather than reporting the target unreachable forever.
                 trees = self._cut_tree_tiles(w, h)
                 rocks = self._rock_tiles(w, h)
-                if (not self._surfing() and not surf_tried and not self._surf_search and self._can_surf()):
+                # A way over dry land exists once the NPCs are ignored: the thing in the way is a person, not water. Surfing off to a far shore for it walked Route 13 to its east end and back
+                # (one trainer stood in the corridor to the west edge); the NPC is dealt with below instead.
+                land_open = find_path((px, py), (tx, ty), lambda x, y: (x, y) == (tx, ty) or (grid[y][x] and (x, y) not in avoid), w, h,
+                                      ledge=_ledge, edge_ok=edge_ok) is not None
+                if (not self._surfing() and not surf_tried and not self._surf_search and self._can_surf() and not land_open):
                     surf_tried = True
                     sg, _w, _h = self.tilemap.passable_grid(surf=True)
                     # the goal itself is allowed, as on land: a door sits on a wall tile (Selphy's house, across the water from the resort's shore)
