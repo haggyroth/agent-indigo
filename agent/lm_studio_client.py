@@ -29,6 +29,7 @@ from agent.skills.tutor import TutorMixin
 from agent.skills.gymquest import GymQuestMixin
 from agent.skills.legends import LegendsMixin
 from agent.skills.gifts import GiftsMixin
+from agent.skills.hunt import HuntMixin
 from agent.skills.long_tail import LongTailMixin
 from agent.skills.newgame import NewGameMixin
 from agent.skills.services import ServicesMixin
@@ -68,7 +69,7 @@ if TYPE_CHECKING:
     from game.mgba_core import NativeMGBAClient
 
 
-class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin, LinkPartnerMixin, LeagueMixin, FishingMixin, BikeMixin, TutorMixin, GymQuestMixin, LegendsMixin, NewGameMixin, ServicesMixin, GameCornerMixin, PCMixin, PartyMixin, QuestMixin, LongTailMixin, GiftsMixin, TrainerTowerMixin, FerryMixin, SeviiMixin, SafariMixin, FossilMixin, TradeMixin, FameMixin, RematchMixin, HideoutMixin, ErrandsMixin, TowerMixin, MansionMixin, SilphMixin, VictoryMixin, GymPuzzleMixin, NavMixin, OverworldMixin, BattleMixin, MoveLearnMixin, EvolutionMixin, MenuMixin, FieldItemMixin, HMMixin, TMHMMixin):
+class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin, LinkPartnerMixin, LeagueMixin, FishingMixin, BikeMixin, TutorMixin, GymQuestMixin, LegendsMixin, NewGameMixin, ServicesMixin, GameCornerMixin, PCMixin, PartyMixin, QuestMixin, LongTailMixin, GiftsMixin, HuntMixin, TrainerTowerMixin, FerryMixin, SeviiMixin, SafariMixin, FossilMixin, TradeMixin, FameMixin, RematchMixin, HideoutMixin, ErrandsMixin, TowerMixin, MansionMixin, SilphMixin, VictoryMixin, GymPuzzleMixin, NavMixin, OverworldMixin, BattleMixin, MoveLearnMixin, EvolutionMixin, MenuMixin, FieldItemMixin, HMMixin, TMHMMixin):
 
     def __init__(self, mgba: "NativeMGBAClient", reader: LeafGreenReader, ltm: LongTermMemory):
         self.llm    = OpenAI(base_url=LLM_BASE_URL, api_key=LLM_API_KEY)
@@ -666,7 +667,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
             case "grind":
                 ab = args.get("auto_battles")              # None = not given: balancing sessions default to autopilot
                 return self._grind(int(args.get("level", 0) or 0), bool(args.get("catch", True)),
-                                   None if ab is None else int(ab or 0))
+                                   None if ab is None else int(ab or 0), str(args.get("pokemon") or ""))
             case "train_party":
                 return self._train_party()
             case "read_game_state":

@@ -21,7 +21,7 @@ The table below is generated from `agent/tools.py` — run `python tools/gen_too
 | `give_item` | overworld | item, pokemon | Make a party Pokémon HOLD a Bag item (Leftovers, Exp. |
 | `pick_up_items` | overworld | — | Collect the item balls on this map (see 'Items on the ground:' in the observation). |
 | `use_move` | battle | move | Use one of your active Pokémon's moves by name (the 'Your moves' list). |
-| `grind` | overworld | level?, catch?, auto_battles? | Level up on wild Pokémon in tall grass (or the Mansion floor). |
+| `grind` | overworld | level?, pokemon?, catch?, auto_battles? | Level up on wild Pokémon in tall grass (or the Mansion floor), on a route that fits the trainee. |
 | `quest` | overworld | name?, auto_trainers? | The story, start to Elite Four.  quest() lists every beat: ✔ done / ▶ next / … blocked. |
 | `inspect_pokemon` | battle + overworld | pokemon | Look closely at ONE Pokémon: real stats, IVs, EVs, nature, Hidden Power and a quality grade for what its species is used for, compared with your team. |
 | `team_report` | battle + overworld | — | Read-only team analysis: the types your KNOWN moves hit super effectively, shared weaknesses, who can carry each HM, whether the team answers the NEXT gym and — if not — what to catch and where (or which PC Pokémon to swap in with pc). |

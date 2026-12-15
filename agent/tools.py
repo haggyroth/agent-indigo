@@ -153,23 +153,21 @@ TOOLS = [
     }},
     {"type": "function", "function": {
         "name": "grind",
-        "description": "Level up on wild Pokémon in tall grass (or the Mansion floor). It walks to a route whose wild levels fit the "
-                       "Pokémon being trained; each wild encounter then ENDS the call — you fight it, then call "
-                       "grind again (the session persists). grind(level=13) raises your best Pokémon to L13; grind() "
-                       "with no level BALANCES the team up to a floor fixed at the start (best − 7, capped at the "
-                       "next gym's level): the weakest member leads and the ACE IS BENCHED. It "
-                       "heals itself at a Center when HP/PP run low and stops with a diagnosis if the ace is taking "
-                       "the XP. Boring wild fights autopilot (balancing mode: 12 per call; auto_battles=N overrides).",
+        "description": "Level up on wild Pokémon in tall grass (or the Mansion floor), on a route that fits the trainee. Each wild "
+                       "encounter ENDS the call — fight it, then call grind again (the session persists). grind(level=13) raises your "
+                       "best Pokémon; grind() BALANCES the team to a floor (best − 7, capped at the next gym's level), the weakest "
+                       "leading and the ACE BENCHED; grind(pokemon='Abra') trains that one (to level=, else its next evolution). "
+                       "Heals at a Center when HP/PP run low; stops if the ace takes the XP. Balancing autopilots 12 boring fights "
+                       "per call (auto_battles=N overrides).",
         "parameters": {"type": "object", "properties": {
             "level": {"type": "integer",
-                      "description": "target level for your BEST Pokémon, e.g. 13. Omit (or 0) to balance the whole team."},
+                      "description": "target level, e.g. 13. Omit (or 0) to balance the team."},
+            "pokemon": {"type": "string",
+                        "description": "train this one (species, nickname or slot)."},
             "catch": {"type": "boolean",
-                      "description": "point out wild Pokémon worth a ball (default true) and never autopilot "
-                                     "them. Pass false to only fight."},
+                      "description": "point out wild Pokémon worth a ball and never autopilot them (default true)."},
             "auto_battles": {"type": "integer", "minimum": 0, "maximum": 50,
-                             "description": "autopilot this many boring wild fights before handing "
-                                            "encounters to you (default: 12 when balancing the team, 0 when "
-                                            "grinding to a level; 0 = you play every one)."},
+                             "description": "boring wild fights to autopilot (default 12 balancing, else 0 = you play each)."},
         }, "required": []},
     }},
     {"type": "function", "function": {
@@ -178,7 +176,7 @@ TOOLS = [
                        "its script when it has one (ss_ticket, cut, coin_case, rocket_hideout = the Silph Scope, tea, surf, strength) "
                        "or prints the plan (pokemon_tower, poke_flute, snorlax, silph_co, pokemon_mansion, the gyms…). A wild "
                        "Pokémon or trainer on the way ENDS the call — play it, then call quest again to resume. "
-                       "auto_trainers=true fights the trainers on the way for you.",
+                       "auto_trainers=true fights the trainers on the way for you. quest('hunt <species>') finds a wild one.",
         "parameters": {"type": "object", "properties": {
             "name": {"type": "string", "description": "a beat from the list (e.g. rocket_hideout, pokemon_tower, silph_co); omit to list them"},
             "auto_trainers": {"type": "boolean",
