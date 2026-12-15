@@ -7,6 +7,7 @@ Exit status: 0 nothing failed · 1 a scenario FAILED · 2 usage error (unknown s
 that would not load, emulator unavailable, goal already met at the start) or nothing ran.
 """
 import argparse
+import signal
 import sys
 
 from evals.scenarios import SCENARIOS, by_name
@@ -24,6 +25,19 @@ def main() -> None:
     ap.add_argument("--verbose", "-v", action="store_true",
                     help="stream the per-tick agent output (default: quiet)")
     args = ap.parse_args()
+    # Line-buffered output: with stdout redirected to a file Python block-buffers it, and a killed run lost everything it had printed.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(line_buffering=True)
+        except (AttributeError, ValueError):
+            pass
+
+    def _terminated(signum, frame):                    # a kill / the app's Stop button ends the episode like Ctrl-C does: the run log and scorecard are written
+        raise KeyboardInterrupt
+    try:
+        signal.signal(signal.SIGTERM, _terminated)
+    except (ValueError, OSError):
+        pass
 
     if args.list:
         for sc in SCENARIOS:

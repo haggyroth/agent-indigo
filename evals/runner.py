@@ -79,14 +79,25 @@ def _run(sc: Scenario, rt, agent, verbose: bool, trial: int) -> dict:
     # Always bound the wall-clock so an unattended eval can't run away (an 11-hour
     # run happened when a local model degraded). Scenarios may set a tighter cap.
     wall = sc.max_wall_s or DEFAULT_EVAL_WALL_S
+    from evals.provenance import provenance
+    from memory.run_log import RunLog
+    # The same per-run trace a real run keeps (run.jsonl: every tool call with its result, map, position and presses, every LLM round, every game event; meta.json;
+    # checkpoint states). An eval used to keep only its scorecard, so a run that looped or jittered could not be looked at afterwards.
+    # Read it with:  python -m tools.analyze_run <the directory printed below>
+    rlog = RunLog(EVAL_DIR / "runs", stamp=f"{datetime.now():%Y%m%d-%H%M%S}-{sc.name}" + (f"-t{trial}" if trial > 1 else ""))
+    prov = provenance(sc)
+    rlog.write_meta(scenario=sc.name, trial=trial, goal=sc.goal.desc, max_steps=sc.max_steps, max_wall_s=wall, run_mode=sc.run_mode, xfail=sc.xfail,
+                    start_state=sc.start_state or "", start_save=sc.start_save or "", started=time.strftime("%Y-%m-%d %H:%M:%S"), **prov)
+    console.print(f"  [cyan]Run log: {rlog.dir}[/]  (python -m tools.analyze_run {rlog.dir})")
     t0 = time.time()
-    result = agent.run_episode(rt, goal=sc.goal, goal_desc=sc.goal.desc,
-                               max_steps=sc.max_steps, max_wall_s=wall, verbose=verbose)
+    try:
+        result = agent.run_episode(rt, goal=sc.goal, goal_desc=sc.goal.desc, max_steps=sc.max_steps, max_wall_s=wall, verbose=verbose, run_log=rlog)
+    finally:
+        rlog.close()
     elapsed = round(time.time() - t0, 1)
 
     out = result.to_dict()
-    from evals.provenance import provenance
-    out.update(scenario=sc.name, elapsed_s=elapsed, xfail=sc.xfail, trial=trial, meta=provenance(sc))
+    out.update(scenario=sc.name, elapsed_s=elapsed, xfail=sc.xfail, trial=trial, meta=prov, run_log=str(rlog.dir))
     # An xfail scenario that fails is "expected"; if it unexpectedly passes, flag it.
     out["status"] = _status(result.passed, sc.xfail)
     console.print(f"  {result.summary()}  [{out['status']}]  ({elapsed}s)")
