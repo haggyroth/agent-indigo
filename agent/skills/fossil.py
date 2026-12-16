@@ -79,7 +79,7 @@ class FossilMixin:
                 return msg
             if not self._talk_scientist():
                 return f"Couldn't reach the Lab scientist — call {call} again."
-            if (handoff := self._fossil_dialogue(species if self._gift_nick_wanted(opts) else "")):
+            if self._fossil_dialogue(species if self._gift_nick_wanted(opts) else ""):
                 after = "" if key == requested else f"That one was already in the machine: call quest('fossil {requested}') afterwards for the other."
                 return self._gift_nick_handoff(species, f"Revived the {name}: " + ", ".join([*notes, f"got the {species} (L5)"]) + ".", after)
             if not flag(rev):
