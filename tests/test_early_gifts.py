@@ -43,11 +43,11 @@ def test_the_dojo_wants_tea_and_the_magikarp_wants_500_yen():
 def test_the_errands_pass_the_right_yes_no_answers_and_the_magikarp_notes_a_full_party():
     seen = []
     c = client(party=6)
-    c._gift_errand = lambda call, dest, dm, spots, flag, who, auto, answers=("yes",): (seen.append((dest, answers)), None)[1]
+    c._gift_errand = lambda call, dest, dm, spots, flag, who, auto, answers=("yes",), **_k: (seen.append((dest, answers)), None)[1]
     out = c._get_magikarp()
     assert seen == [("Route 4 Magikarp House", ("yes", "no"))] and "PC box" in out          # buy = YES, the nickname box = NO
     c = client(party=6)
-    c._gift_errand = lambda call, dest, dm, spots, flag, who, auto, answers=("yes",): (seen.append((who, answers)), None)[1]
+    c._gift_errand = lambda call, dest, dm, spots, flag, who, auto, answers=("yes",), **_k: (seen.append((who, answers)), None)[1]
     c.reader.read_flag = lambda f: f in {errands.FLAG_GOT_TEA, errands.FLAG_BEAT_KOICHI}          # Koichi already beaten: straight to the ball
     asked = c._get_hitmon()
     assert "Choose: quest('hitmon lee') or quest('hitmon chan')" in asked and not seen[-1][0].startswith("the Hit")      # the code never picks one of the two for the model

@@ -10,14 +10,9 @@ def test_quest_old_amber_takes_the_amber_through_the_second_door(live):
     live.patch_mon(0, moves=[19, 15, 0, 0], pps=[15, 30, 0, 0])                          # Fly + Cut (the Cascade Badge is set by fly_to)
     c = live.c
     assert not live.r.read_flag(0x25E)
-    out = ""
-    for _ in range(6):
-        out = c._execute("quest", json.dumps({"name": "old_amber", "auto_trainers": False}))
-        if live.r.read_flag(0x25E):
-            break
-        if live.r.detect_context().name == "IN_BATTLE":
-            c._flee_battle()
-    assert live.r.read_flag(0x25E), out
+    out = c._execute("quest", json.dumps({"name": "old_amber", "auto_trainers": False}))
+    assert live.r.read_flag(0x25E), out                       # ONE call: it used to stop beside the tree it had just cut, and a retry loop here hid that
     assert 0 < len(live.r.read_key_items())
     assert live.r.read_money() == 500, "the right half of the museum needs no ticket"
-    assert "already done" in c._execute("quest", json.dumps({"name": "old_amber"}))
+    again = c._execute("quest", json.dumps({"name": "old_amber"}))
+    assert "already done" in again and "quest('fossil amber')" in again

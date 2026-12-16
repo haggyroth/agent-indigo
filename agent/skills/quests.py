@@ -227,6 +227,8 @@ class QuestMixin:
             return self._dex_view()
         if str(name or "").strip().lower().startswith("sweep"):
             return self._sweep(str(name).strip()[5:].strip())
+        if (msg := self._gift_nick_open()):
+            return msg
         words = str(name or "").strip().lower().split()
         if words and words[0] in ("todo", "objectives", "checklist"):
             return self._todo(" ".join(words[1:]))
@@ -268,6 +270,10 @@ class QuestMixin:
             return f"No quest called {name!r}. " + sb.listing(status, ctx)
         rematch = beat.key == "elite_four" and self._league_rematch_open()           # the League after the Hall of Fame, with the Network Machine linked: the game reset it, the stronger teams wait
         if status.get(beat.key) == "done" and not (beat.key == "victory_road" and not self._plateau_side()) and not rematch:
+            if beat.key == "old_amber" and not self.reader.read_flag(0x2EE):      # FLAG_REVIVED_AMBER: the Amber alone is half the errand
+                return f"{beat.title}: already done. It has not been revived yet: quest('fossil amber') brings back the Aerodactyl."
+            if beat.key == "mt_moon_fossil" and not (self.reader.read_flag(0x2ED) or self.reader.read_flag(0x2EC)):      # FLAG_REVIVED_HELIX / _DOME
+                return f"{beat.title}: already done. It has not been revived yet: quest('fossil') takes it to the Cinnabar Lab."
             return f"{beat.title}: already done."              # Victory Road is "done" once the Plateau was visited, but from inside the cave / south of it the quest is still the way through (the boulders reset)
         if not beat.driver:
             return "No script for this one yet — here is the plan:\n" + sb.plan(beat, status)

@@ -172,6 +172,8 @@ def test_answer_yes_to_bills_one_island_invitation_is_turned_into_no():
     from agent.skills.menu import MenuMixin
 
     class Host(MenuMixin):
+        _gift_nick = None
+
         def __init__(self, pending):
             self.pending, self.said = pending, []
 

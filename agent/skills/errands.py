@@ -90,10 +90,13 @@ class ErrandsMixin:
                 "drinks it and lets you into Saffron City. Silph Co. (quest('silph_co')) is the next story step there.")
 
     def _gift_errand(self, call: str, dest: str, dest_map: tuple, spots, flag: int, who: str, auto_trainers: bool,
-                     answers: tuple = ("yes",)) -> str | None:
+                     answers: tuple = ("yes",), gift: tuple = ()) -> str | None:
         """Travel to `dest`, talk to `who` and run the dialogue until `flag` is set. `answers` are the Yes/No answers in the order the boxes come (the last one
-        repeats): a purchase wants YES, the 'give it a nickname?' that follows a gift Pokémon wants NO. A trainer who fights first hands the battle back.
+        repeats): a purchase wants YES, the 'give it a nickname?' that follows a gift Pokémon wants NO. With `gift` = (species, what to say), that last box is the
+        model's instead: the errand stops there and returns the hand-off (unless the call said nonick). A trainer who fights first hands the battle back.
         None = the gift is in the bag; else the message to return."""
+        by_model = bool(gift) and self._gift_nick_wanted()
+        owned = self._owned_count() if by_model else 0
         for _ in range(10):
             if tuple(self.reader.read_current_map()) == dest_map:
                 break
@@ -115,7 +118,11 @@ class ErrandsMixin:
                 return b
             asked = 0
             for step in range(160):                  # one press at a time, so no Yes/No box is ever answered by a press meant to advance text
+                naming = by_model and self._owned_count() > owned        # it has been given, so the next box is the nickname question (counting boxes is not enough: a text press can answer one)
+                if naming and self._gift_nick_up():
+                    return self._gift_nick_handoff(*gift)
                 choosing = self._menus.choice_live()
+                want = answers[min(asked, len(answers) - 1 if naming or not by_model else max(0, len(answers) - 2))]       # until the gift arrives, the NO is not due
                 if not choosing and self.reader.detect_context() == GameContext.OVERWORLD:
                     if self.reader.read_flag(flag):
                         break                        # (some scripts set the flag BEFORE they ask about a nickname: wait for the field, not the flag)
@@ -123,10 +130,15 @@ class ErrandsMixin:
                         break
                     self.mgba.tick(10)
                 elif choosing:
-                    self._menus.answer_prompt(answers[min(asked, len(answers) - 1)])
+                    if naming:                                           # the box came up between the two probes
+                        return self._gift_nick_handoff(*gift)
+                    self._menus.answer_prompt(want)
                     asked += 1
                     self.mgba.tick(30)
-                elif answers[min(asked, len(answers) - 1)] == "no":
+                elif naming:
+                    self.mgba.tap("A")               # A never declines: if the box appears under it the naming screen opens, and that is handed over too
+                    self.mgba.tick(20)
+                elif want == "no":
                     self.mgba.tap("B")               # B advances text and says NO to a box that appears under it: A there typed "AAAAAAAA" as a nickname (watched run)
                     self.mgba.tick(20)
                 else:
@@ -228,7 +240,8 @@ class ErrandsMixin:
         if not self.reader.read_flag(FLAG_BEAT_KOICHI):                               # the Dojo's master: a trainer battle, then the balls behind him are free
             if (msg := self._gift_errand(call, "Saffron Dojo", SAFFRON_DOJO, KOICHI_SPOTS, FLAG_BEAT_KOICHI, "Master Koichi", auto_trainers)):
                 return msg
-        if (msg := self._gift_errand(call, "Saffron Dojo", SAFFRON_DOJO, HITMON_SPOTS[pick], FLAG_GOT_HITMON, f"the {name} ball", auto_trainers, ("yes", "no"))):
+        if (msg := self._gift_errand(call, "Saffron Dojo", SAFFRON_DOJO, HITMON_SPOTS[pick], FLAG_GOT_HITMON, f"the {name} ball", auto_trainers, ("yes", "no"),
+                                     gift=(name, f"Took {name} from the Dojo ({where}; the other one is gone: a one-time choice). It is L25."))):
             return msg
         return f"Took {name} from the Dojo ({where}; the other one is gone: a one-time choice). It is L25."
 
@@ -240,7 +253,8 @@ class ErrandsMixin:
         if self.reader.detect_context() == GameContext.IN_BATTLE:
             return "You're in a battle — finish it first."
         full = len(self.reader.read_party()) >= 6
-        if (msg := self._gift_errand(call, "map:10,11", CELADON_ROOF_ROOM, EEVEE_SPOTS, FLAG_GOT_EEVEE, "the Eevee ball", auto_trainers, ("no",))):
+        if (msg := self._gift_errand(call, "map:10,11", CELADON_ROOF_ROOM, EEVEE_SPOTS, FLAG_GOT_EEVEE, "the Eevee ball", auto_trainers, ("no",),
+                                     gift=("Eevee", "Took the Eevee from the roof room (L25)."))):
             return msg
         where = "it went to the PC box (your party is full): pc('swap')" if full else "it joined your party"
         return (f"Took the Eevee from the roof room ({where}). It is L25; a Water / Thunder / Fire Stone evolves it into Vaporeon / Jolteon / Flareon "
@@ -250,7 +264,7 @@ class ErrandsMixin:
         """quest('old_amber'): the scientist in the Pewter Museum's far room gives the Old Amber free (FLAG_GOT_OLD_AMBER 0x25E, key item 'Old Amber'); the museum's second door (Pewter City (25,4)) leads straight to him — no ticket (the ¥50 counter guards only the left half)."""
         call = "quest('old_amber')"
         if self.reader.read_flag(FLAG_GOT_OLD_AMBER):
-            return "You already took the Old Amber — the Cinnabar Pokémon Lab revives it into an Aerodactyl (L5) once you own the Secret Key chain (quest('pokemon_mansion'))."
+            return "You already took the Old Amber — quest('fossil amber') has the Cinnabar Pokémon Lab revive it into an Aerodactyl (L5)."
         if self.reader.detect_context() == GameContext.IN_BATTLE:
             return "You're in a battle — finish it first."
         # The scientist stands in the museum's RIGHT half, reached by the building's second door (Pewter City (25,4) -> warp 3); the left door (17,6) only leads to the ticket counter and the fossils.
@@ -268,8 +282,7 @@ class ErrandsMixin:
                 return f"Couldn't get through the Pewter Museum's second door (Pewter City (25,4)) — call {call} again."
         if (msg := self._gift_errand(call, "map:6,0", PEWTER_MUSEUM_1F, OLD_AMBER_SPOTS, FLAG_GOT_OLD_AMBER, "the Old Amber scientist", auto_trainers, ("yes",))):
             return msg
-        return ("Took the Old Amber from the Pewter Museum. The Cinnabar Pokémon Lab revives it into an Aerodactyl (L5) — the Lab's fossil machine needs the Secret Key "
-                "(quest('pokemon_mansion')); a Helix or Dome Fossil from Mt. Moon is the either-or alternative.")
+        return "Took the Old Amber from the Pewter Museum. Next: quest('fossil amber') takes it to the Cinnabar Pokémon Lab and brings back an Aerodactyl (L5)."
 
     def _mt_moon_choice(self) -> str:
         """'dome' / 'helix' from the quest words ('' when none was given): a one-time either-or, so the MODEL decides."""
@@ -294,7 +307,7 @@ class ErrandsMixin:
         name = {"dome": "Dome Fossil", "helix": "Helix Fossil"}[pick]
         if (msg := self._gift_errand(call, "map:1,3", MT_MOON_B2F, MT_MOON_FOSSIL_SPOTS[pick], FLAG_GOT_MT_MOON_FOSSIL, f"the {name}", auto_trainers, ("yes",))):
             return msg
-        return f"Took the {name} from Mt. Moon (the other one went to the Super Nerd). The Cinnabar Pokémon Lab revives it (quest('fossil')) — it needs the Secret Key chain to get in."
+        return f"Took the {name} from Mt. Moon (the other one went to the Super Nerd). The Cinnabar Pokémon Lab revives it: quest('fossil')."
 
     def _get_magikarp(self, auto_trainers: bool = False) -> str:
         call = "quest('magikarp')"
@@ -305,10 +318,10 @@ class ErrandsMixin:
         if self.reader.read_money() < MAGIKARP_PRICE:
             return f"The Magikarp costs ¥{MAGIKARP_PRICE} and you have ¥{self.reader.read_money()}."
         full = len(self.reader.read_party()) >= 6
-        if (msg := self._gift_errand(call, "Route 4 Magikarp House", ROUTE4_CENTER, SALESMAN_SPOTS, FLAG_BOUGHT_MAGIKARP, "the Magikarp salesman", auto_trainers,
-                                     ("yes", "no"))):
-            return msg
         where = "it went to the PC box (your party was full)" if full else "it joined your party"
+        if (msg := self._gift_errand(call, "Route 4 Magikarp House", ROUTE4_CENTER, SALESMAN_SPOTS, FLAG_BOUGHT_MAGIKARP, "the Magikarp salesman", auto_trainers,
+                                     ("yes", "no"), gift=("Magikarp", f"Bought a L5 Magikarp for ¥500; {where}."))):
+            return msg
         return f"Bought a L5 Magikarp for ¥500; {where}. It is weak until L20 (Gyarados): grind() balances it, or leave it in the PC."
 
     def _aide_reward(self, call: str, label: str, dest: str, dest_map: tuple, spots, flag: int, needed: int, who: str, auto_trainers: bool) -> str | None:

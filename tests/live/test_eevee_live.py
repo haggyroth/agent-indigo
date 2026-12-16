@@ -10,7 +10,7 @@ def test_quest_eevee_walks_to_the_roof_room_and_takes_the_eevee(live):
     before = len(live.r.read_party())
     out = ""
     for _ in range(6):
-        out = c._execute("quest", json.dumps({"name": "eevee", "auto_trainers": False}))
+        out = c._execute("quest", json.dumps({"name": "eevee nonick", "auto_trainers": False}))
         if live.r.read_flag(0x263) or live.r.detect_context().name == "IN_BATTLE":
             if live.r.detect_context().name == "IN_BATTLE":
                 c._flee_battle()

@@ -790,11 +790,12 @@ def test_game_corner_prizes_coins_and_the_coin_case(live):
     assert out.startswith("Exchanged 4000 coins for TM24 Thunderbolt"), out
     assert dict(live.r.read_tmhm_pocket()).get(312) == had + 1 and live.r.read_coins() == 100
     assert live.r.detect_context() == GameContext.OVERWORLD
-    # a Pokémon prize goes to the party (or the PC) without a nickname detour
+    # a Pokémon prize stops at its nickname question; NO keeps the species name and hands the field back
     live.set_coins(200)
     n0 = len(live.r.read_party())
     out = live.c._execute("shop", json.dumps({"item": "Abra"}))
-    assert out.startswith("Exchanged 120 coins for Abra (L7)"), out
+    assert out.startswith("Exchanged 120 coins for Abra (L7)") and "answer_prompt('no')" in out, out
+    assert live.c._execute("answer_prompt", json.dumps({"answer": "no"})).startswith("Kept the name ABRA")
     assert len(live.r.read_party()) == n0 + 1 and live.r.read_coins() == 80
     assert live.r.detect_context() == GameContext.OVERWORLD
 
@@ -1611,14 +1612,14 @@ def test_early_gift_quests_dig_hitmon_and_magikarp(live):
     live.patch_mon(0, moves=[75, 15, 33, 22], pps=[25, 30, 35, 25])
     assert "Choose: quest('hitmon lee') or quest('hitmon chan')" in c._execute("quest", json.dumps({"name": "hitmon"}))      # the code never picks for the model
     assert not live.r.read_flag(0x278)
-    out = run("hitmon chan", 0x278, 10)
+    out = run("hitmon chan nonick", 0x278, 10)
     assert live.r.read_flag(0x278) and "Hitmonchan" in out, out
     assert set(live.nicknames_of(107)) == {"HITMONCHAN"}, live.nicknames_of(107)           # the Dojo sets its flag BEFORE it asks about a nickname
     c._execute("go_to", json.dumps({"destination": "Saffron City", "force": True}))        # out of the Dojo: Fly works outdoors only
     live.fly_to("pewter city", badges=0xFF)
     live.set_money(2000)
     money = live.r.read_money()
-    out = run("magikarp", 0x249)
+    out = run("magikarp nonick", 0x249)
     assert live.r.read_flag(0x249) and live.r.read_money() == money - 500, out
     assert "MAGIKARP" in live.nicknames_of(129) and "AAAAAAAA" not in live.nicknames_of(129), live.nicknames_of(129)
 

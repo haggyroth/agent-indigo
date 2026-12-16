@@ -159,6 +159,8 @@ class GameCornerMixin:
     def _buy_prize(self, prize, auto_coins: bool = False) -> str:
         """Exchange coins for `prize` at its Prize Corner clerk (shop(item=…) lands here)."""
         call = f"shop(item={prize.name!r})"
+        if (msg := self._gift_nick_open()):
+            return msg
         if not self._has_coin_case():
             return self._coin_status()
         coins, yen = self.reader.read_coins(), self.reader.read_money()
@@ -168,6 +170,7 @@ class GameCornerMixin:
             return msg
         before_item = self.reader.count_item(prize.id) if prize.kind != "mon" else 0
         before_party = len(self.reader.read_party())
+        before_owned = self._owned_count() if prize.kind == "mon" else 0
         if not self._open_clerk_menu(prize.clerk):
             self._leave_clerk()
             return f"Couldn't open the prize menu — face the clerk at {prize.clerk} and call {call} again."
@@ -186,12 +189,16 @@ class GameCornerMixin:
                 break
             self.mgba.tap("B")
         if prize.kind == "mon":
-            for _ in range(8):
+            for _ in range(16):
                 self.mgba.tick(40)
-                if self._menus.choice_live():
-                    self._menus.answer_prompt("no")      # 'Give it a nickname?' — the model nicknames wild catches, not prizes
-                    break
-                self.mgba.tap("B")
+                if self._owned_count() > before_owned and self._gift_nick_up():
+                    from agent import events
+                    spent = coins - self.reader.read_coins()
+                    events.emit("shop", f"won {prize.name} for {spent} coins ({self.reader.read_coins()} left)")
+                    where = "in your party" if len(self.reader.read_party()) > before_party else "in the PC"
+                    return self._gift_nick_handoff(prize.name, f"Exchanged {spent} coins for {prize.name} (L{prize.level}) — it is {where}. Coins left: {self.reader.read_coins()}.",
+                                                   "It is paid for: don't buy it again.")
+                self.mgba.tap("A")                       # A never declines the nickname question
         self._leave_clerk()
         spent = coins - self.reader.read_coins()
         if spent <= 0:

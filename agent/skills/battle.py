@@ -705,6 +705,8 @@ class BattleMixin:
     def _enter_name(self, name: str) -> str:
         """Type `name` on the naming screen if it is open (nickname / player / rival name)."""
         from game.naming import NamingDriver
+        if self._gift_nick and (out := self._gift_nick_enter(name)) is not None:
+            return out
         return NamingDriver(self.mgba).enter_name(name)
 
     def _choose_ball(self, name: str) -> tuple[int, int, str]:

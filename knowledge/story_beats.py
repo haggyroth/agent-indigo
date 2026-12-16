@@ -49,7 +49,7 @@ BEATS: tuple[Beat, ...] = (
          steps=("The Rocket grunt at (33,6) behind the burgled house stole TM28; beat him and he returns it. Dig is a strong Ground move and an escape from caves.",)),
     Beat("magikarp", "Magikarp for ¥500 (optional)", "Route 4 Pokémon Center, the salesman at (1,3)", needs=("brock",), driver="magikarp", optional=True,
          done=(("flag", 0x249),),
-         steps=("A L5 Magikarp for ¥500: a Pokédex entry and, at L20, a Gyarados. Decline the nickname.",
+         steps=("A L5 Magikarp for ¥500: a Pokédex entry and, at L20, a Gyarados.",
                 "Best done on the way to Mt. Moon (the Center is the one before the cave): from Cerulean the trip back west through Mt. Moon is long and go_to can stall at the east end of Route 4.")),
     Beat("ss_ticket", "SS Anne ticket from Bill", "Route 25, Bill's Sea Cottage", needs=("misty",), driver="ss_ticket",
          done=(("item", SS_TICKET), ("flag", 0x234)),
@@ -131,7 +131,7 @@ BEATS: tuple[Beat, ...] = (
     Beat("old_amber", "Old Amber from the Pewter Museum scientist (optional)", "Pewter City, the Museum's second (right-hand) door -> the scientist at (21,3)", needs=("cut",), driver="old_amber", optional=True,
          done=(("flag", 0x25E),),                                                              # FLAG_GOT_OLD_AMBER
          steps=("Use the Pewter Museum's second door (the right-hand one, Pewter City (25,4)) — no ticket needed on that side, but a Cut tree stands in front of it (quest('cut')) — and talk to the scientist at (21,3): he gives the Old Amber free.",
-                "The Cinnabar Pokémon Lab revives it into an Aerodactyl (L5; Rock / Flying) — the revival machine sits behind the Secret Key (Pokémon Mansion). It is a dex entry and a fast, hard-hitting attacker; Mt. Moon's Helix / Dome Fossil is the either-or alternative.")),
+                "Then quest('fossil amber'): the Cinnabar Pokémon Lab revives it into an Aerodactyl (L5; Rock / Flying). It is a dex entry and a fast, hard-hitting attacker; Mt. Moon's Helix / Dome Fossil is the either-or alternative.")),
     Beat("copycat", "Mimic from Saffron's Copycat (optional)", "Celadon Dept. Store 2F (Poké Doll) → Saffron City, the Copycat's house", needs=("silph_co",), driver="copycat", optional=True,
          done=(("flag", 0x2CD),),
          steps=("A Rocket grunt stands at the Copycat house's door until Silph Co. is cleared (quest('silph_co')). The girl upstairs then teaches Mimic ONCE, for a Poké Doll (¥1000 at the Celadon Dept. Store 2F). quest('copycat') buys the doll and runs the lesson.",
