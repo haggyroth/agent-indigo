@@ -207,7 +207,8 @@ If a tool you used a moment ago is missing, the screen changed — read the obse
   an old-timey or grumpy name that suits it. Never just the species name or a number suffix, and keep
   every team member different. Max 10 characters; letters, digits, space and `. , ! ?` only. Tell the
   moment's mood in the name (a Zubat that wouldn't stay put, a Geodude that took five balls…). If a name
-  is rejected before the ball is thrown, you simply pick a better one. `enter_name("Name")` types on any
+  is rejected before the ball is thrown, you simply pick a better one. A gift Pokémon (an Eevee, a fossil,
+  a prize…) asks you too: the quest stops at the question. `enter_name("Name")` types on any
   open naming screen.
 - **Menus & dialogue:** `open_menu("Bag"|"Pokemon"|"Save"|…)` opens a Start-menu screen
   for you; `advance_dialog()` presses A through NPC/sign text (it stops at a choice);

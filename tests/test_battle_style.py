@@ -83,6 +83,21 @@ def test_cut_through_plans_with_ledges_so_a_tree_before_a_ledge_hop_still_gets_c
     assert cuts == ["cut"]
 
 
+@pytest.mark.parametrize("hm,left", [("Used Cut", {(9, 9)}), ("Nothing to cut here.", {(1, 1), (9, 9)})])
+def test_a_tree_the_walk_bumped_into_is_floor_again_once_it_is_cut(hm, left):
+    """The Pewter Museum: the tree is off screen when walk_to plans, so the walk bumps it and marks the tile blocked. The mark outlived the Cut and the walk stopped beside the stump."""
+    grid = [[0] * 6, [1] * 6, [0] * 6]
+    c = AgentClient.__new__(AgentClient)
+    c.tilemap = NS(decks={}, ramps={}, ledge_dir=lambda x, y: None)
+    c.reader = NS(read_player_pos=lambda: (0, 1))
+    c._can_use_cut = lambda: True
+    c._walk_to = lambda x, y: None
+    c._use_hm = lambda what: hm
+    blocked = {(1, 1), (9, 9)}
+    c._cut_through((0, 1), (5, 1), grid, 6, 3, set(), blocked, {(1, 1)})
+    assert blocked == left
+
+
 # ── the automatic free switch ─────────────────────────────────────────────────────────────────────────
 from knowledge.party import pick_shift_trainee   # noqa: E402
 

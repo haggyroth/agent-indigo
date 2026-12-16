@@ -180,12 +180,8 @@ class SilphMixin:
                 elif stage == "the Lapras":
                     if not self._silph_talk(pos, dict(route.beside(route.LAPRAS_WORKER)).get(pos, "Left"), FLAG_LAPRAS, ask_nick=nickname_by_model(self._quest_opts)):
                         if self._nick_pending:
-                            how, self._nick_pending = self._nick_pending, False
-                            if how == "keyboard":
-                                return ("The Silph Co. worker gave you a LAPRAS (L25)! The naming screen is open — name it yourself: enter_name('<a nickname, up to 10 letters>'). "
-                                        f"Then call {call} again to carry on.")
-                            return ("The Silph Co. worker gave you a LAPRAS (L25)! The game now asks 'Do you want to give a nickname to LAPRAS?' — name it yourself: "
-                                    f"answer_prompt('yes'), then enter_name('<a nickname, up to 10 letters>'); or answer_prompt('no') to keep LAPRAS. Then call {call} again to carry on.")
+                            self._nick_pending = False
+                            return self._gift_nick_handoff("Lapras", "The Silph Co. worker gave you a LAPRAS (L25)!", f"Then call {call} again to carry on.")
                         if (b := self._hideout_fight(call, "the rival", auto_trainers)):
                             return b
                         return "Couldn't get the Lapras from the worker at 7F (0,7) — walk_to (1,7), face left, press A (answer NO to the nickname)."

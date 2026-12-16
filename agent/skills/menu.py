@@ -15,6 +15,8 @@ class MenuMixin:
         return self._menus.open_menu(name)
 
     def _answer_prompt(self, answer: str) -> str:
+        if self._gift_nick and (out := self._gift_nick_answer(answer)) is not None:
+            return out
         if str(answer).strip().lower() in ("yes", "y") and self._bill_scene_pending():
             # Bill's "Come with me to One Island?" — YES starts the Sevii detour (One -> Two -> Three Island, the Network Machine, Lostelle): a long side story the Elite Four does not need, with a ferry
             # the router knows nothing about, so a run that said yes had no way home. Answer NO (the dialogue is advanced with B for the same reason).

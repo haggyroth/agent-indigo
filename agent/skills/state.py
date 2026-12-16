@@ -56,6 +56,7 @@ class SkillState:
     _surf_search = 0              # >0 while _surf's second pass (the elevation-3 shores) walks to a shore: walk_to must not start Surf itself then (it would recurse into the search)
     _surf_prefer = None           # (shore tile, direction) the walker's route boards the water at: _surf tries it before the nearest shores
     _nick_pending = False         # a quest left a nickname box open for the model (Lapras): the quest returns the hand-off message
+    _gift_nick = None             # species of the gift Pokémon whose nickname box / naming screen is waiting for the model (agent/skills/gift_nickname.py)
     _sweep_goal = None            # sweep: the flag of the target being walked to — kept across the battles that end a call, so the next call goes on to the SAME target instead of re-picking the nearest from wherever the fight left us (it oscillated between two ends of Mt. Moon B2F)
     _sweep_memo = None            # sweep: {area: (signature, {flag: note})} — targets found out of reach; skipped on later calls until a badge / HM / key item changes (it re-walked them for ~23 s a call)
     _sweep_memo_pending = None    # sweep: (area, signature, {flag: note}) of the call in progress — stored into _sweep_memo when it wraps
