@@ -130,7 +130,7 @@ TOOLS = [
     }},
     {"type": "function", "function": {
         "name": "give_item",
-        "description": "Make a party Pokémon HOLD a Bag item (Leftovers, Exp. Share, Quick Claw, a type-boost item…; a held item "
+        "description": "Make a party Pokémon HOLD a Bag item (Leftovers, Exp. Share, Quick Claw, Amulet Coin, a type-boost item, or a Berry from the Berry Pouch; a held item "
                        "already there is swapped back into the Bag). The 'Held items:' line suggests who should carry what.",
         "parameters": {"type": "object", "properties": {
             "item": {"type": "string", "description": "e.g. 'Leftovers', 'Exp. Share', 'Mystic Water'"},

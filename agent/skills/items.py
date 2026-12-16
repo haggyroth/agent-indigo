@@ -317,7 +317,7 @@ class FieldItemMixin:
         """Bag → Items pocket → the item → GIVE → the Pokémon. The Items pocket's menu is always [USE, GIVE, TOSS, CANCEL], so
         GIVE is one Down from the default. Confirmed by the Pokémon's held item changing (a held item already there is swapped
         out and returns to the bag, after the game's own 'make it hold X instead?' prompt)."""
-        from knowledge.held_items import HELD_ITEMS, describe
+        from knowledge.held_items import HELD_ITEMS, describe, is_berry
         if self.reader.detect_context() != GameContext.OVERWORLD:
             return "give_item works from the overworld (not in battle or a menu)."
         key = str(item).lower().strip().replace("é", "e")
@@ -325,15 +325,17 @@ class FieldItemMixin:
         hits = [iid for iid, n in names.items() if key == n] or [iid for iid, n in names.items() if key and key in n]
         if len(hits) != 1:
             return (f"Which item? '{item}' matches " + (", ".join(HELD_ITEMS[i][0] for i in hits) if hits else "no holdable item")
-                    + " — a held item is something like Leftovers, Exp. Share, Quick Claw or a type-boost item (berries aren't supported).")
+                    + " — a held item is something like Leftovers, Exp. Share, Quick Claw, a type-boost item or a Berry (Oran Berry, Lum Berry…).")
         iid = hits[0]
         party = self.reader.read_party()
         holder = next((p for p in party if p.held_item == iid), None)
-        pocket = self.reader.read_items_pocket()
+        berry = is_berry(iid)
+        pocket = self.reader.read_berries_pocket() if berry else self.reader.read_items_pocket()
         order = [i for i, _ in pocket]
         if iid not in order:
+            where = "Berry Pouch" if berry else "Items pocket"
             return (f"{holder.nickname or holder.species_name} is already holding the {HELD_ITEMS[iid][0]}." if holder
-                    else f"No {HELD_ITEMS[iid][0]} in your Items pocket.")
+                    else f"No {HELD_ITEMS[iid][0]} in your {where}.")
         slot, err = self._pick_party(pokemon, party) if pokemon else (None, "")
         if slot is None and err:
             return err
@@ -345,14 +347,19 @@ class FieldItemMixin:
         mon = party[slot]
         if mon.held_item == iid:
             return f"{mon.nickname or mon.species_name} is already holding the {HELD_ITEMS[iid][0]}."
-        res = self._menus.open_menu("Bag")
-        if "Bag screen open" not in res:
-            return f"Couldn't open the Bag ({res})"
-        self.mgba.tick(40)
-        if not self._items_pocket_open() or not self._bag_cursor_to(order.index(iid)):
+        err = self._open_berry_pouch() if berry else self._open_bag_items()
+        if err:
             self._menus.close_menus()
-            return f"Couldn't select {HELD_ITEMS[iid][0]} in the Bag."
-        self.mgba.tap("A")                                  # context menu: USE / GIVE / TOSS / CANCEL
+            return err
+        if berry:
+            order = [i for i, _ in self.reader.read_berries_pocket()]     # opening the pouch sorts it
+            selected = self._berry_cursor_to(order.index(iid))
+        else:
+            selected = self._bag_cursor_to(order.index(iid))
+        if not selected:
+            self._menus.close_menus()
+            return f"Couldn't select {HELD_ITEMS[iid][0]} in the {'Berry Pouch' if berry else 'Bag'}."
+        self.mgba.tap("A")                                  # context menu, in both screens: USE / GIVE / TOSS / CANCEL
         self.mgba.tick(30)
         self.mgba.tap("Down")
         self.mgba.tick(14)
@@ -394,6 +401,43 @@ class FieldItemMixin:
         swapped = f" (its {HELD_ITEMS[mon.held_item][0]} went back to the Bag)" if mon.held_item in HELD_ITEMS else ""
         return f"{who} now holds {describe(iid)}{swapped}."
 
+
+    def _open_bag_items(self) -> str | None:
+        res = self._menus.open_menu("Bag")
+        if "Bag screen open" not in res:
+            return f"Couldn't open the Bag ({res})"
+        self.mgba.tick(40)
+        return None if self._items_pocket_open() else "Couldn't reach the Items pocket."
+
+    def _open_berry_pouch(self) -> str | None:
+        """Bag -> Key Items -> BERRY POUCH -> OPEN. Returns an error string, or None when the pouch's list is up."""
+        keys = self.reader.read_key_items()
+        if Addr.BERRY_POUCH_ITEM not in keys:
+            return "You don't have the Berry Pouch."
+        res = self._menus.open_menu("Bag")
+        if "Bag screen open" not in res:
+            return f"Couldn't open the Bag ({res})"
+        self.mgba.tick(40)
+        if not self._bag_pocket_open(Addr.BAG_POCKET_KEYITEMS) or not self._bag_cursor_to(keys.index(Addr.BERRY_POUCH_ITEM), pocket=Addr.BAG_POCKET_KEYITEMS):
+            return "Couldn't select the Berry Pouch in the Bag."
+        for _ in range(8):                          # context menu (OPEN is row 0), then OPEN
+            if self.mgba.read32(Addr.GMAIN_CALLBACK2) == Addr.BERRY_POUCH_CB2:
+                self.mgba.tick(60)
+                return None
+            self.mgba.tap("A")
+            self.mgba.tick(60)
+        return "The Berry Pouch didn't open."
+
+    def _berry_cursor_to(self, index: int) -> bool:
+        def at() -> int:
+            return self.mgba.read16(Addr.BERRY_POUCH_ROW) + self.mgba.read16(Addr.BERRY_POUCH_SCROLL)
+        for _ in range(60):
+            cur = at()
+            if cur == index:
+                return True
+            self.mgba.tap("Down" if cur < index else "Up")
+            self.mgba.tick(16)
+        return at() == index
 
     # ── the adaptive Exp. Share ──────────────────────────────────────────────
     def _take_item(self, pokemon: str) -> str:
