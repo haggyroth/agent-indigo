@@ -6,9 +6,13 @@ Champion at (6,8)); talking to one starts the battle, and winning opens the exit
 Fame by script (Oak's speech, FLAG_SYS_GAME_CLEAR 0x82C) and then the credits. So the order is: PREP before the first door (heal, shop, save), then each
 room: wait for the forced walk to end → walk to the tile in front of the leader → face + A → (the battle goes to the model, like the other quests) →
 walk to the exit. The call resumes from whatever room it finds itself in."""
+import tempfile
+from pathlib import Path
+
 from agent import events
 from agent.skills.base import log_once
 from game.state import GameContext
+from knowledge.readiness import battles_total
 
 CENTER_1F, EXTERIOR = (13, 0), (3, 9)
 FLAG_VISITED_PLATEAU = 0x899      # FLAG_VISITED_INDIGO_PLATEAU — set on the first arrival; also what unlocks it as a Fly destination
@@ -68,6 +72,71 @@ class LeagueMixin:
         events.emit("note", f"Elite Four prep: {', '.join(notes)}", log=False)
         return ", ".join(notes)
 
+    def _finish_league_ending(self) -> str:
+        """If the game is in what follows the Champion's defeat (game.league_ending), play it out, record the win and return what to tell the model; '' otherwise.
+        Called between tool calls and at the top of each tick, never inside a skill: the credits are minutes of frames with no progress, which the skill watchdog would cut."""
+        from game.league_ending import booting, ending_live, play_out
+        mgba, reader = getattr(self, "mgba", None), getattr(self, "reader", None)
+        ltm = getattr(self, "ltm", None)
+        interrupted = ltm is not None and ltm.data.get("league_ending") is True       # a run was stopped part-way through: its checkpoint may sit in the boot frames
+        live = ending_live(mgba, reader)
+        if not live and not (interrupted and booting(reader)):
+            return ""
+        events.emit("note", "the Hall of Fame sequence: playing out the credits, Continue and the recap (no model calls)")
+        if ltm is not None:
+            ltm.data["league_ending"] = True
+            ltm.save()
+        finished = play_out(mgba, reader)
+        reader.reset_caches()                       # the game reset and reloaded its save
+        if ltm is not None and (finished or not ending_live(mgba, reader)):
+            ltm.data["league_ending"] = False       # over, or it was never the ending at all (a new game under an old journal)
+            ltm.save()
+        if not finished:
+            if not live:
+                return ""
+            return ("The Hall of Fame sequence (credits, title screen, recap) did not reach free control by itself. You did NOT lose: "
+                    "press A through the title screen to Continue, then B to skip the recap.")
+        self._league_room = None                    # out of the rooms by winning: the next quest('elite_four') must not read this as a whiteout
+        self._trip = None
+        if not self.reader.read_flag(FLAG_GAME_CLEAR):
+            return "The recap is over and you have control again."
+        d = self.ltm.data                           # the Hall of Fame saves the game (it is what Continue just loaded): without this the model is told it has never saved
+        d["saved_badges"], d["saved_battles"] = d.get("badges_earned", 0), battles_total(d)
+        if self.reader.read_flag(FLAG_NETWORK_MACHINE):
+            if self.ltm.add_milestone("league_rematch", "beat the rematch League (the stronger teams)"):
+                events.emit("milestone", "milestone: league_rematch — the Champion again, against the rematch teams")
+        elif self.ltm.add_milestone("hall_of_fame", "beat the Pokémon League"):
+            events.emit("milestone", "milestone: hall_of_fame — the Pokémon League is beaten, the game is cleared")
+        self.ltm.save()
+        return ("HALL OF FAME: you WON. The Elite Four and the Champion are beaten and the game is cleared. The credits, the Continue and the recap have been played for you, "
+                "and you are back in control. This was not a loss: do not go back to re-run the League because of it.")
+
+    def _load_slot(self, slot) -> str:
+        """load_state: load a slot, except one that would undo the Hall of Fame (quest('elite_four') leaves a slot from before the League, and the journal would go on saying Champion).
+        Whether it would is read from the loaded game itself, so the current game is kept aside first and put back."""
+        reader = getattr(self, "reader", None)
+        failed = f"Load from slot {slot} FAILED — no saved state in that slot yet."
+        if reader is None or not reader.read_flag(FLAG_GAME_CLEAR):
+            ok = self.mgba.load_state(slot)
+            if ok and reader is not None:
+                reader.reset_caches()                  # RAM was replaced wholesale: no last-good value from the old timeline may answer for the new one
+            return f"State loaded from slot {slot}." if ok else failed
+        with tempfile.TemporaryDirectory(prefix="indigo-load-") as tmp:
+            now = str(Path(tmp) / "current.ss1")
+            if not self.mgba.save_state_file(now):
+                return f"Slot {slot} was not loaded: the current game could not be kept aside to check that the slot does not undo the Hall of Fame."
+            if not self.mgba.load_state(slot):
+                return failed
+            reader.reset_caches()
+            if reader.read_flag(FLAG_GAME_CLEAR):
+                return f"State loaded from slot {slot}."
+            restored = self.mgba.load_state_file(now)
+            reader.reset_caches()
+        if not restored:
+            return f"Slot {slot} is from before you beat the Champion, and the current game could not be put back after checking it. Look at the game before doing anything else."
+        return (f"Slot {slot} was NOT loaded: it is from before you beat the Champion, and loading it would undo the Hall of Fame. Nothing has changed — carry on from here. "
+                "(A state you save from now on loads normally.)")
+
     def _league_rematch_open(self) -> bool:
         """The second League run: the game is cleared and the Network Machine linked. The Hall of Fame script already reset the rooms' defeated flags (EventScript_ResetEliteFour), so the
         first-run walker below works unchanged; only the trainers (stronger) and the readiness bar differ."""
@@ -99,6 +168,9 @@ class LeagueMixin:
             pos = tuple(self.reader.read_player_pos())
             if here == HALL_OF_FAME or self.reader.read_flag(FLAG_DEFEATED_CHAMP):
                 return self._league_finish(call)
+            if self.reader.read_flag(FLAG_GAME_CLEAR) and here not in ROOM_BY_MAP and not self._league_rematch_open():
+                self._league_room = None                       # outside the rooms with the game cleared: that is the way a WIN ends, and there is no League left to walk
+                return "The Pokémon League is beaten — you are the Champion and the game is cleared. There is nothing left to do in quest('elite_four') now."
             if self._league_room is not None and here not in ROOM_BY_MAP:
                 # We were in a room and are now outside it (and not in the Hall of Fame): the only way out of a sealed room is a whiteout — the League reset and a respawn at the Center.
                 self._league_room = None
@@ -161,6 +233,5 @@ class LeagueMixin:
         if cleared:
             if self.ltm.add_milestone("hall_of_fame", "beat the Pokémon League"):
                 events.emit("milestone", "milestone: hall_of_fame — the Pokémon League is beaten, the game is cleared")
-            return ("You beat the Champion and entered the Hall of Fame — the game is cleared (FLAG_SYS_GAME_CLEAR). The credits roll next; "
-                    "after them the game may save and return you to the title or Pallet Town.")
+            return "You beat the Champion and entered the Hall of Fame — the game is cleared (FLAG_SYS_GAME_CLEAR). The credits come next and are played out for you."
         return f"The Champion is beaten but the Hall of Fame scene is still running — call {call} again."

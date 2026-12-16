@@ -633,6 +633,17 @@ def _handle_blackout(run: _RunState, state: GameState, mgba, reader: LeafGreenRe
     return True
 
 
+def _handle_league_ending(client, mgba) -> bool:
+    """Play out the Hall of Fame, the credits and the recap before this tick reads anything: they show maps, flags and contexts that are not the game's
+    (see game/league_ending.py). Also what carries on a run resumed from a checkpoint taken in the middle of them. True = the caller should re-read the game."""
+    finish = getattr(client, "_finish_league_ending", None)
+    note = finish() if finish else ""
+    if not note:
+        return False
+    from game.league_ending import ending_live
+    return not ending_live(mgba, client.reader)         # it did not finish: fall through to a normal tick, so the model and the run's caps still get a say
+
+
 def _save_final_state(ckpt, reason: str, step: int, res: "EpisodeResult", llm_calls: int):
     """Every way a run ends — the goal, a cap (MAX_STEPS / MAX_LLM_CALLS / TOKEN_BUDGET / wall clock), a stall, an error budget, an LLM refusal, Ctrl-C / SIGTERM — leaves
     an emulator state behind: `final_<reason>_<step>.ss1` beside the checkpoints (with the journal snapshot), which `latest.json` points at, so `RESUME=latest` continues exactly
@@ -732,6 +743,8 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
             # never B) before anything else acts, so the model never sees it.
             if client._in_evolution_scene():
                 client._finish_evolution()
+            if _handle_league_ending(client, mgba):
+                continue
             state = reader.read_state()
             diff  = reader.diff(run.prev_state, state)
 

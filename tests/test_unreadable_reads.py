@@ -136,7 +136,7 @@ def test_the_load_state_tool_resets_the_readers_caches():
     c = AgentClient.__new__(AgentClient)
     calls = []
     c.mgba = types.SimpleNamespace(saved_this_session=lambda s: True, load_state=lambda s=0: True)
-    c.reader = types.SimpleNamespace(reset_caches=lambda: calls.append(1))
+    c.reader = types.SimpleNamespace(reset_caches=lambda: calls.append(1), read_flag=lambda _f: False)
     c._grind_run = None
     assert "loaded" in c._execute_inner("load_state", '{"slot": 3}')
     assert calls == [1]
