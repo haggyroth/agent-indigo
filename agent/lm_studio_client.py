@@ -675,7 +675,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                 party_summary = [
                     {"slot": p.slot, "species": p.species_name or f"#{p.species_id}",
                      "level": p.level, "hp": f"{p.current_hp}/{p.max_hp}",
-                     "status": p.status, "moves": [m for m in p.move_names if m]}
+                     "status": "fainted" if p.max_hp and not p.current_hp else p.status, "moves": [m for m in p.move_names if m]}
                     for p in s.party
                 ]
                 return json.dumps({

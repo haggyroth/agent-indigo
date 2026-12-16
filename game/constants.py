@@ -52,6 +52,10 @@ class Addr:
     # the FIGHT/BAG/POKEMON/RUN action menu is open (both live-verified).
     BATTLE_CTRL_FUNC   = 0x03004FE0
     CTRL_CHOOSE_MOVE   = 0x0802EA11   # HandleInputChooseMove — move menu is up
+    # gBattleMainFunc: the battle engine's own phase. BATTLE_MAIN_ACTION_SELECT only while it waits for the player's next choice;
+    # the player's controller func above reads a stale CHOOSE_ACTION for a moment after our move commits, so it cannot say a turn is over.
+    BATTLE_MAIN_FUNC          = 0x03004F84
+    BATTLE_MAIN_ACTION_SELECT = 0x08014041   # HandleTurnActionSelectionState
     CTRL_CHOOSE_ACTION = 0x08030611   # HandleInputChooseAction — action menu (turn 1)
     # The action-menu controller value VARIES by turn: 0x08030611 on the first
     # action, 0x0802E439 on later turns (live-verified). Both mean "the FIGHT/BAG/

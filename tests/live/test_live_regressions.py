@@ -79,6 +79,11 @@ def test_watchdog_cuts_off_the_old_status_spam_bug(live, monkeypatch):
     live.heal_hp()
 
     def old_picker(names, pp, *a):
+        base = Addr.BATTLE_MON0_SPECIES
+        if live.m.read16(base) == 1:    # Bulbasaur is out: keep it standing with Growl to spare, so nothing advances whatever the RNG does (a faint would hand the fight to a mon that wins it)
+            live.heal_hp()
+            live.m.write16(base + 0x28, live.m.read16(base + 0x2C))
+            live.m.write8(base + 0x25, 40)
         return next((n for n, p in zip(names, pp) if n and p > 0), None)
     monkeypatch.setattr(AgentClient, "_best_damaging_move", staticmethod(old_picker))
     monkeypatch.setattr(live.c, "_no_attack_turn", lambda: live.c._use_move("Growl"))
@@ -246,8 +251,10 @@ def test_get_ss_ticket_then_cross_cerulean_to_vermilion(live):
         out = _go(live, "Vermilion City")
         if live.r.read_current_map() == (3, 5):
             break
-        if "heal" in out or "Lost" in out:
-            live.heal_hp()                      # a Route 5/6 trainer beat us: top up and retry
+        if "heal" in out or "Lost" in out:      # a Route 5/6 trainer beat us, or the fights used up the PP: top up and retry
+            for i, p in enumerate(live.r.read_party()):
+                live.patch_mon(i, None, [20 if m else 0 for m in p.move_ids])
+            live.heal_hp()
     assert live.r.read_current_map() == (3, 5), out
 
 

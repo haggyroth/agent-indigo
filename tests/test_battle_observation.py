@@ -55,3 +55,62 @@ def test_a_healthy_active_mon_gets_no_low_hp_line():
     pid = mon("PIDGEY", 16, 22, 22, ["Gust"], (22, 10, 30, 20, 8, 25), level=6)
     text = " | ".join(_battle(tick([kak, pid])))
     assert "Party vs Raticate" in text and "Low HP" not in text
+
+
+def _downed(trainer: bool, nxt=None):
+    t = tick([mon("KAKUNA", 14, 25, 25, ["Poison Sting", "Harden"], (25, 8, 12, 5, 6, 6), level=8)])
+    t.run.battle_is_trainer = trainer
+    t.reader.read_enemy_lead = lambda: PokemonStatus(slot=0, level=20, current_hp=0, max_hp=40, status="healthy", species_id=20, species_name="RATICATE")
+    t.reader.read_next_foe = lambda: nxt
+    return " | ".join(_battle(t))
+
+
+def test_a_fainted_trainer_foe_is_not_presented_as_the_opponent():
+    text = _downed(True)
+    assert "RATICATE has FAINTED" in text and "advance_dialog" in text
+    assert "Best move" not in text and "Opponent HP" not in text and "Poison Sting" not in text
+
+
+def test_the_next_foe_is_named_when_the_game_has_announced_it():
+    onix = PokemonStatus(slot=1, level=53, current_hp=118, max_hp=118, status="healthy", species_id=95, species_name="Onix")
+    text = _downed(True, onix)
+    assert "NEXT FOE: Onix L53 [ROC/GRD]" in text
+
+
+def test_a_fainted_wild_foe_gets_no_catch_or_move_advice():
+    text = _downed(False)
+    assert "wild RATICATE has FAINTED" in text and "catch" not in text.lower() and "Best move" not in text
+
+
+def test_read_game_state_calls_a_fainted_pokemon_fainted():
+    from agent.lm_studio_client import AgentClient
+    from game.state import GameContext
+    party = [mon("IVYSAUR", 2, 0, 166, ["Vine Whip"], (166, 20, 20, 20, 20, 20)), mon("PIDGEY", 16, 22, 22, ["Gust"], (22, 10, 30, 20, 8, 25))]
+    state = SimpleNamespace(party=party, context=GameContext.OVERWORLD, in_battle=False, badges=0, map_bank=3, map_id=0, player_x=1, player_y=1)
+    c = AgentClient.__new__(AgentClient)
+    c.reader = SimpleNamespace(read_state=lambda: state)
+    c.mgba = SimpleNamespace()
+    out = c._execute("read_game_state", "{}")
+    assert '"fainted"' in out and '"healthy"' in out
+
+
+def test_stat_changes_on_both_sides_reach_the_model():
+    t = tick([mon("KAKUNA", 14, 25, 25, ["Poison Sting", "Harden"], (25, 8, 12, 5, 6, 6), level=8)])
+    t.reader.read_stat_stages = lambda b: {"accuracy": -3} if b == 0 else {"Attack": 2, "Defense": -1}
+    text = " | ".join(_battle(t))
+    assert "yours: accuracy -3; foe: Attack +2, Defense -1." in text and "Switching out clears the drops" in text
+
+
+def test_no_stat_line_when_nothing_has_changed():
+    t = tick([mon("KAKUNA", 14, 25, 25, ["Poison Sting", "Harden"], (25, 8, 12, 5, 6, 6), level=8)])
+    t.reader.read_stat_stages = lambda b: {}
+    assert "Stat changes" not in " | ".join(_battle(t))
+
+
+def test_stat_stages_are_decoded_from_the_battler():
+    from game.memory_reader import LeafGreenReader
+    r = LeafGreenReader.__new__(LeafGreenReader)
+    r.client = SimpleNamespace(read16=lambda a: 18, read_range=lambda a, n: bytes([8, 6, 6, 6, 5, 3, 7]))
+    assert r.read_stat_stages(0) == {"Attack": 2, "Sp. Def": -1, "accuracy": -3, "evasion": 1}
+    r.client.read_range = lambda a, n: bytes([0xFF] * 7)
+    assert r.read_stat_stages(0) == {}

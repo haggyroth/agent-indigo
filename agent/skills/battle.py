@@ -1129,6 +1129,29 @@ class BattleMixin:
         i, _p = max(alive, key=lambda ip: (ip[1].current_hp / max(ip[1].max_hp, 1), ip[1].level))
         return self._switch_pokemon(str(i + 1))
 
+    def _await_turn_end(self, max_frames: int = 1500) -> None:
+        """Run frames (no input) until the turn has finished playing: the engine is back at action selection, the battle is over, or the screen
+        is waiting on us (a KO, a level-up, a move-learn prompt). The controller func alone is not enough — it still reads CHOOSE_ACTION just
+        after our move commits, so when we outspeed the foe the summary used to report our HP from before its reply."""
+        from game.constants import Addr
+        from game.state import GameContext
+        still = 0
+        for _ in range(max_frames // 15):
+            if self.reader.detect_context() != GameContext.IN_BATTLE:
+                return
+            if self.mgba.read32(Addr.BATTLE_MAIN_FUNC) == Addr.BATTLE_MAIN_ACTION_SELECT:
+                return
+            if self.mgba.read32(Addr.BATTLE_CTRL_FUNC) in Addr.SAFARI_MENU:
+                return
+            foe = self.reader.read_enemy_lead()
+            down = bool(foe and foe.max_hp and foe.current_hp == 0) or (
+                self.mgba.read16(Addr.BATTLE_MON0_SPECIES + 0x2C) and self.reader.read_active_battle_hp() == 0)
+            # someone is at 0 HP: give the faint a moment to play, then hand over — what follows may wait for a press
+            still = still + 1 if down else 0
+            if still >= 12:
+                return
+            self.mgba.tick(15)
+
     def _turn_summary(self) -> str:
         """One line after a move resolves: both HP and the explicit next step. The model used to
         get a bare "Used Vine Whip." mid-gym-trainer fight, decide it had to wait/press A, and
@@ -1138,13 +1161,7 @@ class BattleMixin:
         try:
             # Let the whole turn play out (our hit, the foe's reply) — until the next action menu
             # is up — so the HP numbers reflect it rather than lagging one exchange behind.
-            for _ in range(20):
-                if self.mgba.read32(Addr.BATTLE_CTRL_FUNC) in (
-                        Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, *Addr.SAFARI_MENU):
-                    break
-                if self.reader.detect_context() != GameContext.IN_BATTLE:
-                    break
-                self.mgba.tick(15)
+            self._await_turn_end()
             self.mgba.tick(20)
             if self.reader.detect_context() != GameContext.IN_BATTLE:
                 return ""
