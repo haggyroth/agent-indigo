@@ -372,3 +372,32 @@ def stat_stage_line(mine: dict[str, int], foe: dict[str, int]) -> str:
     if any(v < 0 for v in mine.values()):
         line += " Switching out clears the drops on your Pokémon."
     return line
+
+
+def trainer_intro(class_name: str, name: str, standing: int = 0, team_size: int = 0) -> str:
+    """One line naming who the battle is against: a Gym Leader, an Elite Four member, the rival, the Champion or a route trainer.
+    `class_name` / `name` are the game's own (upper-case) strings; the rival's and the Champion's table name is a placeholder, so it is not used."""
+    from knowledge.leafgreen_data import GYMS
+    cls, who = (class_name or "").upper().strip(), (name or "").title().strip()
+    order = ("Lorelei", "Bruno", "Agatha", "Lance", "the Champion")
+    if cls == "LEADER":
+        gym = next((g for g in GYMS if g["leader"].upper() == (name or "").upper().strip()), None)
+        line = f"You are battling GYM LEADER {who}" + (f" of {gym['city']} ({gym['type']}-type gym, {gym['badge']})" if gym else "") + "."
+    elif cls == "ELITE FOUR":
+        later = order[order.index(who) + 1:] if who in order else ()
+        line = f"You are battling ELITE FOUR {who}." + (f" Still to come after this: {', '.join(later)}." if later else "")
+        line += " No Pokémon Center until the League is over — your Revives and Full Restores have to last."
+    elif cls == "CHAMPION":
+        line = "You are battling the CHAMPION — your rival. This is the last battle of the League."
+    elif cls == "RIVAL":
+        line = "You are battling your RIVAL."
+    elif cls == "BOSS":
+        line = f"You are battling {who}, the boss of Team Rocket."
+    else:
+        title = f"{cls.title()} {who}".strip()
+        if not title:
+            return ""
+        line = f"You are battling {title}."
+    if team_size:
+        line += f" Their team: {standing} of {team_size} Pokémon still standing."
+    return line
