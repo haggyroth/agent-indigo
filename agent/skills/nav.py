@@ -150,7 +150,10 @@ class NavMixin:
             if tuple(self.reader.read_player_pos()) != (x, y):
                 return ""
         label = "Rock Smash" if rock else "Cut"
-        return "cut" if self._use_hm(label.lower()).startswith(f"Used {label}") else ""
+        if not self._use_hm(label.lower()).startswith(f"Used {label}"):
+            return ""
+        blocked.discard(n)                                      # a walk that met the obstacle before it was loaded has marked the tile blocked: it is floor now (the Pewter Museum's tree)
+        return "cut"
 
     def _press_on_tile(self, stand: tuple, face: str, yesno: bool = False, idle: bool = False, open_only: bool = False) -> bool:
         """Walk to `stand`, face `face`, press A, then clear the result (a 'press the switch?' YES/NO,
