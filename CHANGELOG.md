@@ -5,7 +5,12 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-15
+
 ### Added
+- **The model is told who it is battling.** The battle observation names the opponent: a Gym Leader (city, type, badge, scouting brief), an Elite Four member and who is still to come, the Champion, the rival or a route trainer's class and name, and how many Pokémon they have left (#555).
+- **Berries can be given to hold.** `give_item` takes them from the Berry Pouch (#556).
+- **Vitamins and Rare Candies come with a suggestion of who should get them.** `use_item` reports the stat gain, and a vitamin that the EV cap would make useless is refused with the reason (#557).
 - **Hunt a species by name.** `quest('hunt <species>')` travels to where it lives (tall grass, cave floor, water, Rock Smash rocks or the right rod, the Safari Zone and the Sevii Islands included) and looks until it shows; other wild Pokémon are run from, and the catch is the model's.
 - **Train one Pokémon.** `grind(pokemon='Abra')` leads that party member until its next level evolution (or `level=`); its fights run on autopilot only when `auto_battles` asks.
 - **Errand quests for the completionist rewards** that no story step hands over: `quest('town_map')`, `route1_potion`, `everstone`, `amulet_coin`, `powder_jar`, `nugget`, `rock_smash`, `thirsty_girl`, `gift_coins`, `vs_seeker` and `rival_route22`. `quest('selphy')` now rescues her from the Lost Cave itself, and `quest('achievements')` names the quest that earns each one.
@@ -15,6 +20,10 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 - **Every Sevii route, cave and building has a destination name** for `go_to`, and the story-locked ones say what opens them.
 
 ### Fixed
+- **A sweep of Mt. Ember keeps climbing after a wild battle.** Every battle ended the call and the next one walked back out to the exterior, so the Summit Path's Ultra Ball was never reached; an item behind Rock Smash rocks is now reported as such (#553).
+- **The turn summary waits for the foe's reply.** When your Pokémon was faster, `use_move` reported its HP from before the counterattack (#554).
+- **A fainted foe is reported as fainted** instead of getting best-move and matchup advice, `read_game_state` no longer calls a fainted Pokémon healthy, and in-battle stat changes on both sides are shown (#554).
+- **Amulet Coin and King's Rock are suggested as held items.** The advice keyed on effect names that don't exist in the game data (#556).
 - **Walking no longer detours to a far shore to Surf.** When an NPC stood in the only corridor to the first border tile `go_to` tried (Route 13's west edge), `walk_to` took it for water, walked to the east end of the route to Surf and back, three times over. A way over dry land now rules Surf out.
 - **Running from a trapping foe is refused with the reason.** Diglett's and Dugtrio's Arena Trap (Flying types and Levitate excepted), Wobbuffet's Shadow Tag and Magnet Pull (Steel types) make every Run fail; `flee_battle` used to answer "try again" and the model, and `go_to`'s own flee, pressed Run again and again. It now says to fight (or catch).
 - **Eval runs keep a full trace.** Each scenario writes `logs/eval/runs/<time>-<scenario>/run.jsonl` + `meta.json` + checkpoints like a real run, output is line-buffered, SIGTERM ends the episode cleanly, and `tools.analyze_run` reports border jitter, same-tool (bag / menu) streaks, standing still and detours.
@@ -2657,7 +2666,8 @@ A run from the title screen took the parcel from the Viridian Mart clerk and the
 - fix: removed unused imports and a duplicate move-type key that silently dropped an entry
 - fix(build): disabled setuptools auto-discovery so the cffi extension builds in CI
 
-[Unreleased]: https://github.com/haggyroth/agent-indigo/compare/v0.34.0...HEAD
+[Unreleased]: https://github.com/haggyroth/agent-indigo/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/haggyroth/agent-indigo/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/haggyroth/agent-indigo/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/haggyroth/agent-indigo/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/haggyroth/agent-indigo/compare/v0.31.2...v0.32.0
