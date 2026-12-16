@@ -20,7 +20,7 @@ from game.pathfinding import door_centers
 from game.state import GameContext
 from knowledge.area_guide import guide_for as area_guide
 from knowledge.bag import bag_digest, booster_note, stone_notes
-from knowledge.battle import (battle_idle_nudge, battle_summary, overworld_pp_summary, stat_stage_line, xp_share_hint)
+from knowledge.battle import (battle_idle_nudge, battle_summary, overworld_pp_summary, stat_stage_line, trainer_intro, xp_share_hint)
 from knowledge.catch_policy import evaluate as catch_evaluate
 from knowledge.escape import hint as escape_hint
 from knowledge.gym_advice import brief as gym_brief
@@ -594,6 +594,23 @@ def _foe_down(t: Tick, enemy, active: int) -> list[str]:
     return out
 
 
+def _opponent_trainer(t: Tick) -> list[str]:
+    """Who this battle is against (nothing in a wild one). A Gym Leader also gets the scouting brief that the gym floor shows before the fight;
+    an Elite Four room already carries its own (`_league`)."""
+    who = _safe("trainer_opponent", t.reader.read_trainer_opponent, None)
+    if not who:
+        return []
+    _tid, cls, name = who
+    team = _safe("enemy_team", t.reader.read_enemy_party, [])
+    line = trainer_intro(cls, name, sum(1 for m in team if m.current_hp > 0), len(team))
+    out = [line] if line else []
+    if cls == "LEADER":
+        brief = gym_brief(next((l for l in GYM_MAP_LEADER.values() if l.upper() == name.upper()), ""))
+        if brief:
+            out.append(f"Their team: {brief}")
+    return out
+
+
 def _catch_kind(t: Tick, enemy) -> str:
     """knowledge.catch_guard.target_kind for the foe on screen ('' for trainers: theirs cannot be caught)."""
     from game.constants import Addr
@@ -907,7 +924,7 @@ def build_observation(*, state: "GameState", diff: "StateDiff", in_battle: bool,
             parts += _readiness_and_bag(t) + _shortcuts(t)
         parts += _trip(t)
         if in_battle:
-            parts += _battle(t)
+            parts += _opponent_trainer(t) + _battle(t)
     parts.append(f"Pos: ({state.player_x},{state.player_y}) Map: {state.map_bank}/{state.map_id}")
     if not in_battle and state.context in (GameContext.OVERWORLD, GameContext.IN_MENU):
         parts += _supplies(t)

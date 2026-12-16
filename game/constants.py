@@ -56,6 +56,13 @@ class Addr:
     # the player's controller func above reads a stale CHOOSE_ACTION for a moment after our move commits, so it cannot say a turn is over.
     BATTLE_MAIN_FUNC          = 0x03004F84
     BATTLE_MAIN_ACTION_SELECT = 0x08014041   # HandleTurnActionSelectionState
+    # Who we are battling: gTrainerBattleOpponent_A (u16 trainer id) indexes the ROM's gTrainers (40-byte structs: class at +1, name at +4);
+    # the class indexes gTrainerClassNames (13 bytes each). ROM addresses are LeafGreen US v1.0; checked against battles from real runs.
+    TRAINER_OPPONENT        = 0x020386AE
+    TRAINERS_TABLE          = 0x0823EAA4
+    TRAINER_CLASS_NAMES     = 0x0823E534
+    TRAINER_COUNT           = 743
+    BATTLE_TYPE_NO_ROM_TRAINER = 0x00080802   # link, e-reader, Trainer Tower: the opponent is not a gTrainers entry
     CTRL_CHOOSE_ACTION = 0x08030611   # HandleInputChooseAction — action menu (turn 1)
     # The action-menu controller value VARIES by turn: 0x08030611 on the first
     # action, 0x0802E439 on later turns (live-verified). Both mean "the FIGHT/BAG/

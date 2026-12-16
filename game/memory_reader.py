@@ -454,6 +454,26 @@ class LeafGreenReader:
         except Exception:
             return None
 
+    def read_trainer_opponent(self) -> tuple[int, str, str] | None:
+        """(trainer id, class name, name) of the trainer being battled, straight from the ROM's trainer table — e.g. (411, 'ELITE FOUR', 'BRUNO').
+        None outside a trainer battle and for opponents that are not in the table (link, Trainer Tower)."""
+        c = self.client
+        flags = c.read32(Addr.BATTLE_TYPE_FLAGS)
+        if not flags & 0x08 or flags & Addr.BATTLE_TYPE_NO_ROM_TRAINER:
+            return None
+        tid = c.read16(Addr.TRAINER_OPPONENT)
+        if not 0 < tid < Addr.TRAINER_COUNT:
+            return None
+        raw = c.read_range(Addr.TRAINERS_TABLE + 40 * tid, 16)
+        if len(raw) < 16:
+            return None
+
+        def text(b: bytes) -> str:
+            return "".join((GEN3_CHARSET.get(x) or "") for x in b.split(b"\xff")[0]).strip()
+
+        cls = text(c.read_range(Addr.TRAINER_CLASS_NAMES + 13 * raw[1], 13))
+        return tid, cls, text(raw[4:16])
+
     def read_wild_shiny(self) -> "PokemonStatus | None":
         """The SHINY wild Pokémon in front of us (still standing), or None — no battle, a trainer's, or an ordinary foe."""
         try:
