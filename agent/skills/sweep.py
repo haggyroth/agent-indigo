@@ -5,6 +5,7 @@ A driver, never an automatic one: the model asks for it. Travel, walking up to a
 from agent.skills.sweep_routes import SweepRoutesMixin
 from knowledge import sweeps
 from knowledge.ferry import side_of
+from game.constants import Addr
 from game.state import GameContext
 
 SWEEP_STEPS = 14               # targets handled per call: bounded, resumable
@@ -58,6 +59,7 @@ class SweepMixin(SweepRoutesMixin):
         flag = self.reader.read_flag
         done, skipped, notes = [], set(), []
         pocketed: set = set()                         # targets whose sealed pocket we already tried to enter
+        no_way_on: set = set()                        # targets the ladders from where we stood did not lead to: these go by go_to
         if self._sweep_memo is None:
             self._sweep_memo = {}
         memo = self._sweep_memo
@@ -120,6 +122,12 @@ class SweepMixin(SweepRoutesMixin):
                 self._sweep_goal = None
                 notes.append(f"{len(shut)} left in {MAP_NAMES.get(tuple(mp), mp)} are not reachable yet: {why}")
                 out_of_reach.update({g: notes[-1] for g in shut})
+                continue
+            if not routed and tuple(mp) != here and f not in no_way_on and self._pocket_is_ahead(tuple(mp), x, y):
+                # We are already in the cave that leads to this target (a wild battle ended the last call partway up it). go_to the target's map would walk back out to its front
+                # door and the pocket walk would start again from the bottom: with encounters on, the far end is never reached (Mt. Ember's Ultra Ball, up the Summit Path).
+                if not self._enter_pocket(x, y, call, mp=tuple(mp)):
+                    no_way_on.add(f)                  # not out of reach: travel there the ordinary way (Mt. Moon B2F's corner rooms need it)
                 continue
             tgt_region = None if routed else self._target_region(tuple(mp), x, y)
             far_half = tuple(mp) == here and tgt_region is not None and self._region_steps(tuple(mp), x, y) >= FAR_REGION_STEPS
@@ -269,6 +277,9 @@ class SweepMixin(SweepRoutesMixin):
             from knowledge.completion import NATIONAL_DEX_FLAG
             if tuple(self.reader.read_current_map()) == DUNSPARCE_TUNNEL and not self.reader.read_flag(NATIONAL_DEX_FLAG):
                 return " (still in the rock — the tunnel is dug out once you have the National Pokédex: quest('national_dex'))"
+            rocks = self._behind_rocks(x, y)
+            if rocks:
+                return rocks
             if self._can_surf():
                 return ""
             sg, w, h = self.tilemap.passable_grid(surf=True)
@@ -286,15 +297,64 @@ class SweepMixin(SweepRoutesMixin):
             pass
         return ""
 
-    def _enter_pocket(self, tx: int, ty: int, call: str) -> bool:
+    def _behind_rocks(self, x: int, y: int) -> str:
+        """' (behind Rock Smash rocks — …)' when the party cannot smash and the only ways to (x, y) lead over this map's rocks and boulders (Kindle Road's Ether and Carbos, Mt. Ember's Fire Stone), else ''."""
+        if self._party_knows(249) and self._has_hm_badge("Rock Smash"):
+            return ""
+        rocks = set(self.reader.read_map_objects_by_gfx([Addr.OBJ_GFX_ROCK_SMASH]))
+        if not rocks:
+            return ""
+        blocks = rocks | set(self.reader.read_map_objects_by_gfx([Addr.OBJ_GFX_BOULDER]))
+        grid, w, h = self.tilemap.passable_grid(surf=self._can_surf())
+        if grid is None or not (0 <= x < w and 0 <= y < h):
+            return ""
+        px, py = self.reader.read_player_pos()
+        goal = {(x + dx, y + dy) for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0))}
+
+        def reachable(shut: set) -> bool:
+            seen, todo = {(px, py)}, [(px, py)]
+            while todo:
+                cx, cy = todo.pop()
+                if (cx, cy) in goal:
+                    return True
+                for nxt in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                    nx, ny = nxt
+                    if nxt not in seen and nxt not in shut and 0 <= nx < w and 0 <= ny < h and grid[ny][nx]:
+                        seen.add(nxt)
+                        todo.append(nxt)
+            return False
+
+        if reachable(blocks) or not reachable(set()):
+            return ""
+        return (" (behind Rock Smash rocks, and nobody in the party can break them — HM06 is from the man in Kindle Road's Ember Spa: quest('rock_smash') if you don't have it, "
+                "then teach_move('HM06') and sweep again)")
+
+    def _pocket_node(self, mp: tuple, tx: int, ty: int) -> tuple:
+        """The region node of a target tile (bank, id, region) — of a tile beside it when the target itself is solid and carries none (Route 10's buried Super Potion, an item ball)."""
+        from knowledge.map_graph import node_for
+        goal = node_for(mp[0], mp[1], tx, ty)
+        if len(goal) != 3:
+            goal = next((n for n in (node_for(mp[0], mp[1], tx + dx, ty + dy) for dx, dy in ((0, 1), (0, -1), (-1, 0), (1, 0))) if len(n) == 3), goal)
+        return goal
+
+    def _pocket_is_ahead(self, mp: tuple, tx: int, ty: int) -> bool:
+        """Are we indoors, on another map, with nothing but ladders and doors between here and the part of `mp` that holds (tx, ty)?"""
+        from knowledge.map_graph import node_for, route_to
+        here = tuple(self.reader.read_current_map())
+        if OUTDOOR_BANK in (here[0], mp[0]) or here == tuple(mp):           # a town or route at either end: that is go_to's trip
+            return False
+        goal = self._pocket_node(mp, tx, ty)
+        if len(goal) != 3:
+            return False                                                 # not a split map: go_to arrives where the target is
+        route = route_to(node_for(*here, *self.reader.read_player_pos()), goal)
+        return bool(route) and all(step[0] == "warp" for step in route)
+
+    def _enter_pocket(self, tx: int, ty: int, call: str, mp: tuple | None = None) -> bool:
         """The tile (tx, ty) is in a part of this map the walker cannot reach from where we stand (Mt. Moon B2F's corner rooms, a sealed room entered only by a ladder from a floor that is itself
         split, Route 15's upper path — in from Route 14 past a Cut tree): route over the REGION graph (knowledge.map_graph: split maps carry region tags, warps say which region they land in) from
         the region we are in to the target's region, one step (warp, map edge, Cut tree, water) at a time, replanning from wherever each step leaves us. True once we are in the target's region — or a battle interrupted (the loop head hands it to the model and the next call re-plans)."""
         from knowledge.map_graph import node_for, route_to
-        here = tuple(self.reader.read_current_map())
-        goal = node_for(here[0], here[1], tx, ty)
-        if len(goal) != 3:                                               # a solid tile carries no region (Route 10's buried Super Potion): take the one beside it
-            goal = next((n for n in (node_for(here[0], here[1], tx + dx, ty + dy) for dx, dy in ((0, 1), (0, -1), (-1, 0), (1, 0))) if len(n) == 3), goal)
+        goal = self._pocket_node(mp or tuple(self.reader.read_current_map()), tx, ty)
         if len(goal) != 3:
             return False                                                 # not a split map: no region knowledge to route with
         for _ in range(12):

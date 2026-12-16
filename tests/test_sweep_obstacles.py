@@ -135,3 +135,64 @@ def test_a_swimmer_stays_unreachable_without_surf():
 def test_land_neighbours_are_still_preferred():
     c, walked = _approach_client(True)
     assert c._approach_adjacent(2, 0) is True and walked == [(1, 0)]            # the shore tile before the water one
+
+
+# ── a target up a cave: a wild battle partway must not send the next call back out of the front door (watched run 2026-12-15, Mt. Ember) ──────────
+def _ember_client(here, pos):
+    c = AgentClient.__new__(AgentClient)
+    c.reader = SimpleNamespace(read_current_map=lambda: here, read_player_pos=lambda: pos)
+    return c
+
+
+@pytest.mark.parametrize("here,pos", [((1, 98), (6, 6)), ((1, 99), (10, 28)), ((1, 100), (9, 4))])
+def test_the_summit_path_is_on_the_way_to_the_ultra_ball(here, pos):
+    assert _ember_client(here, pos)._pocket_is_ahead((1, 97), 13, 6)
+
+
+@pytest.mark.parametrize("here,pos,mp", [((3, 45), (9, 85), (1, 97)),          # outdoors: go_to brings us to the mountain
+                                         ((1, 97), (14, 30), (1, 97)),         # on the target's own map: the ordinary pocket walk
+                                         ((1, 98), (6, 6), (3, 45))])          # a target outside the cave
+def test_everywhere_else_travel_is_unchanged(here, pos, mp):
+    assert not _ember_client(here, pos)._pocket_is_ahead(mp, 13, 6)
+
+
+def test_a_sweep_resumed_inside_the_cave_keeps_climbing():
+    from game.state import GameContext
+    from knowledge.area_sweeps import AREAS
+    g = Game()
+    c = _client(g)
+    area = "Kindle Road / Mt. Ember"
+    g.flags = set(AREAS[area]["trainers"]) | (set(AREAS[area]["items"]) - {493})
+    g.map, g.pos = (1, 98), (6, 6)
+    c._completion_run = lambda: False
+    c._go_to_map_tuple = lambda *a, **k: pytest.fail("walked back out of the cave")
+    climbed = []
+
+    def enter(x, y, call, mp=None):
+        climbed.append((x, y, mp))
+        g.ctx = GameContext.IN_BATTLE                                  # another wild Pokémon, one floor up
+        return True
+    c._enter_pocket = enter
+    out = c._sweep(area)
+    assert climbed == [(13, 6, (1, 97))] and "battle started" in out
+
+
+def _rock_client(rocks, knows=False):
+    c = AgentClient.__new__(AgentClient)
+    grid = [[True] * 7 if y == 1 else [False] * 7 for y in range(3)]                     # one corridor, the item at its east end
+    c.reader = SimpleNamespace(read_player_pos=lambda: (0, 1),
+                               read_map_objects_by_gfx=lambda ids: rocks if Addr.OBJ_GFX_ROCK_SMASH in ids else [])
+    c.tilemap = SimpleNamespace(passable_grid=lambda surf=False: (grid, 7, 3))
+    c._party_knows = lambda move: knows
+    c._has_hm_badge = lambda label: True
+    c._can_surf = lambda: False
+    return c
+
+
+def test_an_item_behind_a_rock_nobody_can_smash_says_so():
+    assert "Rock Smash" in _rock_client([(3, 1)])._behind_rocks(6, 1)
+
+
+@pytest.mark.parametrize("rocks,knows", [([(3, 1)], True), ([], False), ([(3, 0)], False)])
+def test_no_rock_cause_when_it_can_be_smashed_or_is_not_in_the_way(rocks, knows):
+    assert _rock_client(rocks, knows)._behind_rocks(6, 1) == ""
