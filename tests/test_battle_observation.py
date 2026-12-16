@@ -92,3 +92,25 @@ def test_read_game_state_calls_a_fainted_pokemon_fainted():
     c.mgba = SimpleNamespace()
     out = c._execute("read_game_state", "{}")
     assert '"fainted"' in out and '"healthy"' in out
+
+
+def test_stat_changes_on_both_sides_reach_the_model():
+    t = tick([mon("KAKUNA", 14, 25, 25, ["Poison Sting", "Harden"], (25, 8, 12, 5, 6, 6), level=8)])
+    t.reader.read_stat_stages = lambda b: {"accuracy": -3} if b == 0 else {"Attack": 2, "Defense": -1}
+    text = " | ".join(_battle(t))
+    assert "yours: accuracy -3; foe: Attack +2, Defense -1." in text and "Switching out clears the drops" in text
+
+
+def test_no_stat_line_when_nothing_has_changed():
+    t = tick([mon("KAKUNA", 14, 25, 25, ["Poison Sting", "Harden"], (25, 8, 12, 5, 6, 6), level=8)])
+    t.reader.read_stat_stages = lambda b: {}
+    assert "Stat changes" not in " | ".join(_battle(t))
+
+
+def test_stat_stages_are_decoded_from_the_battler():
+    from game.memory_reader import LeafGreenReader
+    r = LeafGreenReader.__new__(LeafGreenReader)
+    r.client = SimpleNamespace(read16=lambda a: 18, read_range=lambda a, n: bytes([8, 6, 6, 6, 5, 3, 7]))
+    assert r.read_stat_stages(0) == {"Attack": 2, "Sp. Def": -1, "accuracy": -3, "evasion": 1}
+    r.client.read_range = lambda a, n: bytes([0xFF] * 7)
+    assert r.read_stat_stages(0) == {}

@@ -371,6 +371,18 @@ class LeafGreenReader:
                 "ability": c.read8(base + 0x20), "hp": c.read16(base + 0x28), "level": c.read8(base + 0x2A),
                 "max_hp": c.read16(base + 0x2C), "personality": c.read32(base + 0x48)}
 
+    def read_stat_stages(self, battler: int) -> dict[str, int]:
+        """In-battle stat changes of gBattleMons[battler] as {label: -6..+6}, unchanged stats left out. {} when the slot is empty or
+        the bytes are not stages (a battle still loading)."""
+        base = Addr.BATTLE_MON0_SPECIES + 0x58 * battler
+        if not self.client.read16(base):
+            return {}
+        raw = self.client.read_range(base + 0x19, 7)
+        if len(raw) < 7 or any(b > 12 for b in raw):
+            return {}
+        labels = ("Attack", "Defense", "Speed", "Sp. Atk", "Sp. Def", "accuracy", "evasion")
+        return {label: b - 6 for label, b in zip(labels, raw) if b != 6}
+
     def read_active_battle_species(self) -> int:
         """Species of the active player battler (gBattleMons[0].species)."""
         return self.client.read16(Addr.BATTLE_MON0_SPECIES)

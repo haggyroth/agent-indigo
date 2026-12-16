@@ -20,7 +20,7 @@ from game.pathfinding import door_centers
 from game.state import GameContext
 from knowledge.area_guide import guide_for as area_guide
 from knowledge.bag import bag_digest, booster_note, stone_notes
-from knowledge.battle import (battle_idle_nudge, battle_summary, overworld_pp_summary, xp_share_hint)
+from knowledge.battle import (battle_idle_nudge, battle_summary, overworld_pp_summary, stat_stage_line, xp_share_hint)
 from knowledge.catch_policy import evaluate as catch_evaluate
 from knowledge.escape import hint as escape_hint
 from knowledge.gym_advice import brief as gym_brief
@@ -545,6 +545,9 @@ def _battle(t: Tick) -> list[str]:
     if xp:
         out.append(xp)
     out.extend(_volatiles(vol))
+    stages = _safe("stat_stages", lambda: stat_stage_line(r.read_stat_stages(0), r.read_stat_stages(1)), "")
+    if stages:
+        out.append(stages)
     foe_types = POKEMON_TYPES.get((enemy.species_name or "").upper().strip(), ()) if enemy else ()
     nudge = battle_idle_nudge(stm.action_history, None if catching else AgentClient._best_damaging_move(
         move_names, pp_view, lead_types, foe_types,

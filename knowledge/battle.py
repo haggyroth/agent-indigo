@@ -359,3 +359,16 @@ def shift_switch_offer(party, active_idx: int, foes_left: int, foe_level: int = 
                 f"or use_move(...) to keep {me.nickname or me.species_name} in.")
     return (f"{head} Optional: switch_pokemon('<name>') for a better type matchup or to rest a hurt Pokémon; otherwise just use_move(...) "
             f"to keep {me.nickname or me.species_name} in.")
+
+
+def stat_stage_line(mine: dict[str, int], foe: dict[str, int]) -> str:
+    """'Stat changes — yours: accuracy -3; foe: Attack +2. …' from two {stat: stage} dicts, '' when nothing has moved."""
+    def side(d: dict[str, int]) -> str:
+        return ", ".join(f"{k} {v:+d}" for k, v in d.items())
+    parts = ([f"yours: {side(mine)}"] if mine else []) + ([f"foe: {side(foe)}"] if foe else [])
+    if not parts:
+        return ""
+    line = "Stat changes (-6 to +6) — " + "; ".join(parts) + "."
+    if any(v < 0 for v in mine.values()):
+        line += " Switching out clears the drops on your Pokémon."
+    return line
