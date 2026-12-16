@@ -209,11 +209,8 @@ class SeviiMixin:
         return self._sv_at(sv.CINNABAR, call, label)             # the goodbye scene on Cinnabar
 
     # ── the National Pokédex ────────────────────────────────────────────────
-    def _get_national_dex(self, auto_trainers: bool = False) -> str:
-        call, label = "quest('national_dex')", "the National Pokédex"
-        done = lambda: self._sv_flag(sv.FLAG_NATIONAL_DEX)      # noqa: E731
-        if done():
-            return "You already have the National Pokédex."
+    def _national_dex_short(self) -> list[str]:
+        """What Prof. Oak's scene still asks for, each with how to get it ([] = he is ready)."""
         caught = self.reader.read_pokedex()[0]
         short = []
         if not self._sv_flag(sv.FLAG_GAME_CLEAR):
@@ -222,6 +219,26 @@ class SeviiMixin:
             short.append(f"catch {sv.NEED_KANTO_CAUGHT - caught} more species ({caught}/{sv.NEED_KANTO_CAUGHT} caught; quest('dex'))")
         if not self._sv_flag(sv.FLAG_VISITED_ONE_ISLAND):
             short.append("visit One Island (quest('sevii_one_island'))")
+        return short
+
+    def _sv_before_rainbow_pass(self, what: str) -> str:
+        """Why `what` cannot start yet, named at the end of the chain that can be acted on ('' once the Rainbow Pass is held). Each quest naming only the one before it
+        cost four calls to learn that the answer was "catch six Pokémon"."""
+        if self._rainbow_pass_held():
+            return ""
+        if self._sv_flag(sv.FLAG_NATIONAL_DEX):
+            return f"{what} comes after Celio's Ruby and the Rainbow Pass: quest('sevii_ruby')."
+        short = self._national_dex_short()
+        if short:
+            return f"{what} comes after the National Pokédex. Prof. Oak gives that once you: " + "; ".join(short) + ". Then quest('national_dex')."
+        return f"{what} comes after the National Pokédex, and Prof. Oak is ready to give it: quest('national_dex')."
+
+    def _get_national_dex(self, auto_trainers: bool = False) -> str:
+        call, label = "quest('national_dex')", "the National Pokédex"
+        done = lambda: self._sv_flag(sv.FLAG_NATIONAL_DEX)      # noqa: E731
+        if done():
+            return "You already have the National Pokédex."
+        short = self._national_dex_short()
         if short:
             return "Prof. Oak gives the National Pokédex later: " + "; ".join(short) + "."
 
@@ -243,7 +260,7 @@ class SeviiMixin:
         if self._rainbow_pass_held():
             return "Celio already has the Ruby: the Rainbow Pass reaches all seven islands."
         if not self._sv_flag(sv.FLAG_NATIONAL_DEX):
-            return "Celio asks for the Ruby only once you have the National Pokédex: quest('national_dex')."
+            return self._sv_before_rainbow_pass("Celio's Ruby")
         if self._sv_var(sv.VAR_ONE_ISLAND) in (0, 1, 2) or self._sv_var(sv.VAR_CINNABAR) in (1, 2):
             return "Finish the first Sevii trip before Celio asks for anything: quest('sevii_one_island'), then quest('berry_forest')."
         if (msg := self._sv_run(call, label, self._rainbow_pass_held, lambda: self._sv_step_ruby(call, label))):
@@ -287,8 +304,8 @@ class SeviiMixin:
         call, label = "quest('sevii_sapphire')", "the Sapphire"
         if self._sapphire_done():
             return "You already recovered the Sapphire."
-        if not self._rainbow_pass_held():
-            return "The Sapphire is on the far islands: quest('sevii_ruby') first (the Rainbow Pass)."
+        if (why := self._sv_before_rainbow_pass("The Sapphire")):
+            return why
         if not self._sv_flag(sv.FLAG_SAPPHIRE_TAKEN):
             if not self._sv_flag(sv.FLAG_LORELEI_RESCUED):
                 return "A scientist blocks the Dotted Hole until Lorelei is rescued: quest('icefall_cave') first."
@@ -344,6 +361,10 @@ class SeviiMixin:
         if done():
             return "The Network Machine is already linked."
         if not self._sapphire_done():
+            if (why := self._sv_before_rainbow_pass("The Network Machine")):
+                return why
+            if not self._sv_flag(sv.FLAG_SAPPHIRE_TAKEN) and not self._sv_flag(sv.FLAG_LORELEI_RESCUED):
+                return "Celio still needs the Sapphire, and a scientist blocks its cave until Lorelei is rescued: quest('icefall_cave')."
             return "Celio still needs the Sapphire: quest('sevii_sapphire')."
 
         def step():
@@ -368,8 +389,8 @@ class SeviiMixin:
         call, label = "quest('icefall_cave')", "Icefall Cave"
         if self._lorelei_done():
             return "Lorelei is already rescued and home on Four Island."
-        if not self._rainbow_pass_held():
-            return "Four Island needs the Rainbow Pass: quest('sevii_ruby') first."
+        if (why := self._sv_before_rainbow_pass("Icefall Cave")):
+            return why
         had_hm = self._has_hm07()
         if had_hm:
             if not self._party_knows(sv.MOVE_WATERFALL):

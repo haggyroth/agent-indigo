@@ -62,7 +62,8 @@ FLAG_POKEDEX = 0x829            # FLAG_SYS_POKEDEX_GET: Oak has the parcel — t
 
 
 def assess(party, balls: int = 0, potions: int = 0, money: int = 0, gyms_beaten=(), dex=None, tms=None,
-           boxes=None, save_due: str = "", pokedex: bool = True, trainer_hint: str = "", silph_done: bool = True, move_nudge: str = "") -> list[Need]:
+           boxes=None, save_due: str = "", pokedex: bool = True, trainer_hint: str = "", silph_done: bool = True, move_nudge: str = "",
+           game_clear: bool = False) -> list[Need]:
     """What to sort out before travelling on. `pokedex=False` is the opening (before Oak's Pokédex): the Viridian Mart sells nothing, Oak hands out the first Poké Balls, Brock is far away and
     the road north is shut — so the only advice is to heal. (A watched new-game run read "shop(), catch more, grind(13) first" at the Mart, shopped fruitlessly a dozen times and then
     grinded on Route 22 instead of taking the parcel to Oak.)"""
@@ -143,9 +144,9 @@ def assess(party, balls: int = 0, potions: int = 0, money: int = 0, gyms_beaten=
         needs.append(Need("should", "save", f"save_game() — {save_due}; a real cartridge save survives a crash or a restart "
                                             "(save_state only keeps emulator slots)"))
     if dex and dex[0] < 151 and not blocking(needs) and balls >= 3:
-        needs.append(Need("should", "dex", f"Pokédex {dex[0]}/151 caught ({dex[1]} seen) — a SECONDARY goal: also catch "
-                                           "species you don't own yet (a full party sends them to the PC box). Beating "
-                                           "the game stays the main objective."))
+        why = ("part of what is left now that the game is cleared: catch species you don't own yet (a full party sends them to the PC box)." if game_clear else
+               "a SECONDARY goal: also catch species you don't own yet (a full party sends them to the PC box). Beating the game stays the main objective.")
+        needs.append(Need("should", "dex", f"Pokédex {dex[0]}/151 caught ({dex[1]} seen) — {why}"))
     return needs
 
 

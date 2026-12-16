@@ -504,6 +504,16 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
         return sig
 
     def _execute(self, name: str, args_json: str) -> str:
+        """Run one tool. The credits and what follows them are played out here, around the tool: before it (the call was chosen for a screen that is gone, so it does not run)
+        and after it (the call walked into them)."""
+        if ending := self._finish_league_ending():
+            return f"{name} was not run. {ending}"
+        result = self._execute_budgeted(name, args_json)
+        if ending := self._finish_league_ending():
+            return f"{result}\n{ending}"
+        return result
+
+    def _execute_budgeted(self, name: str, args_json: str) -> str:
         """Run one tool under a frame budget: a skill that spins (or stops making progress) is cut off
         with an explanation instead of running for half an hour with no model in the loop."""
         from agent.budgets import budget_for
@@ -693,11 +703,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                 if hasattr(self.mgba, "saved_this_session") and not self.mgba.saved_this_session(slot):
                     return (f"Slot {slot} has no state saved THIS session — loading a leftover file from an older run would reset "
                             "the game. save_state(slot) first (before a gym leader or a risky fight); after a loss you can load it.")
-                ok = self.mgba.load_state(slot)
-                if ok and getattr(self, "reader", None) is not None:
-                    self.reader.reset_caches()            # RAM was replaced wholesale: no last-good value from the old timeline may answer for the new one
-                return f"State loaded from slot {slot}." if ok else \
-                       f"Load from slot {slot} FAILED — no saved state in that slot yet."
+                return self._load_slot(slot)
             case "wait_frames":
                 # Advance the emulator. The native backend only progresses when
                 # frames are stepped, so a real-time sleep would leave the game

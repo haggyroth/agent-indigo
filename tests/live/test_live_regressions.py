@@ -1421,7 +1421,7 @@ def test_forget_move_deletes_an_hm_move_at_the_fuchsia_move_deleter(live):
 def test_elite_four_quest_clears_the_league_to_the_hall_of_fame(live):
     """quest('elite_four') on the real ROM (#259), staged by flying to Indigo Plateau with all eight badges and a boosted L70 lead: prep at the Center
     (heal, shop, save to slot 3), the north door, the five sealed rooms (the forced walk up each, the leader's talk, the door opening on the win) and the
-    Hall of Fame, which sets FLAG_SYS_GAME_CLEAR. Every foe is made one hit from fainting so the test is about the driver, not the damage race."""
+    Hall of Fame, which sets FLAG_SYS_GAME_CLEAR. The credits, soft reset, Continue and recap are played out before the call returns. Every foe is made one hit from fainting so the test is about the driver, not the damage race."""
     import pytest
     from game.constants import Addr
     live.load("celadon_gym_door")
@@ -1455,7 +1455,9 @@ def test_elite_four_quest_clears_the_league_to_the_hall_of_fame(live):
     finally:
         del c._use_move                                                                  # the shared client must not keep the one-hit foes for the next test
     assert live.r.read_flag(0x82C), out                                                  # FLAG_SYS_GAME_CLEAR
-    assert tuple(live.r.read_current_map()) == (1, 80), live.r.read_current_map()        # the Hall of Fame
+    assert "HALL OF FAME: you WON" in out, out
+    assert tuple(live.r.read_current_map()) == (3, 0) and live.r.detect_context().name == "OVERWORLD", live.r.read_current_map()     # Pallet Town, in control
+    assert "hall_of_fame" in c.ltm.data["milestones"] and c.ltm.data["league_losses"] == 0                                          # a win, and not booked as a loss
 
 
 def test_league_prep_sells_treasure_at_the_plateau_clerk_and_buys_revives_and_max_potions(live):
@@ -1512,8 +1514,8 @@ def test_a_league_loss_resets_the_rooms_and_quest_elite_four_starts_over(live):
 def test_the_credits_end_in_a_soft_reset_and_continue_lands_in_pallet_town(live):
     """What happens after the Champion (#259), on the native backend: the Hall of Fame sets FLAG_SYS_GAME_CLEAR, the game returns to Indigo Plateau and rolls
     the credits (~14,000 frames), then SOFT-RESETS to the title screen (RAM empty for a moment, then the attract-mode loop); the battery save holds the cleared
-    game, and Continue (main.drive_into_gameplay) puts you in Pallet Town with the badges and the flag. main()'s run therefore ends at the milestone, before this."""
-    import main
+    game, and Continue puts you in Pallet Town with the badges and the flag, after the "Previously on your quest" recap. game.league_ending plays all of it
+    inside the tool call that reached the Hall of Fame."""
     from game.constants import Addr
     live.load("league_champion")
     c = live.c
@@ -1533,20 +1535,7 @@ def test_the_credits_end_in_a_soft_reset_and_continue_lands_in_pallet_town(live)
         c._execute("quest", json.dumps({"name": "elite_four", "auto_trainers": True}))
         if live.r.read_flag(0x82C):
             break
-    assert live.r.read_flag(0x82C) and tuple(live.r.read_current_map()) == (1, 80)
-    saw_plateau = reset = False
-    for i in range(120):                                         # up to ~29,000 frames: the credits, then the reset
-        live.m.tick(240)
-        if i % 6 == 0 and i < 60:
-            live.m.tap("A")                                      # Oak's speech
-        here = tuple(live.r.read_current_map())
-        saw_plateau = saw_plateau or here == (3, 9)
-        if here == (0, 0) and not live.r.read_party():
-            reset = True
-            break
-    assert saw_plateau and reset, (saw_plateau, reset)
-    assert main.drive_into_gameplay(live.m, live.r)
-    assert tuple(live.r.read_current_map()) == (3, 0)                                    # Pallet Town
+    assert tuple(live.r.read_current_map()) == (3, 0) and live.r.detect_context().name == "OVERWORLD"     # Pallet Town, in control
     assert live.r.read_flag(0x82C) and live.r.read_badges()[0] == 8 and len(live.r.read_party()) == 6
     live.m.save_state_file(str(live.dir / "post_hof.ss1"))        # the post-game fixture (Pallet Town, game cleared, 8 badges): the Sevii / Mewtwo / roamer work starts here
 

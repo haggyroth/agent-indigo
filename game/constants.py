@@ -175,6 +175,11 @@ class Addr:
     START_MENU_TASK = 0x0806F1F1                   # present in gTasks only while the Start menu is open
     WARP_TASKS = (0x0807E6ED, 0x08079D91, 0x0807F1D9, 0x0807F2D1)   # a warp's fade-out, fade-in and the arrival pop-ups (sampled every frame across a Pokémon Center exit)
     CB2_BATTLE      = 0x08011101   # callback2 value during battle
+    # After the Champion (game/league_ending.py). The credits have their own callback (CB2_Credits; reads as IN_MENU). gQuestLogState is what tells the "Previously on your quest…"
+    # recap from real play — the recap runs on CB2_OVERWORLD: 0 = none, 1 = recording, 2 = replaying a scene, 3 = the last scene. Both found live on a Hall of Fame run's checkpoint.
+    CB2_CREDITS         = 0x080F39C1
+    QUEST_LOG_STATE     = 0x0203ADFA
+    QUEST_LOG_PLAYBACK  = (2, 3)
     # Post-battle evolution scene (CB2_EvolutionSceneUpdate). Present ONLY while a mon
     # is evolving — a normal battle end goes straight to CB2_OVERWORLD (verified live).
     # The scene flickers between TRANSITIONING and IN_MENU, so the agent kept dismissing

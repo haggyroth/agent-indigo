@@ -350,6 +350,7 @@ def _readiness_and_bag(t: Tick) -> list[str]:
     xp = _safe("trainer_xp", lambda: _trainer_xp_hint(r, party, d), "")
     block = readiness_render(readiness_assess(party, balls, pots, money, d.get("gyms_beaten", []),
                                               dex=dex, tms=tms, boxes=boxes, save_due=due, pokedex=not opening, trainer_hint=xp,
+                                              game_clear="hall_of_fame" in d.get("milestones", []),
                                               silph_done=_safe("silph_done", lambda: bool(r.read_flag(FLAG_SILPH_DONE)), True),
                                               move_nudge=_safe("move_plan", lambda: _move_nudge(r, party), "")))
     if block:
@@ -793,7 +794,7 @@ def _field(t: Tick) -> list[str]:
         buried = len(sweeps.open_hidden(t.here, t.reader.read_flag))
         if buried:
             out.append(f"Hidden items here: {buried} not yet found — pick_up_items() collects them.")
-    direction = get_travel_direction(state)
+    direction = get_travel_direction(state, t.ltm.data.get("milestones", []) if t.ltm else ())
     if direction:
         passable = tm.passable_directions(state.player_x, state.player_y)
         if passable.get(direction):

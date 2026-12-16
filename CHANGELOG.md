@@ -5,6 +5,14 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Fixed
+- **Beating the League is no longer booked as a loss.** After the Hall of Fame the game rolls the credits, soft-resets, and on Continue replays "Previously on your quest…": the credits read as a menu and the recap as the overworld, inside the League's rooms. The model mashed buttons through both, and `quest('elite_four')` took the recap for a whiteout, counted a loss and ran the League again. The harness now plays the whole sequence itself (no model calls) and hands back in Pallet Town with the `hall_of_fame` milestone recorded, including when a run resumes from a checkpoint taken mid-credits (`game/league_ending.py`).
+- **The model is no longer told to beat the Elite Four after it has.** The system prompt's goal, its Navigation objective, the "press Up" travel direction and the Pokédex reminder all keyed on eight badges; a cleared game is now a phase of its own that points at the POST-GAME list.
+- **`load_state` cannot undo the Hall of Fame.** `quest('elite_four')` leaves a save state from before the League, and loading it after the win put the game back in the League while the journal still said Champion. A state from before the clear is now refused and nothing changes.
+- **The Sevii quests name the step that is open.** After the credits `network_machine` sent the model to the Sapphire, the Sapphire to the Ruby and the Ruby to the National Pokédex, one call at a time; each now says what Prof. Oak is waiting for (for example "catch 6 more species").
+- **The Hall of Fame's autosave counts as a save**, so the model is no longer told it has never saved the game.
+- **A run stopped during the soft reset after the credits finishes the ending on resume.** For a few seconds the memory looks like a new game; the journal now remembers that the ending was playing.
+
 ## [0.35.0] - 2026-12-15
 
 ### Added
