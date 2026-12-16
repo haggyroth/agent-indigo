@@ -508,6 +508,8 @@ def _battle(t: Tick) -> list[str]:
         move_names, pp_view, d_slot, d_turns = list(me.move_names), me.pp, None, 0
     lead_types = POKEMON_TYPES.get((me.species_name or "").upper().strip(), ())     # STAB comes from the mon using the move
     enemy = r.read_enemy_lead()
+    if enemy and enemy.max_hp and not enemy.current_hp:
+        return _foe_down(t, enemy, active)      # no best move, matchup or catch advice against a Pokémon that is already out
     backups = [f"{p.species_name} (slot {i + 1})" for i, p in enumerate(party)
                if p.species_id != active and healthy_enough(p, 0.3) and can_attack(p)]
     vol = _safe("volatiles", lambda: r.read_battle_volatiles(0), {})
@@ -565,6 +567,27 @@ def _battle(t: Tick) -> list[str]:
             line = _safe("catch_moves", lambda: _catch_moves(t, catching, enemy, move_names, pp_view, lead_types, foe_types, me), "")
             if line:
                 out.append(line)
+    return out
+
+
+def _foe_down(t: Tick, enemy, active: int) -> list[str]:
+    """The foe on record is at 0 HP: the KO text, the next send-out or the win is still playing."""
+    r, party = t.reader, t.state.party
+    name = enemy.species_name or "foe"
+    if not t.run.battle_is_trainer:
+        return [f"The wild {name} has FAINTED — there is nothing left to attack. Call advance_dialog() to finish the battle."]
+    out = [f"The trainer's {name} has FAINTED — do not pick a move against it."]
+    nxt = _safe("next_foe", r.read_next_foe, None)
+    foe = None
+    if nxt and nxt.species_id != enemy.species_id:
+        types = POKEMON_TYPES.get((nxt.species_name or "").upper().strip(), ())
+        out.append(f"NEXT FOE: {nxt.species_name} L{nxt.level}" + (f" [{'/'.join(types)}]" if types else "") + ".")
+        foe = Foe(nxt.species_name or "", nxt.level or 0, types)
+    out.append("Call advance_dialog() to go on to the next Pokémon or the end of the battle (if the game is offering a change of Pokémon, "
+               "switch_pokemon('<name>') takes it for free).")
+    line = _safe("foe_down_roster", lambda: roster(party, active, foe=foe), "") if foe else ""
+    if line:
+        out.append(line)
     return out
 
 
