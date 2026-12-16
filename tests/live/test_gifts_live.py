@@ -107,3 +107,20 @@ def test_a_berry_is_given_from_the_berry_pouch(live):
     assert live.r.read_party()[0].held_item == 142
     assert dict(live.r.read_berries_pocket()).get(142) == 1
     assert live.r.read_party()[0].personality == who.personality
+
+
+def test_vitamins_raise_the_stat_until_the_cap_and_then_are_kept(live):
+    live.load("post_misty")
+    live.give_item(64, 15)                                                     # Protein
+    before = live.r.read_party()[0]
+    out = live.c._execute("use_item", json.dumps({"item": "Protein", "target": "1"}))
+    after = live.r.read_party()[0]
+    assert out.startswith("Used Protein on") and "Attack" in out and "effort points" in out, out
+    assert after.evs[1] == before.evs[1] + 10
+    for _ in range(12):
+        out = live.c._execute("use_item", json.dumps({"item": "Protein", "target": "1"}))
+        if not out.startswith("Used"):
+            break
+    assert "can't take any more" in out, out
+    assert live.r.read_party()[0].evs[1] >= 100
+    assert dict(live.r.read_items_pocket()).get(64, 0) >= 4                    # nothing was wasted at the cap

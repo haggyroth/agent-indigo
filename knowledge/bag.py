@@ -159,3 +159,76 @@ def booster_note(items, trainer: bool) -> str:
             "would otherwise lose to, not for routine fights" if trainer else
             "each costs your turn — not worth it against a wild Pokémon")
     return "Battle boosters in the bag: " + ", ".join(have) + f"; {when}. use_item('X Attack') applies it to your active Pokémon."
+
+
+# Vitamins: item id -> (index into evs / stats, the stat's name, which attackers want it: 'physical', 'special' or '' for any main fighter).
+# Gen III: each adds 10 EVs to its stat and is refused once that stat has 100 EVs, or the Pokémon 510 in total.
+VITAMINS = {63: (0, "max HP", ""), 64: (1, "Attack", "physical"), 65: (2, "Defense", ""), 66: (3, "Speed", ""),
+            67: (4, "Sp. Atk", "special"), 70: (5, "Sp. Def", "")}
+VITAMIN_STAT_CAP, EV_TOTAL_CAP = 100, 510
+RARE_CANDY = 68
+_PHYSICAL_TYPES = {"NOR", "FIG", "FLY", "POI", "GRD", "ROC", "BUG", "GHO", "STL"}      # Gen III splits physical / special by the move's TYPE
+
+
+def vitamin_block(mon, item_id: int) -> str:
+    """Why `item_id` would do nothing for `mon` ('' = it would work, or it isn't a vitamin, or the EVs are unreadable)."""
+    evs = getattr(mon, "evs", ()) or ()
+    if item_id not in VITAMINS or len(evs) != 6:
+        return ""
+    idx, stat, _kind = VITAMINS[item_id]
+    who = getattr(mon, "nickname", "") or mon.species_name
+    if evs[idx] >= VITAMIN_STAT_CAP:
+        return f"{who} can't take any more {ITEM_NAMES[item_id]}: vitamins stop working on {stat} at {VITAMIN_STAT_CAP} effort points and it has {evs[idx]}."
+    if sum(evs) >= EV_TOTAL_CAP:
+        return f"{who} can't take any more vitamins: it has the maximum {EV_TOTAL_CAP} effort points in total."
+    return ""
+
+
+def _attacks(mon, kind: str) -> int:
+    """How many of `mon`'s damaging moves are of `kind` ('physical' / 'special'; '' counts both)."""
+    from knowledge.leafgreen_data import MOVE_POWER, MOVE_TYPE
+    n = 0
+    for m in (mon.move_names or []):
+        if not m or MOVE_POWER.get(m, 0) <= 0:
+            continue
+        physical = MOVE_TYPE.get(m) in _PHYSICAL_TYPES
+        n += kind == "" or physical == (kind == "physical")
+    return n
+
+
+def vitamin_target(party, item_id: int):
+    """The party member a vitamin does the most for: one of the three main fighters (an attack vitamin only for someone who attacks on that side,
+    the one with the most such moves and the best stat), skipping anyone at the cap. None when nobody fits."""
+    idx, _stat, kind = VITAMINS[item_id]
+    core = sorted((p for p in party if getattr(p, "max_hp", 0)), key=lambda p: -p.level)[:3]
+    able = [p for p in core if not vitamin_block(p, item_id)]
+    if not kind:
+        return able[0] if able else None
+    able = [p for p in able if _attacks(p, kind)]
+    return max(able, key=lambda p: (_attacks(p, kind), (p.stats[idx] if len(getattr(p, "stats", ()) or ()) == 6 else 0), p.level), default=None)
+
+
+def vitamin_notes(party, items) -> list[str]:
+    """"Protein ×2: use_item('Protein', target='Machamp') — …" for each vitamin and Rare Candy in the Items pocket that someone should have."""
+    out = []
+    for iid, qty in items:
+        if qty <= 0:
+            continue
+        if iid in VITAMINS:
+            who = vitamin_target(party, iid)
+            if who is None:
+                continue
+            _idx, stat, kind = VITAMINS[iid]
+            why = f"permanently raises {stat}; " + (f"it attacks with {kind} moves" if kind else "one of your main fighters")
+        elif iid == RARE_CANDY:
+            able = [p for p in party if getattr(p, "max_hp", 0) and p.level < 100]
+            who = max(able, key=lambda p: p.level, default=None)
+            if who is None:
+                continue
+            why = "+1 level, worth most on a high-level fighter (those levels are the slowest to earn)"
+        else:
+            continue
+        name = ITEM_NAMES.get(iid, iid)
+        label = f"{name} ×{qty}" if qty > 1 else name
+        out.append(f"{label}: use_item('{name}', target='{who.nickname or who.species_name}') — {why}")
+    return out

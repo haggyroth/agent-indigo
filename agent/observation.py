@@ -19,7 +19,7 @@ from game.menu import MenuDriver
 from game.pathfinding import door_centers
 from game.state import GameContext
 from knowledge.area_guide import guide_for as area_guide
-from knowledge.bag import bag_digest, booster_note, stone_notes
+from knowledge.bag import bag_digest, booster_note, stone_notes, vitamin_notes
 from knowledge.battle import (battle_idle_nudge, battle_summary, overworld_pp_summary, stat_stage_line, trainer_intro, xp_share_hint)
 from knowledge.catch_policy import evaluate as catch_evaluate
 from knowledge.escape import hint as escape_hint
@@ -391,6 +391,7 @@ def _readiness_and_bag(t: Tick) -> list[str]:
             if line:
                 out.append(line)
             out.extend(stone_notes(party, items))
+            out.extend(vitamin_notes(party, items))
             if holding_line(party):
                 out.append(holding_line(party))
             out.extend(held_suggest(party, list(items) + list(berries)))
