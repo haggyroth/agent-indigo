@@ -10,7 +10,7 @@ target, and CONFIRM THE OUTCOME (item count dropped / HP rose / status cleared),
 """
 from game.constants import Addr, MOVE_NAMES  # noqa: F401  (MOVE_NAMES reserved for TM/HM use)
 from game.state import GameContext
-from knowledge.bag import CANDY_VITAMINS, STONES
+from knowledge.bag import CANDY_VITAMINS, STONES, VITAMINS, vitamin_block
 from knowledge.escape import ROPE_ID, why_not
 from knowledge.pp_items import ONE_MOVE, PP_ITEMS, pick_move, pick_pp_target
 from knowledge.evolutions import EVO_BY_ITEM
@@ -222,6 +222,8 @@ class FieldItemMixin:
                         "(use_item('Revive', target=…)); heal() at a Pokémon Center restores everyone for free.")
             if iid in _REVIVE and party[slot].current_hp > 0:
                 return f"{party[slot].species_name} has not fainted — a Revive only works on a fainted Pokémon (a Potion heals one that is hurt)."
+            if iid in VITAMINS and (blocked := vitamin_block(party[slot], iid)):
+                return blocked
         qty0 = dict(pocket)[iid]
         before = {i: (p.current_hp, p.status) for i, p in enumerate(party)}
 
@@ -304,6 +306,16 @@ class FieldItemMixin:
             now = next((q for q in after if q.personality == party[slot].personality), p)
             if now is not None and now.level != party[slot].level:
                 return f"Used {name} on {now.species_name}: L{party[slot].level}→L{now.level} ({qty1} left)."
+            if iid in VITAMINS and now is not None:
+                idx, stat, _kind = VITAMINS[iid]
+                was = party[slot]
+                bits = []
+                if len(was.stats or ()) == 6 and len(now.stats or ()) == 6:
+                    bits.append(f"{stat} {was.stats[idx]}→{now.stats[idx]}")
+                if len(now.evs or ()) == 6:
+                    bits.append(f"{now.evs[idx]}/100 effort points")
+                if bits:
+                    return f"Used {name} on {who}: {', '.join(bits)} ({qty1} left)."
             return f"Used {name} on {who} ({qty1} left)."
         hp0, st0 = before[slot]
         if p is not None and p.current_hp != hp0:
