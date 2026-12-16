@@ -50,3 +50,49 @@ def test_repel_only_when_the_route_is_beneath_the_lead():
     assert repel_note(route2, 20, 0, 0, 5) == "" and repel_note(route2, 20, 0, 2, 2) == ""    # no Repel / still building a team
     assert repel_note(route2, 20, 0, 2, 5, wanted_here=True) == ""
     assert "40 steps left" in repel_note(route2, 20, 40, 0, 5)
+
+
+AMULET_COIN, KINGS_ROCK, QUICK_CLAW, SITRUS, LUM, FIGY = 189, 187, 183, 142, 141, 143
+
+
+def fighter(name, level, speed, held=0):
+    p = mon(name, level, held=held)
+    p.stats = (100, 80, 80, speed, 80, 80)
+    return p
+
+
+def test_amulet_coin_goes_to_the_lead_because_it_only_pays_if_the_holder_is_sent_out():
+    party = [mon("Pidgey", 12, ["Gust"]), mon("Squirtle", 30, ["Water Gun"])]
+    assert holder_for(AMULET_COIN, party).species_name == "Pidgey"
+    assert "sent out" in describe(AMULET_COIN)
+
+
+def test_quick_claw_suits_a_slow_fighter_and_kings_rock_a_fast_one():
+    party = [fighter("Raichu", 50, 140), fighter("Golem", 48, 55), fighter("Pidgeot", 47, 120), fighter("Caterpie", 5, 10)]
+    assert holder_for(QUICK_CLAW, party).species_name == "Golem"              # not Caterpie: only the main fighters
+    assert holder_for(KINGS_ROCK, party).species_name == "Raichu"
+
+
+def test_a_second_item_goes_to_the_next_empty_handed_pokemon():
+    party = [fighter("Raichu", 50, 140, held=LEFTOVERS), fighter("Golem", 48, 55), fighter("Pidgeot", 47, 120)]
+    lines = suggest(party, [(SITRUS, 2)])
+    assert lines == ["Sitrus Berry: give_item('Sitrus Berry', 'Golem') — eaten once, by itself, to heal the holder when its HP drops below half"]
+
+
+def test_one_item_per_pokemon_and_berries_come_last():
+    party = [fighter("Raichu", 50, 140), fighter("Golem", 48, 55)]
+    lines = suggest(party, [(LUM, 1), (LEFTOVERS, 1)])
+    assert [l.split(":")[0] for l in lines] == ["Leftovers", "Lum Berry"]
+    assert "'Raichu'" in lines[0] and "'Golem'" in lines[1]
+
+
+def test_confusing_berries_are_never_suggested():
+    assert suggest([fighter("Raichu", 50, 140)], [(FIGY, 5)]) == []
+
+
+def test_every_effect_the_advice_names_exists_in_the_game_data():
+    from knowledge import held_items as h
+    from knowledge.held_items_data import HELD_ITEMS
+    real = {eff for _n, eff, _p in HELD_ITEMS.values()}
+    named = h._ACE | h._LAGGING | h._LEAD | h._BERRY_WORTH | set(h._PLAIN) | set(h._PRIORITY) | set(h._ONLY)
+    assert named - real == set()

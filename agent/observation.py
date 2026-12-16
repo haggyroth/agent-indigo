@@ -29,6 +29,7 @@ from knowledge.run_modes import COMPLETIONIST, HALL_OF_FAME
 from knowledge.game_corner import PRIZES
 from knowledge.game_corner_data import COIN_CASE, GAME_CORNER, PRIZE_ROOM
 from knowledge.held_items import holding_line, suggest as held_suggest
+from knowledge.held_items_data import HELD_ITEMS
 from knowledge.league_rooms import LEAGUE_ORDER, LEAGUE_ROOM_MAPS, LEAGUE_TRAINER, PLATEAU_CENTER_MAP, league_notice
 from knowledge.status_cure import cure_hint
 from knowledge.nicknames import suggest as nickname_ideas
@@ -381,7 +382,8 @@ def _readiness_and_bag(t: Tick) -> list[str]:
         out.extend(_safe("objectives", lambda: _objective_line(t), []))
         out.extend(_safe("achievements", lambda: _achievement_line(t), []))
     if tms is not None:                  # shown when it changes, then every 30 ticks — the model forgot TMs picked up long ago
-        sig = (tuple(tms), tuple((i, q) for i, q in items if i in BAG_SIG_ITEMS),
+        berries = _safe("berries", r.read_berries_pocket, [])
+        sig = (tuple(tms), tuple((i, q) for i, q in items if i in BAG_SIG_ITEMS or i in HELD_ITEMS), tuple(i for i, _q in berries),
                tuple(tuple(p.move_names) for p in party), tuple(p.held_item for p in party))
         if sig != t.run.bag_sig or t.run.step_count % 30 == 0:
             t.run.bag_sig = sig
@@ -391,7 +393,7 @@ def _readiness_and_bag(t: Tick) -> list[str]:
             out.extend(stone_notes(party, items))
             if holding_line(party):
                 out.append(holding_line(party))
-            out.extend(held_suggest(party, items))
+            out.extend(held_suggest(party, list(items) + list(berries)))
     return out
 
 

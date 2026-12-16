@@ -572,6 +572,10 @@ class LeafGreenReader:
         use_item needs the order to navigate the bag list cursor to a specific item."""
         return self._read_pocket(Addr.ITEMS_OFFSET, Addr.ITEMS_SLOTS)
 
+    def read_berries_pocket(self) -> list[tuple[int, int]]:
+        """The Berry Pouch as an ORDERED [(item_id, quantity)] list (the game sorts it by id when the pouch opens)."""
+        return self._read_pocket(Addr.BERRIES_OFFSET, Addr.BERRIES_SLOTS)
+
     def read_balls_pocket(self) -> list[tuple[int, int]]:
         """The Poké Balls pocket as an ORDERED [(item_id, quantity)] list, in the order the in-game list displays — catch() walks the list cursor to a named ball."""
         return self._read_pocket(Addr.BALLS_OFFSET, Addr.BALLS_SLOTS)

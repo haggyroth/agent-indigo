@@ -4,6 +4,7 @@ import json
 import pytest
 
 from agent import ra
+from game.constants import Addr
 from game.state import GameContext
 from knowledge import gifts
 from live import sweep_stage
@@ -90,3 +91,19 @@ def test_the_route_22_rival_is_fought_by_walking_to_him(live):
     assert any(live.r.read_flag(f) for f in gifts.RIVAL_ROUTE22_FLAGS)
     assert ra.states(live.r, live.c.ltm)[34777] == "yes"
     assert "already beat" in live.c._execute("quest", json.dumps({"name": "rival_route22"}))
+
+
+def test_a_berry_is_given_from_the_berry_pouch(live):
+    import json
+    live.load("post_misty")
+    live.give_key_item(Addr.BERRY_POUCH_ITEM)
+    sb1, k16 = live.m.read32(Addr.SAVEBLOCK1_PTR), live.r._encryption_key() & 0xFFFF
+    for i, (iid, qty) in enumerate([(139, 3), (142, 2), (141, 1)]):          # Oran, Sitrus, Lum
+        live.m.write16(sb1 + Addr.BERRIES_OFFSET + 4 * i, iid)
+        live.m.write16(sb1 + Addr.BERRIES_OFFSET + 4 * i + 2, qty ^ k16)
+    who = live.r.read_party()[0]
+    out = live.c._execute("give_item", json.dumps({"item": "Sitrus Berry", "pokemon": "1"}))
+    assert "now holds Sitrus Berry" in out, out
+    assert live.r.read_party()[0].held_item == 142
+    assert dict(live.r.read_berries_pocket()).get(142) == 1
+    assert live.r.read_party()[0].personality == who.personality

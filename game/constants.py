@@ -247,6 +247,12 @@ class Addr:
     # Verified live: receiving the Town Map (id 361) filled a new slot here.
     SAVEBLOCK1_PTR   = 0x03005008
     KEY_ITEMS_OFFSET = 0x03B8
+    BERRIES_OFFSET   = 0x054C         # the Berry Pouch's own pocket (43 slots)
+    BERRIES_SLOTS    = 43
+    BERRY_POUCH_ITEM = 365
+    BERRY_POUCH_CB2  = 0x0813CDD9     # the pouch's list screen
+    BERRY_POUCH_ROW  = 0x0203F378     # u16 selected row / u16 scroll offset (sStaticCnt)
+    BERRY_POUCH_SCROLL = 0x0203F37A
     KEY_ITEMS_SLOTS  = 30
 
     # Money + consumable bag pockets, inside gSaveBlock1 (deref SAVEBLOCK1_PTR).
