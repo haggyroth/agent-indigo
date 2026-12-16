@@ -227,8 +227,15 @@ STORY_PATH: list[tuple[int, str, str, str | None]] = [
 ]
 
 
-def get_travel_direction(state: GameState) -> str | None:
-    """Return the current compass bearing (N/S/E/W) or None if no clear direction."""
+POST_GAME_PHASE = "post_game"
+POST_GAME_OBJECTIVE = ("Objective: the story is finished — the Elite Four and the Champion are beaten. There is no next gym and no set direction: pick from the observation's POST-GAME line "
+                       "(quest('todo') lists everything still open) and go_to('<place>') there.")
+
+
+def get_travel_direction(state: GameState, milestones=()) -> str | None:
+    """Return the current compass bearing (N/S/E/W) or None if no clear direction (there is none once the game is cleared)."""
+    if derive_phase(state, milestones) == POST_GAME_PHASE:
+        return None
     badges = state.badges
     matching = [d for (m, _o, _h, d) in STORY_PATH if badges >= m]
     return matching[-1] if matching else None
@@ -241,6 +248,8 @@ def get_travel_direction(state: GameState) -> str | None:
 def derive_phase(state: GameState, milestones: list[str]) -> str:
     b = state.badges
     m = set(milestones)
+    if "hall_of_fame" in m:
+        return POST_GAME_PHASE
     if b == 0:
         if "starter_chosen" not in m:
             return "start_choose_starter"
@@ -370,6 +379,9 @@ def get_route_guidance(state: GameState, milestones: list[str]) -> str:
             "You are INSIDE a building. Leave it first: walk onto a door/exit tile "
             "(see 'Exits' in the observation), then resume the route outside.",
         ]
+        if phase == POST_GAME_PHASE:
+            lines.append(f"Once outside: {POST_GAME_OBJECTIVE}")
+            return "\n".join(lines)
         matching = [(o, h, d) for (m, o, h, d) in STORY_PATH if state.badges >= m]
         if matching:
             obj, hint, _d = matching[-1]
@@ -379,6 +391,8 @@ def get_route_guidance(state: GameState, milestones: list[str]) -> str:
 
     location = MAP_NAMES.get(map_key, f"unknown area (bank={state.map_bank}, id={state.map_id})")
     lines = [f"Current location: {location}", f"Phase: {phase}"]
+    if phase == POST_GAME_PHASE:
+        return "\n".join([*lines, POST_GAME_OBJECTIVE])
 
     specific = ROUTE_GUIDE.get(map_key, {}).get(phase)
     if specific:

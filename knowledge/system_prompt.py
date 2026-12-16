@@ -92,6 +92,14 @@ Islands, the legendaries and roamers) in the order it is available. Choose what 
 """
 
 
+GOAL = "Goal: defeat all 8 Gym Leaders, the Elite Four, and Champion Gary."
+POST_GAME_GOAL = "Goal: the 8 Gym Leaders, the Elite Four and Champion Gary are already beaten. Get done what is still open: the observation's POST-GAME line and quest('todo') list it."
+DEX_HABIT = """5. **Secondary goal — the Pokédex.** Beating the game (8 badges, then the Elite Four) is the main objective; along
+   the way, also catch species you don't own (the READINESS block shows your Pokédex count). A new species is worth a
+   ball even with a full party — the extra goes to the PC box."""
+POST_GAME_DEX_HABIT = """5. **The Pokédex.** Catch species you don't own (the READINESS block shows your count): new catches also open post-game
+   story steps. A new species is worth a ball even with a full party — the extra goes to the PC box."""
+
 SAVE_RULE = "save_state before every gym leader and every Elite Four member."
 LOSS_RULE = "After a loss you wake up healed at a Pokémon Center with the Exp you earned: do NOT load_state (it throws that Exp away) — train or change strategy, then try again."
 NUZLOCKE_SAVE_RULE = "Before every Gym Leader and the Elite Four: full HP and PP, over-levelled, and a way to switch out — there are no retries."
@@ -147,10 +155,12 @@ def build_system_prompt(ltm: LongTermMemory, journal: BattleJournal,
     corner       = GAME_CORNER if badges >= 3 else ""             # Celadon is the 4th gym town
     safari       = SAFARI if badges >= 4 else ""
     pp_rules     = PP_RULES
-    post_game    = POST_GAME if "hall_of_fame" in milestones else ""      # the status tail: it changes once, when the game is cleared
+    cleared      = "hall_of_fame" in milestones
+    post_game    = POST_GAME if cleared else ""                           # the status tail: it changes once, when the game is cleared
+    goal, dex_habit = (POST_GAME_GOAL, POST_GAME_DEX_HABIT) if cleared else (GOAL, DEX_HABIT)
 
     return f"""You are an AI agent playing Pokémon LeafGreen on a Game Boy Advance emulator.
-Goal: defeat all 8 Gym Leaders, the Elite Four, and Champion Gary.
+{goal}
 
 ## How this works — read carefully
 You run in an AUTONOMOUS LOOP. There is no human giving you tasks and nothing to
@@ -252,9 +262,7 @@ the observation's **READINESS** block (when present) tell you what is overdue:
    one up to the next gym's level before you walk in (`grind(N)`). USE EVERYONE: XP is split between every Pokémon
    that was on the field, so lead with a low-level teammate and switch to a stronger one on the first turn — both
    gain, and the weak one is never hurt. Do this in trainer battles too (you may switch at will before your turn).
-5. **Secondary goal — the Pokédex.** Beating the game (8 badges, then the Elite Four) is the main objective; along
-   the way, also catch species you don't own (the READINESS block shows your Pokédex count). A new species is worth a
-   ball even with a full party — the extra goes to the PC box.
+{dex_habit}
 6. **Then** travel (`go_to`) toward the next objective. Don't chain `go_to` calls over an unhealed, undersized,
    under-levelled team just because the route is open — that is how runs die at a gym or on a blackout.
 Wild battles on the way are opportunities (XP, a new species), not just obstacles: when `go_to` hands you one,
