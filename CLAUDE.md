@@ -38,7 +38,11 @@ Build the binding once (or after upgrading libmgba):
 ```fish
 source .venv/bin/activate.fish        # bash/zsh: source .venv/bin/activate
 python -m game._mgba_build            # compiles game/_mgba_native*.so
+python -m game._mgba_link_build       # compiles game/_mgba_link*.so (link cable: trades, trade evolutions)
 ```
+Both `.so` files are gitignored, so a fresh clone or git worktree needs both built (or copied in). Without the link
+binding the link-cable live tests skip, and `tools/live_suite.py --post-status` posts `failure` for a run with any skip.
+
 The binding reads/writes memory with **absolute GBA bus addresses** (`game/constants.py`,
 `memory_reader.py`).
 
