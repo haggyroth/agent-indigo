@@ -44,6 +44,7 @@ class LongTailMixin:
                 return f"You already caught {ROAMERS.get(species, 'the roaming beast')}."
             return "The roaming beast is gone for good (it fainted, or a Roar sent it away)."
         name = ROAMERS.get(roamer["species"], "the roaming beast")
+        self._wear_off_repel()                          # a Repel hides the beast from any lead above its level
         if (msg := stock_up_first(name, dict(self.reader.read_balls_pocket()), self.reader.read_money())):
             return msg
         if (msg := self._go_to_map_tuple(ROAMER_HOME, ROAMER_HOME_NAME, call)):

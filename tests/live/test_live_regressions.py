@@ -1996,6 +1996,66 @@ def test_articuno_quest_drops_the_b3f_boulders_stops_the_current_and_hands_over_
     assert "ONE-SHOT: Articuno" in text and "load_state(9)" in text and t.run.one_shot_saved == (144, (1, 87)), text
 
 
+def test_surf_on_seafoam_b4f_walks_straight_to_the_elevation_3_shore(live):
+    """A watched run lost quest('articuno') on B4F's island: the game only offers Surf from elevation 3, and Surf walked to the six nearest shores (all elevation 4) to press A at each
+    before trying the stairs down to the water, so a wild battle restarted the lap every time."""
+    live.load("seafoam_b4f_stopped")
+    assert tuple(live.r.read_current_map()) == (1, 87) and tuple(live.r.read_player_pos()) == (11, 7)
+    live.patch_mon(0, moves=[57, 70, 75, 22], pps=[15, 15, 25, 25])
+    live.set_badges(0b11111111)
+    c = live.c
+    targets, walk = [], c._walk_to
+    def spy(x, y):
+        targets.append((x, y))
+        return walk(x, y)
+    c._walk_to = spy
+    try:
+        for seed in range(4):                                               # a wild battle on the way is fine; pacing raised shores is not
+            out = c._execute("use_hm", json.dumps({"move": "Surf"}))
+            if live.r.detect_context() != GameContext.IN_BATTLE:
+                break
+            c._execute("flee_battle", "{}")
+    finally:
+        del c._walk_to
+    assert c._surfing(), out
+    c.tilemap.refresh()
+    c.tilemap.passable_grid()
+    raised = [t for t in targets if c.tilemap.read_tile(*t).elevation == 4]
+    assert not raised, f"walked to shores Surf cannot start from: {raised}"
+
+
+def test_a_long_walk_uses_a_max_repel_and_looking_for_encounters_walks_it_off(live, monkeypatch):
+    """go_to through outgrown grass uses a Max Repel by itself (and arrives, "wore off" message or not); travel started by a skill does not; a grind or hunt first paces the Repel out."""
+    live.load("post_hof_played")
+    assert tuple(live.r.read_current_map()) == (3, 0)
+    live.give_item(84, 5)
+    live.defeat_all_trainers()
+    c, steps = live.c, lambda: live.r.read_var(0x4020)
+    monkeypatch.setattr(type(c), "_fly_ahead", lambda self, destination: "")   # this is about the walk
+    monkeypatch.setattr(type(c), "_readiness", lambda self: [])
+    had = live.r.read_bag().get(84, 0)
+    c._go_to("Viridian City", mode="flee")
+    assert live.r.read_bag().get(84, 0) == had and steps() == 0, "a skill's own travel used a Repel"
+    live.load("post_hof_played")
+    live.give_item(84, 5)
+    live.defeat_all_trainers()
+    had = live.r.read_bag().get(84, 0)
+    out = c._execute("go_to", json.dumps({"destination": "Viridian City"}))
+    assert "Used a Max Repel" in out and tuple(live.r.read_current_map()) == (3, 1), out
+    assert live.r.read_bag().get(84, 0) == had - 1 and 0 < steps() < 250
+    live.set_var(0x4020, 12)                                               # about to run out, mid-route
+    for _ in range(6):
+        out = c._execute("go_to", json.dumps({"destination": "Pallet Town"}))
+        if live.r.detect_context() == GameContext.IN_BATTLE:               # the Repel is gone by now, so the grass is live again
+            c._execute("flee_battle", "{}")
+        elif tuple(live.r.read_current_map()) == (3, 0):
+            break
+    assert tuple(live.r.read_current_map()) == (3, 0) and steps() < 12, out
+    live.set_var(0x4020, 60)
+    c._wear_off_repel()
+    assert steps() == 0 or live.r.detect_context() == GameContext.IN_BATTLE
+
+
 def _outdoors_at_celadon(live):
     import pytest
     live.load("celadon_gym_door")
@@ -3139,7 +3199,7 @@ def test_a_potion_for_a_fainted_pokemon_is_refused_with_the_revive_rule(live):
 
 def test_shop_before_the_league_flies_to_a_mart_that_sells_hyper_potions(live):
     """A watched League run (27 losses) restocked at the Plateau's clerk — Max Potions ¥2500, Full Restores ¥3000, no Hyper Potions — and bought its Revives last. With eight badges and the
-    money, shop() now goes where Hyper Potions (¥1200 for 200 HP) are sold (Saffron by Fly), and buys Revives first. shop(item=…) still buys from the nearest mart."""
+    money, shop() now goes where Hyper Potions (¥1200 for 200 HP) are sold (by Fly: Cinnabar, which sells Ultra Balls too), and buys Revives first. shop(item=…) still buys from the nearest mart."""
     live.load("league_door")
     _stage_fly(live)
     c = live.c
@@ -3147,7 +3207,7 @@ def test_shop_before_the_league_flies_to_a_mart_that_sells_hyper_potions(live):
     live.set_money(12000)
     before = dict(live.r.read_bag())
     out = c._execute("shop", "{}")
-    assert tuple(live.r.read_current_map()) == (14, 5), out                  # inside Saffron's Mart
+    assert tuple(live.r.read_current_map()) == (12, 7), out                  # inside Cinnabar's Mart
     bag = dict(live.r.read_bag())
     assert bag.get(21, 0) > before.get(21, 0) and bag.get(24, 0) > before.get(24, 0), (out, bag)         # Hyper Potions and Revives
     assert bag.get(20, 0) == before.get(20, 0) and bag.get(19, 0) == before.get(19, 0), out               # no Max Potions / Full Restores

@@ -5,8 +5,14 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Added
+
+- **`go_to` uses a Repel for long walks.** When the walk left after any flight is long and crosses routes whose wild Pokémon are all below the lead's level, the best Repel in the Bag is used (a completionist run keeps the grass open while something on the way is uncaught). Only the model's own trips do this; `grind`, `quest('hunt …')` and `quest('roamer')` walk a running Repel off before they look for encounters.
+- **`shop()` stocks Max Repels and more Ultra Balls.** Max Repels (up to 10) come from what the rest of the list leaves over. Ultra Balls get a higher par where they are sold, much higher once the League is beaten, and the late Hyper Potion trip goes to Cinnabar when it can Fly there, because Saffron sells no Ultra Balls.
+
 ### Fixed
 
+- **Surf no longer paces raised shores first.** The game only offers Surf from elevation 3, but the search walked to the six nearest shores to press A before trying others. On Seafoam B4F all six are elevation 4, so a wild battle on the way restarted the lap and `quest('articuno')` could loop for minutes without reaching the water.
 - **Gift Pokémon can be nicknamed.** Only the starter and the Lapras ever asked the model; the Eevee, the Magikarp, both Dojo Hitmons, the three revived fossils and the Game Corner prizes had the nickname question answered NO by the harness. They now stop at the question: `answer_prompt` / `enter_name` answer it and the rest of the giver's script is played back to the field, whether the Pokémon joined the party or went to the PC. `nonick` in the quest call (`quest('eevee nonick')`) keeps the species name without asking.
 - **`quest('old_amber')` gets the Old Amber.** It cut the tree in front of the Pewter Museum's second door and then stopped beside it: the walk had bumped into the tree before it was on screen and kept the tile marked as blocked after the Cut. `walk_to` now clears that mark for any Cut tree or Rock Smash rock it removes.
 - **`quest('fossil amber')` revives the Old Amber when you also hold a Mt. Moon fossil.** The scientist's list was answered by frame count, so at slow or mid text speed the Helix or Dome Fossil was handed over instead. It now waits for the list, hands nothing over if the list is not the expected one, and collects a fossil left in the machine by an earlier call under its own name. The messages that said the Lab needs the Secret Key are gone (it doesn't), and both fossil quests point at `quest('fossil')` until the fossil is revived.

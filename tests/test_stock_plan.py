@@ -36,8 +36,8 @@ def test_spare_money_is_put_to_work_beyond_the_old_par_of_ten():
 
 
 def test_cheaper_balls_in_the_bag_count_half_toward_a_better_tier():
-    full = got(compute_stock_plan({}, 5, 26000, FUCHSIA))[2]
-    assert got(compute_stock_plan({4: 17}, 5, 26000, FUCHSIA))[2] < full
+    full = got(compute_stock_plan({}, 5, 120000, FUCHSIA))[2]                  # enough money that the par, not the ball share, is what stops the buying
+    assert got(compute_stock_plan({4: 17}, 5, 120000, FUCHSIA))[2] < full
 
 
 def test_a_family_cannot_eat_all_the_money_and_the_total_never_exceeds_it():

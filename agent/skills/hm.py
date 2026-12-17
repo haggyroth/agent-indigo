@@ -312,6 +312,7 @@ class HMMixin:
             return "Can't read the map right now."
         px, py = self.reader.read_player_pos()
         spots = []                                   # (distance, shore tile, face dir toward water, is the shore elevation-3 land?)
+        raised = set()                               # shores the game never offers Surf from: it asks for player elevation 3, and only stairs (0) and universal tiles (15) keep the height you came with
         for y in range(h):
             for x in range(w):
                 if not grid[y][x]:
@@ -322,9 +323,12 @@ class HMMixin:
                     if ti is not None and ti.is_water and t.metatile_behavior(x + dx, y + dy) != 0x13:
                         here = t.read_tile(x, y)
                         spots.append((abs(x - px) + abs(y - py), (x, y), face, here is not None and here.elevation == 3))
+                        if here is not None and here.elevation not in (0, 3, 15):
+                            raised.add((x, y))
                         break
-        nearest = sorted(spots)[:6]
-        if self._surf_prefer and nearest and not self._same_water(nearest[0][1:3], self._surf_prefer, grid, w, h):
+        # Walking to a raised shore to press A there is pure loss (Seafoam B4F's island: six of them, some forty steps of cave floor, and every wild battle on the way restarted the lot).
+        nearest = [sp for sp in sorted(spots)[:6] if sp[1] not in raised]
+        if self._surf_prefer and self._surf_prefer[0] not in raised and (not nearest or not self._same_water(nearest[0][1:3], self._surf_prefer, grid, w, h)):
             tile, face = self._surf_prefer               # the nearest water is another body than the one the route crosses: board where the route does
             nearest = [(0, tile, face, True)] + [sp for sp in nearest if sp[1:3] != (tile, face)]
         # The game only offers Surf from elevation-3 land (IsPlayerFacingSurfableFishableWater). Seafoam B4F's raised floor is elevation 4 almost everywhere, so its nearest shores never

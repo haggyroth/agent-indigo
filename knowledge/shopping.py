@@ -32,7 +32,7 @@ ITEM_PRICES: dict[int, str] = {
     2: 1200, 3: 600, 4: 200,
     13: 300, 22: 700, 21: 1200,
     14: 100, 18: 200, 17: 250, 15: 250, 16: 250, 23: 600, 24: 1500,
-    86: 350, 83: 500, 85: 550,
+    86: 350, 83: 500, 84: 700, 85: 550,
 }
 
 
@@ -56,7 +56,7 @@ BUY_POLICY: list[BuyRule] = [
     # Catching stock — always keep balls on hand.
     BuyRule(4,  10, min_badges=0, max_badges=3),   # Poké Ball
     BuyRule(3,  10, min_badges=3, max_badges=5),   # Great Ball
-    BuyRule(2,  10, min_badges=5),                  # Ultra Ball
+    BuyRule(2,  20, min_badges=5),                  # Ultra Ball
     # Main healing — par grows as fights get harder.
     BuyRule(13, 6,  min_badges=0, max_badges=3),   # Potion
     BuyRule(22, 8,  min_badges=3, max_badges=5),   # Super Potion
@@ -185,6 +185,12 @@ def approach_options(clerk: tuple, passable, reachable=None) -> list[tuple]:
 # player (¥26,000, 17 balls, 1 Potion — a watched run) carried the same par of 10 as a broke one. This plan reads what the open buy menu actually lists.
 BALL_TIERS = (2, 3, 4)               # Ultra, Great, Poké — best first
 LEGEND_SHARE = 0.6                   # the most of the money Ultra Balls may take while a legendary is uncaught
+# Where Ultra Balls are sold they are the ball to carry. (par, share of the money) from ULTRA_BADGES badges; from LATE_BADGES the League's Revives and heals come first, until it is beaten.
+# Without these the late ball share (0.1) needed about ¥60,000 before best_tier picked Ultras over Great Balls.
+ULTRA_BADGES, ULTRA_PICK_UNITS = 5, 5
+ULTRA_PLAN = {"mid": (25, 0.45), "league": (20, 0.2), "champion": (50, 0.45)}
+CHAMPION_BALL_STOCK_SHARE = 0.3      # once the League is beaten the spare money may go on balls again
+MAX_REPEL, REPEL_PAR, REPEL_SHARE = 84, 10, 0.35      # Max Repels come last, from at most this share of what everything else left over
 HEAL_TIERS = (19, 20, 21, 22, 13)    # Full Restore, Max Potion, Hyper, Super, Potion
 FULL_HEAL, REVIVE = 23, 24
 CURES = (14, 18, 17, 15, 16)         # Antidote, Paralyze Heal, Awakening, Burn Heal, Ice Heal
@@ -239,7 +245,7 @@ def shop_destination_note(badges: int, money: int) -> str:
     if badges < LATE_BADGES:
         return ""
     if money >= HYPER_DETOUR_YEN:
-        return " — shop() itself goes to Saffron's Poké Mart for Hyper Potions (¥1,200 each; don't fly to a mart yourself)"
+        return " — shop() itself goes to a Poké Mart with Hyper Potions (Cinnabar's when you can fly there, else Saffron's) (¥1,200 each; don't fly to a mart yourself)"
     return (f" — shop() buys at the nearest mart; Hyper Potions (Saffron / Cinnabar only) need ¥{HYPER_DETOUR_YEN:,} first and you have ¥{money:,}"
             " — until then it is what the nearest clerk sells")
 
@@ -261,7 +267,7 @@ def best_tier(tiers, sold, money: int, par=None, max_units: int = 99) -> int | N
     return offered[-1] if offered else None
 
 
-def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reserve: int = 0, legends: bool = False) -> dict:
+def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reserve: int = 0, legends: bool = False, champion: bool = False) -> dict:
     """What to buy at a mart whose buy menu lists `sold` (item ids): the best ball and healing tier it has that the money supports, up to par (priority order, each
     family within its share of the money), then — with spare yen beyond that — extra stock (more balls and potions, Revives, Full Heals). Returns the shape of
     compute_shopping_list plus "missing": better items a different mart sells, as names."""
@@ -280,6 +286,13 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
         par[ULTRA_BALL] = LEGEND_BALLS
         stock_par[ULTRA_BALL] = max(stock_par.get(ULTRA_BALL, 0), LEGEND_BALLS)
         share["ball"] = LEGEND_SHARE
+    elif badges >= ULTRA_BADGES and ULTRA_BALL in sold:
+        u_par, u_share = ULTRA_PLAN["champion" if champion else "league" if late else "mid"]
+        if ball == ULTRA_BALL or budget >= PRICES[ULTRA_BALL] * ULTRA_PICK_UNITS / u_share:
+            ball = ULTRA_BALL
+            par[ULTRA_BALL] = u_par
+            stock_par[ULTRA_BALL] = max(stock_par[ULTRA_BALL], u_par)
+            share["ball"] = u_share
     heal = best_tier(heal_tiers, sold, budget * share["heal"], par, max_units=3 if late else 99)
     wants: list[tuple[int, str]] = []                       # (item id, family) in priority order
     if ball:
@@ -330,6 +343,8 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
     if spare >= STOCK_UP_FLOOR and not keeps_for_heals:
         pool = int(spare * STOCK_UP_SHARE)
         weights = LATE_STOCK_SHARE if late else STOCK_SHARE
+        if champion:
+            weights = {**weights, "ball": CHAMPION_BALL_STOCK_SHARE}
         fams = [(i, f) for i, f in wants if i in stock_par and f in weights]
         total_w = sum(weights[f] for _i, f in fams) or 1.0
 
@@ -350,6 +365,12 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
         for item_id, _fam in sorted(fams, key=lambda w: w[1] != "heal"):      # … then whatever it could not use goes on, heals first
             if left > 0:
                 left -= stock_up(item_id, left)
+    if badges >= ULTRA_BADGES and MAX_REPEL in sold:
+        price = PRICES[MAX_REPEL]
+        qty = int(min(REPEL_PAR - bag.get(MAX_REPEL, 0), (budget - spent) * REPEL_SHARE // price))
+        if qty > 0:
+            got[MAX_REPEL] = qty
+            spent += qty * price
     lines = [{"item_id": i, "name": ITEM_NAMES.get(i, item_label(i)), "qty": q, "unit_price": PRICES[i], "subtotal": q * PRICES[i]} for i, q in got.items()]
     others = {i for _b, _m, _x, _y, items in SHOPS for i in items}
     missing_hyper = ["Hyper Potion"] if late and HYPER not in sold and budget >= HYPER_DETOUR_YEN else []
