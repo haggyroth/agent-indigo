@@ -54,6 +54,9 @@ class HuntMixin:
         spots, blocked = self._hunt_plan(sid)
         if not spots:
             return f"You can't hunt {name} yet: {hunt.blocked_line(blocked)}."
+        self._wear_off_repel()                        # before the trip: a Safari visit counts its steps
+        if self.reader.detect_context() == GameContext.IN_BATTLE:
+            return self._hunt_battle(sid, name, call) or f"Call {call} again."
         if self._hunt_spot and self._hunt_spot[0] == sid and self._hunt_spot[1] in spots:
             spots = [self._hunt_spot[1]] + [s for s in spots if s != self._hunt_spot[1]]
         failed = []

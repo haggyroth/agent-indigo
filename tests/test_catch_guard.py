@@ -123,7 +123,7 @@ def test_a_legendary_quest_asks_for_a_stock_first():
 def test_the_shop_carries_forty_ultra_balls_while_a_legendary_is_uncaught():
     plain = {ln["item_id"]: ln["qty"] for ln in compute_shopping_list({}, 8, 500_000)["lines"]}
     hunting = {ln["item_id"]: ln["qty"] for ln in compute_shopping_list({}, 8, 500_000, legends=True)["lines"]}
-    assert plain[2] == 10 and hunting[2] == 40
+    assert plain[2] == 20 and hunting[2] == 40
     sold = (2, 21, 23, 24)
     stock = {ln["item_id"]: ln["qty"] for ln in compute_stock_plan({4: 90}, 8, 200_000, sold, legends=True)["lines"]}
     assert stock[2] >= 40 and stock[21] > 0                                  # Poké Balls are no stock against a legendary

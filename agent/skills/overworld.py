@@ -738,7 +738,10 @@ class OverworldMixin:
         cur = tuple(self.reader.read_current_map())
         if not wants_hyper_mart(self.ltm.data["badges_earned"], self.reader.read_money(), cur):
             return None
-        return self._reachable_mart(hyper_marts())
+        marts = hyper_marts()
+        if (3, 8) in self._fly_towns():                 # by air Cinnabar is the same one hop, and it sells Ultra Balls too (Saffron does not)
+            marts = sorted(marts, key=lambda m: m != (12, 7))
+        return self._reachable_mart(marts)
 
     def _legends_uncaught(self) -> bool:
         """A completionist run with a legendary still to catch: the shop then stocks Ultra Balls for it."""
@@ -818,7 +821,8 @@ class OverworldMixin:
         sold = set(self._shop_item_list())
         # What THIS mart lists decides the tiers (Ultra over Great over Poké, Hyper over Super over Potion) and, with spare money, a bigger stock.
         from knowledge.shopping import compute_stock_plan
-        stock = compute_stock_plan(self.reader.read_bag(), self.ltm.data["badges_earned"], money, sold, reserve=500, legends=legends)
+        stock = compute_stock_plan(self.reader.read_bag(), self.ltm.data["badges_earned"], money, sold, reserve=500, legends=legends,
+                                   champion=bool(self.reader.read_flag(0x82C)))         # FLAG_SYS_GAME_CLEAR
         bought, spent, skipped = [], 0, []
         lines = stock["lines"] or plan["lines"]
         for n, line in enumerate(lines):
@@ -899,6 +903,32 @@ class OverworldMixin:
                 return False
         return False
         return False
+
+    def _wear_off_repel(self) -> None:
+        """Pace until no Repel is running. It cannot be switched off and it hides every wild Pokémon below the lead's level, so a grind or a hunt that started under one found nothing for
+        up to 250 steps. Stops early for a battle (something at or above the lead's level) or when there is no room to walk."""
+        from game.state import GameContext
+        from knowledge.repel import VAR_REPEL_STEP_COUNT
+        read_var = getattr(self.reader, "read_var", None)
+        if read_var is None or not read_var(VAR_REPEL_STEP_COUNT):
+            return
+        stuck = 0
+        for _ in range(600):
+            ctx = self.reader.detect_context()
+            if ctx == GameContext.IN_BATTLE:
+                return
+            if ctx != GameContext.OVERWORLD:
+                if ctx != GameContext.DIALOG_OPEN:
+                    return
+                self._advance_to_control(tries=10)          # "REPEL's effect wore off…"
+                continue
+            if not self.reader.read_var(VAR_REPEL_STEP_COUNT):
+                return
+            before = tuple(self.reader.read_player_pos())
+            self._pace()
+            stuck = stuck + 1 if tuple(self.reader.read_player_pos()) == before else 0
+            if stuck > 8:
+                return
 
     def _warp_tiles(self) -> set:
         """The tiles of this map that really warp (stairs, doors, ladders) — never somewhere to pace while hunting encounters."""
@@ -1601,6 +1631,7 @@ class OverworldMixin:
             elif is_misfit(self.reader.read_current_map(), lvl0):
                 self._relocate_to_grass(level=lvl0)            # best effort: too hot / too cold for the trainee
 
+        self._wear_off_repel()
         for _ in range(1500 if balance else 600):
             party = self.reader.read_party()
             if not party:

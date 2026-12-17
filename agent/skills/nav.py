@@ -1310,7 +1310,11 @@ class NavMixin:
                 and blocking(needs)):
             return ("Not travelling yet — sort this out first:\n" + "\n".join("⛔ " + n.text for n in blocking(needs))
                     + "\nThen go_to again (or pass force=true to go anyway).")
-        out = self._go_to(destination, mode="yield", auto_trainers=auto_trainers)
+        self._repel_trip = True                 # only the model's own trips: hunts, grinds and quests travel through _go_to and want their encounters
+        try:
+            out = self._go_to(destination, mode="yield", auto_trainers=auto_trainers)
+        finally:
+            self._repel_trip = False
         notes = [n.text for n in self._readiness() if n.level == "should"][:3]
         if notes:
             out += "\n(Before the next leg: " + "; ".join(notes) + ")"
@@ -1367,13 +1371,17 @@ class NavMixin:
         self._go_depth = depth + 1
         self._stop_reason = None
         try:
-            flew = ""
+            flew = repelled = ""
             out = self._cross_water(destination, mode, auto_trainers, resume_call)
             if out is None:
                 flew = self._fly_ahead(destination)
+                if depth == 0 and self._repel_trip:
+                    repelled = self._repel_ahead(destination)
                 out = self._go_to_inner(destination, mode, auto_trainers, resume_call, stop_at_maps)
             if flew:
                 out = f"{out} {flew}"
+            if repelled:
+                out = f"{out} {repelled}"
         finally:
             self._go_depth = depth
         reason = self._stop_reason or ("arrived" if str(out).startswith("Arrived") else "stopped")
@@ -1386,6 +1394,38 @@ class NavMixin:
             from agent import events
             events.emit("trip", f"trip to {destination} ended: {reason}", major=False, reason=reason, target=destination)
         return out
+
+    def _repel_ahead(self, destination: str) -> str:
+        """Use a Repel before a long walk through routes the team has outgrown (knowledge.repel.travel_item): the note to append to the trip's result, "" when none was used. Runs after
+        any flight, so it is judged on the walk that is left. Never blocks a trip."""
+        from game.state import GameContext
+        from knowledge.distance import route_tiles
+        from knowledge.map_graph import node_for, route_to
+        from knowledge.repel import VAR_REPEL_STEP_COUNT, travel_item
+        from knowledge.shopping import ITEM_NAMES
+        try:
+            if self.nuzlocke or self.reader.detect_context() != GameContext.OVERWORLD:
+                return ""
+            target, _name = self._resolve_destination(destination)
+            if target is None:
+                return ""
+            cur = tuple(self.reader.read_current_map())
+            route = route_to(node_for(*cur, *self.reader.read_player_pos()), tuple(target), avoid_maps=self._avoid_maps)
+            if not route:
+                return ""
+            party = self.reader.read_party()
+            lead = next((p for p in party if p.current_hp > 0), None)
+            if lead is None:
+                return ""
+            uncaught = (lambda sid: self.reader.read_dex_owned(sid) is False) if self._completion_run() else None
+            iid = travel_item([cur] + [dest for _kind, _arg, dest in route], route_tiles(route, cur), lead.level,
+                              self.reader.read_var(VAR_REPEL_STEP_COUNT), self.reader.read_bag(), len(party), uncaught)
+            if iid is None or not self._field_use_item(ITEM_NAMES[iid]).startswith("Used"):
+                return ""
+            return f"(Used a {ITEM_NAMES[iid]} for the walk: wild Pokémon below L{lead.level} stay away. grind() and hunts walk it off before they start.)"
+        except Exception:
+            log_once("nav._repel_ahead", "nav._repel_ahead: tolerated failure (walking without a Repel)")
+            return ""
 
     _FLY_LEAVE_MAX = 60          # tiles of walking to open air (a Pokémon Center's door) that still leave a flight worth taking
 

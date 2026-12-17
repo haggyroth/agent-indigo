@@ -53,6 +53,7 @@ class SkillState:
     _balance_warned = None       # …and the lopsided-team warning
     _gym_order_told = None       # completionist: gym map where "these trainers can't be reached" was already said (a 2nd call challenges)
     _trainer_losses = lazy(dict)  # {map: n} lost trainer battles per map (a mandatory trainer beating an under-levelled team)
+    _repel_trip = False           # True while the model's own go_to runs: the only travel that may use a Repel by itself
     _surf_search = 0              # >0 while _surf's second pass (the elevation-3 shores) walks to a shore: walk_to must not start Surf itself then (it would recurse into the search)
     _surf_prefer = None           # (shore tile, direction) the walker's route boards the water at: _surf tries it before the nearest shores
     _nick_pending = False         # a quest left a nickname box open for the model (Lapras): the quest returns the hand-off message
