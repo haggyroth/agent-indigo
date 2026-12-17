@@ -11,7 +11,7 @@ def test_sweeping_viridian_forest_collects_every_item_ball(live):
     before = sweeps.progress("Viridian Forest", flag)
     assert before["items"][0] < before["items"][1]
     out = ""
-    for _ in range(12):
+    for _ in range(40):                                          # every wild battle ends a call, and how many there are depends on the tests that ran before: 12 calls was one short in a sharded run
         out = live.c._quest_tool("sweep Viridian Forest")
         if live.r.detect_context() == GameContext.IN_BATTLE:     # a wild encounter in the grass ends the call: play it (flee) and resume, like the model would
             live.c._flee_battle()
@@ -20,7 +20,8 @@ def test_sweeping_viridian_forest_collects_every_item_ball(live):
             break
     after = sweeps.progress("Viridian Forest", flag)
     assert after["items"][0] == after["items"][1] == 4, out      # every ball taken, read from the game's own flags
-    assert "Viridian Forest:" in out and "every trainer and item ball is done" in out
+    assert "Viridian Forest:" in out
+    assert "every trainer and item ball is done" in out or "every trainer, item ball and hidden item is done" in out, out   # the second when the walk got the hidden items too
 
 
 def _end_battle(live) -> None:
