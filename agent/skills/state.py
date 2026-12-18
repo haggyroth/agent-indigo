@@ -40,6 +40,7 @@ class SkillState:
     _fly_failed = lazy(set)      # maps a flight toward a destination failed from (the Fly user fainted, a menu would not open): walk from there, don't retry the menus every call
     _stop_reason = None          # why the current trip stopped (set by _stop, read by the _go_to wrapper)
     last_trip_stop = None        # {"reason", "target", "map"} of the last outermost trip (also emitted as a `trip` event)
+    _tail_sig = None             # the state the model last heard about, so a result's [state] tail reports only what moved (agent/state_tail.py)
     _go_to_last_end = None       # map where the previous trip ended …
     _go_to_stalls = 0            # … and how many consecutive trips ended there without arriving (story-gated stall detection)
     _strength_failed = None       # Strength push puzzles walk_to found unsolvable (keys; reset when a boulder moves)

@@ -378,7 +378,7 @@ TOOLS = [
     }},
     {"type": "function", "function": {
         "name": "read_game_state",
-        "description": "Read current game state: party HP, battle status, badges, location.",
+        "description": "Party HP, badges, location. Already in every observation and each result's [state] tail: rarely needed.",
         "parameters": {"type": "object", "properties": {}},
     }},
     {"type": "function", "function": {
