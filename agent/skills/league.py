@@ -48,6 +48,7 @@ class LeagueMixin:
                 sold = self._sell()
                 notes.append(sold.split(".")[0] if sold else "sold treasure")
         except Exception:
+            log_once("league.prep.sell", "league prep: selling treasure failed")
             notes.append("sell skipped")
         try:
             from knowledge.money import supply_purchases
@@ -58,6 +59,7 @@ class LeagueMixin:
                 bought.append(res.split(".")[0] if res.startswith("Bought") else f"{ITEM_LABELS_BY_ID[iid]}: {res[:60]}")
             notes.append(", ".join(bought) if bought else "supplies already stocked (or no money)")
         except Exception:
+            log_once("league.prep.shop", "league prep: buying supplies failed")
             notes.append("shop skipped")
         try:
             from agent.story import side_ctx
@@ -115,6 +117,7 @@ class LeagueMixin:
         """load_state: load a slot, except one that would undo the Hall of Fame (quest('elite_four') leaves a slot from before the League, and the journal would go on saying Champion).
         Whether it would is read from the loaded game itself, so the current game is kept aside first and put back."""
         reader = getattr(self, "reader", None)
+        self._league_room = None                       # a reload is not a whiteout: whatever room the last call left us in belongs to the timeline being replaced (it would count as a League loss)
         failed = f"Load from slot {slot} FAILED — no saved state in that slot yet."
         if reader is None or not reader.read_flag(FLAG_GAME_CLEAR):
             ok = self.mgba.load_state(slot)

@@ -12,6 +12,7 @@ The script (decomp: CeladonCity_GameCorner, RocketHideout_B1F..B4F, RocketHideou
   6. Back down the elevator to B1F and out.
 Arrow ("spinner") tiles are avoided by walk_to, so the mazes on B2F / B3F are never entered.
 """
+from agent.skills.base import log_once
 from game.state import GameContext
 
 GAME_CORNER = (10, 14)
@@ -200,7 +201,7 @@ class HideoutMixin:
                 try:
                     self.ltm.add_milestone("got_silph_scope", "Silph Scope from Giovanni (Rocket Hideout B4F)")
                 except Exception:
-                    pass
+                    log_once("hideout.milestone", "hideout: recording the Silph Scope milestone failed")
                 return ("Got the Silph Scope from Giovanni! The Pokémon Tower in Lavender Town can be cleared now (Mr. Fuji on 7F "
                         "gives the Poké Flute) — heal first.")
 
