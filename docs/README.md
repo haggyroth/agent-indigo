@@ -9,6 +9,7 @@
 | [Models](models.md) | Choosing a model, context sizing, spend controls |
 | [Memory, journals and logs](memory-and-logs.md) | Long-term memory, per-save journals, checkpoints, run logs |
 | [Testing](testing.md) | Unit tests, the live suite, the eval harness |
+| [Performance metrics](performance-metrics.md) | Scoring and comparing whole playthroughs ([first report](reports/hall-of-fame-2026-12.md)) |
 | [Live CI](live-ci.md) | Why the live suite is attested locally, and how |
 
 **Reference**

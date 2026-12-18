@@ -1,0 +1,24 @@
+{
+  "playthroughs": [
+    {
+      "name": "gemma4-charmander",
+      "label": "gemma4:31b (Charmander)",
+      "model": "gemma4:31b-cloud",
+      "first": "20261119-231053",
+      "last": "20261124-020210",
+      "clear_segment": "20261124-020210",
+      "journal": "logs/progress.json.pre-newgame-20261124-022901.bak",
+      "battles": "logs/battles.jsonl"
+    },
+    {
+      "name": "deepseek-bulbasaur",
+      "label": "deepseek-v4.1-flash (Bulbasaur)",
+      "model": "deepseek-v4.1-flash:1017-cloud",
+      "first": "20261130-231200",
+      "last": "20261215-194354",
+      "clear_segment": "20261215-194354",
+      "journal": "logs/journals/run-20261215-194354/progress.json",
+      "battles": "logs/journals/run-20261215-194354/battles.jsonl"
+    }
+  ]
+}
