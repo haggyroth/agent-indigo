@@ -27,6 +27,17 @@ class SellMixin:
         """How many of `iid` the Items pocket holds, over ALL its stacks (read_bag keeps only the last stack of an id)."""
         return sum(q for i, q in self.reader.read_items_pocket() if i == iid)
 
+    def _treasure_value(self) -> int:
+        """What the Mart would pay for all the treasure in the Items pocket (0 when there is none or the pocket can't be read)."""
+        from knowledge.selling import TREASURE
+        try:
+            have: dict[int, int] = {}
+            for iid, q in self.reader.read_items_pocket():
+                have[iid] = have.get(iid, 0) + q
+            return sum(TREASURE[i][1] * q for i, q in have.items() if i in TREASURE)
+        except Exception:
+            return 0
+
     def _sell_one_item(self, iid: int, qty: int) -> int:
         """Sell `qty` of item `iid` from the open sell bag, ONE unit at a time; returns how many were actually sold.
         Each unit re-reads the pocket and re-aims the cursor at the item first: when a stack empties the list shifts up, and a spare A at the old

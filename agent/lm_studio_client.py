@@ -21,6 +21,7 @@ from agent.skills.base import SkillBase
 from knowledge.run_modes import HALL_OF_FAME, NUZLOCKE_HIDDEN, hidden_tools
 from agent.skills.gamecorner import GameCornerMixin
 from agent.skills.selling import SellMixin
+from agent.skills.legend_balls import LegendBallsMixin
 from agent.skills.deleter import MoveDeleterMixin
 from agent.skills.linkpartner import LinkPartnerMixin
 from agent.skills.league import LeagueMixin
@@ -71,7 +72,7 @@ if TYPE_CHECKING:
     from game.mgba_core import NativeMGBAClient
 
 
-class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin, LinkPartnerMixin, LeagueMixin, FishingMixin, BikeMixin, TutorMixin, GymQuestMixin, LegendsMixin, NewGameMixin, ServicesMixin, GameCornerMixin, PCMixin, PartyMixin, QuestMixin, LongTailMixin, GiftsMixin, HuntMixin, TrainerTowerMixin, FerryMixin, SeviiMixin, SafariMixin, FossilMixin, GiftNicknameMixin, TradeMixin, FameMixin, RematchMixin, HideoutMixin, ErrandsMixin, TowerMixin, MansionMixin, SilphMixin, VictoryMixin, GymPuzzleMixin, NavMixin, OverworldMixin, BattleMixin, MoveLearnMixin, EvolutionMixin, MenuMixin, FieldItemMixin, HMMixin, TMHMMixin):
+class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin, MoveDeleterMixin, LinkPartnerMixin, LeagueMixin, FishingMixin, BikeMixin, TutorMixin, GymQuestMixin, LegendsMixin, NewGameMixin, ServicesMixin, GameCornerMixin, PCMixin, PartyMixin, QuestMixin, LongTailMixin, GiftsMixin, HuntMixin, TrainerTowerMixin, FerryMixin, SeviiMixin, SafariMixin, FossilMixin, GiftNicknameMixin, TradeMixin, FameMixin, RematchMixin, HideoutMixin, ErrandsMixin, TowerMixin, MansionMixin, SilphMixin, VictoryMixin, GymPuzzleMixin, NavMixin, OverworldMixin, BattleMixin, MoveLearnMixin, EvolutionMixin, MenuMixin, FieldItemMixin, HMMixin, TMHMMixin):
 
     def __init__(self, mgba: "NativeMGBAClient", reader: LeafGreenReader, ltm: LongTermMemory):
         self.llm    = OpenAI(base_url=LLM_BASE_URL, api_key=LLM_API_KEY)
@@ -716,7 +717,8 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                 if hasattr(self.mgba, "saved_this_session") and not self.mgba.saved_this_session(slot):
                     return (f"Slot {slot} has no state saved THIS session — loading a leftover file from an older run would reset "
                             "the game. save_state(slot) first (before a gym leader or a risky fight); after a loss you can load it.")
-                return self._load_slot(slot)
+                loaded = self._load_slot(slot)
+                return loaded + (self._reroll_after_load(slot) if loaded.startswith("State loaded") else "")
             case "wait_frames":
                 # Advance the emulator. The native backend only progresses when
                 # frames are stepped, so a real-time sleep would leave the game

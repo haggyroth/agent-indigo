@@ -385,12 +385,18 @@ class BattleMixin:
         if held:
             return held
         if self._catch_kind() == "one_shot" and not self.nuzlocke:       # a legendary that is run from is gone for good; losing to it leaves it there
+            from knowledge.one_shot import DOORSTEP_SLOT, MAX_LEGEND_TRIES, SAVE_SLOT
             foe = self.reader.read_enemy_lead()
             balls, key = self._ball_count(), (foe.personality, "flee")
-            if balls or self._guard_warned != key:
+            tries = self._legend_map_tries()
+            can_retry = tries < MAX_LEGEND_TRIES and any(getattr(self.mgba, "saved_this_session", lambda s: False)(s) for s in (SAVE_SLOT, DOORSTEP_SLOT))
+            if balls or can_retry or self._guard_warned != key:
                 self._guard_warned = key
                 return (f"Not fleeing: {foe.species_name} appears once and running loses it for good (losing the battle leaves it there). "
-                        + (f"Catch it: catch() ({balls} balls left)." if balls else "You have no balls: call flee_battle() again if you mean to give it up."))
+                        + (f"Catch it: catch() ({balls} balls left)." if balls else
+                           (f"You are out of balls, but the fight can be redone: load_state({SAVE_SLOT}) goes back to its start and load_state({DOORSTEP_SLOT}) to the walk-up; both put your "
+                            f"balls back (try {tries + 1} of {MAX_LEGEND_TRIES}). Put it to sleep first this time — it doubles the odds of every ball."
+                            if can_retry else "You have no balls and no tries left: call flee_battle() again if you mean to give it up.")))
         shiny = self._wild_shiny()
         if shiny and self._ball_count() > 0:
             return (f"Not fleeing: that is a SHINY {shiny.species_name} (1 in 8192). Weaken it gently (see the ONE-SHOT/SHINY block), "
@@ -753,6 +759,10 @@ class BattleMixin:
         safari = bool(self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_SAFARI)
         balls0 = self.mgba.read8(Addr.SAFARI_BALLS) if safari else self._ball_count()
         if balls0 <= 0:
+            if not safari and self._catch_kind() == "one_shot" and not self.nuzlocke:     # a reload puts the balls back: buying now would only be lost with it
+                from knowledge.one_shot import DOORSTEP_SLOT, SAVE_SLOT
+                return (f"No Poké Balls left, but this fight can be redone: load_state({SAVE_SLOT}) goes back to its start and load_state({DOORSTEP_SLOT}) to the walk-up (both put your balls "
+                        "back). Put it to sleep first this time.")
             return ("No Safari Balls left — run, or walk out of the Safari Zone." if safari
                     else "No Poké Balls — buy some at a Mart with shop(), then catch.")
         party_before = len(self.reader.read_party())

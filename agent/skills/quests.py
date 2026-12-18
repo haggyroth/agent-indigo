@@ -236,6 +236,8 @@ class QuestMixin:
             return self._achievements(" ".join(words[1:]))
         if words and words[0] in ("rematch", "rematches"):
             return self._rematch(" ".join(words[1:]))
+        if words and words[0] in ("legend_balls", "legendballs", "balls", "stock_up"):
+            return self._legend_balls(" ".join(words[1:]))
         if words and words[0] in ("fame", "fame_checker", "gossip"):
             return self._fame(" ".join(words[1:]))
         if words and words[0] in ("trade", "trades"):
@@ -262,7 +264,7 @@ class QuestMixin:
         from agent.story import side_ctx
         ctx = side_ctx(self.reader)
         if not str(name or "").strip():
-            return sb.listing(status, ctx) + self._sweep_listing() + "\nquest('dex') shows the Kanto Pokédex: what is missing and where each species can be had; quest('rematch') runs the VS Seeker loop (charge, use, fight the trainers it flags); quest('fame') shows the Fame Checker (Gossip Checker); quest('trade') lists the in-game NPC trades; quest('achievements') shows the RetroAchievements checklist (progress, what can still be lost); quest('todo') is the one list of everything left (here / losable / lost); quest('fossil') revives a fossil at Cinnabar; quest('hunt <species>') goes and finds a wild one anywhere (grass, cave, water, Rock Smash, rod; quest('safari <species>') for the Safari Zone alone); quest('roamer') waits out the roaming legendary beast, quest('selphy') brings Selphy the Pokémon she asks for, quest('trainer_card') prints your party on your Trainer Card."
+            return sb.listing(status, ctx) + self._sweep_listing() + "\nquest('dex') shows the Kanto Pokédex: what is missing and where each species can be had; quest('rematch') runs the VS Seeker loop (charge, use, fight the trainers it flags); quest('legend_balls') sells treasure and buys the Ultra Balls a legendary needs (zapdos / articuno / moltres / mewtwo / roamer refuse without them); quest('fame') shows the Fame Checker (Gossip Checker); quest('trade') lists the in-game NPC trades; quest('achievements') shows the RetroAchievements checklist (progress, what can still be lost); quest('todo') is the one list of everything left (here / losable / lost); quest('fossil') revives a fossil at Cinnabar; quest('hunt <species>') goes and finds a wild one anywhere (grass, cave, water, Rock Smash, rod; quest('safari <species>') for the Safari Zone alone); quest('roamer') waits out the roaming legendary beast, quest('selphy') brings Selphy the Pokémon she asks for, quest('trainer_card') prints your party on your Trainer Card."
         head, *self._quest_opts = str(name).split()                 # 'new_game squirtle name=KYLE': the words after the name are the driver's options
         name = head
         beat = sb.resolve(name)
