@@ -1,6 +1,6 @@
 from agent.skills.base import log_once
 from datetime import datetime
-from config import (endpoint_host, is_local_url, PER_SAVE_JOURNALS, START_NEW_GAME, RESUME, CHECKPOINT_EVERY, MODEL_NAME, TEMPERATURE, START_FROM_SAVE, START_FROM_STATE, SAVE_IN_PLACE, MAX_STEPS,
+from config import (endpoint_host, is_local_url, redact_endpoint, LLM_API_KEY, PER_SAVE_JOURNALS, START_NEW_GAME, RESUME, CHECKPOINT_EVERY, MODEL_NAME, TEMPERATURE, START_FROM_SAVE, START_FROM_STATE, SAVE_IN_PLACE, MAX_STEPS,
                     USE_VISION, BATTLE_STYLE, PROGRESS_PATH, MAX_LLM_CALLS, TOKEN_BUDGET,
                     LLM_BASE_URL, MAX_WALL_SECONDS, LOG_LEVEL, STATUS_EVERY, RUN_GOAL, RUN_MODE, NUZLOCKE_OPTIONS)
 from knowledge.run_modes import COMPLETIONIST, HALL_OF_FAME, NUZLOCKE, NuzlockeOptions, completionist_text, rules_text
@@ -55,9 +55,9 @@ def _log_exception(exc: Exception) -> None:
     try:
         ERRORS_LOG.parent.mkdir(parents=True, exist_ok=True)
         with open(ERRORS_LOG, "a") as f:
-            f.write(f"\n===== {datetime.now().isoformat(timespec='seconds')} "
-                    f"{type(exc).__name__}: {exc} =====\n")
-            traceback.print_exc(file=f)
+            # An SDK error quotes the request URL and the provider's reply: keep the endpoint's key and URL out of a file that gets pasted into bug reports.
+            f.write(redact_endpoint(f"\n===== {datetime.now().isoformat(timespec='seconds')} "
+                                    f"{type(exc).__name__}: {exc} =====\n" + traceback.format_exc(), LLM_BASE_URL, LLM_API_KEY))
     except Exception:
         pass  # logging must never mask the original error
 
@@ -977,7 +977,7 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
             _log_exception(e)
             if verbose:
                 console.print(f"[red]Error ({run.consecutive_errors}/{MAX_CONSECUTIVE_ERRORS}): "
-                              f"{type(e).__name__}: {e}[/] — see {ERRORS_LOG}")
+                              f"{type(e).__name__}: {redact_endpoint(str(e), LLM_BASE_URL, LLM_API_KEY)}[/] — see {ERRORS_LOG}")
                 console.print_exception(max_frames=4)
             if run.consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
                 if verbose:

@@ -85,3 +85,18 @@ def test_a_bare_base_url_warns_at_startup_without_printing_credentials(reload_co
     assert "/v1" in err and "127.0.0.1" in err and "secret" not in err
     reload_config(LLM_BASE_URL="http://127.0.0.1:1234/v1")
     assert "has no path" not in capsys.readouterr().err
+
+
+def test_redact_endpoint_keeps_the_key_and_url_out_of_error_text():
+    base = "https://user:s3cret@api.vendor.com:8443/v1?api-key=abc123"
+    err = f"Connection error. POST {base}/chat/completions failed; sent Authorization: Bearer sk-live-0123456789"
+    out = config.redact_endpoint(err, base, "sk-live-0123456789")
+    assert "s3cret" not in out and "abc123" not in out and "sk-live" not in out
+    assert "api.vendor.com" in out                                   # the host stays: it is what tells a bug report which provider failed
+
+
+def test_redact_endpoint_scrubs_other_urls_and_leaves_a_placeholder_key_alone():
+    out = config.redact_endpoint("GET https://bob:pw@other.example/x?token=zzz&a=1", "http://127.0.0.1:1234/v1", "lm-studio")
+    assert "pw@" not in out and "zzz" not in out and "a=1" in out
+    assert config.redact_endpoint("no lm-studio secrets here? yes, lm-studio", "", "lm-studio") == "no lm-studio secrets here? yes, lm-studio"
+    assert config.redact_endpoint("", "", "") == ""

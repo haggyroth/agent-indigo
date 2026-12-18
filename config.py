@@ -3,6 +3,7 @@ from dotenv import load_dotenv
 import atexit
 import ipaddress
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -214,6 +215,25 @@ def endpoint_host(url: str) -> str:
         return urlsplit(url or "").hostname or ""
     except ValueError:
         return ""
+
+
+_URL_USERINFO_RE = re.compile(r"(?<=//)[^\s/@]+@")
+_SECRET_QUERY_RE = re.compile(r"(?i)\b(api[-_]?key|access[-_]?token|token|key)=[^&\s'\"]+")
+
+
+def redact_endpoint(text: str, base_url: str = "", api_key: str = "") -> str:
+    """`text` with the LLM endpoint's secrets taken out, for anything written to a file: the configured key, the configured URL (reduced to its host: it may carry
+    user:pass@ or ?api-key=), and any other URL's userinfo or key/token query value. SDK errors quote the request URL and the provider's reply, so an exception message can."""
+    text = text or ""
+    if len(api_key or "") >= 8 and api_key != "lm-studio":      # the local-server placeholder is no secret, and replacing it would mangle ordinary text
+        text = text.replace(api_key, "***")
+    if base_url:
+        host = endpoint_host(base_url)
+        for form in sorted({base_url, base_url.rstrip("/")}, key=len, reverse=True):
+            if form:
+                text = text.replace(form, host or "<endpoint>")
+    text = _URL_USERINFO_RE.sub("", text)
+    return _SECRET_QUERY_RE.sub(lambda m: f"{m.group(1)}=***", text)
 
 
 def is_local_url(url: str) -> bool:
