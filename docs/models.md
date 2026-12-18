@@ -53,4 +53,4 @@ The agent warns at startup when `LLM_BASE_URL` is non-local and none of the firs
 
 ## Comparing models
 
-Runs from different models are comparable when they start from the same state with the same budget. Use the [eval harness](testing.md#evals-python--m-evals) (`python -m evals`) for pass/fail, steps, stuck-ratio and tokens, and `logs/runs/<ts>/run.jsonl` to see *why* two models diverged.
+Runs from different models are comparable when they start from the same state with the same budget. Use the [eval harness](testing.md#evals-python--m-evals) (`python -m evals`) for pass/fail, steps, stuck-ratio and tokens, and `logs/runs/<ts>/run.jsonl` to see *why* two models diverged. To compare whole playthroughs (every resumed run from the new game to the Hall of Fame) use `python -m tools.playthrough_report`: see [performance-metrics.md](performance-metrics.md).
