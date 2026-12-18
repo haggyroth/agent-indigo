@@ -184,3 +184,22 @@ def test_link_frames_go_through_the_clients_frame_stepper_accounting():
     assert main.frame_count == 130 and main.watchdog.frames == 30
     with pytest.raises(SkillBudgetExceeded):
         pair.press(0, 0, hold=6, rest=24)                      # 60 > the 50-frame cap
+
+
+def test_a_second_core_that_fails_to_load_closes_the_first(world, monkeypatch):
+    """TwoCoreLink(rom_path=...) built both cores in one comprehension: the second failing dropped the first, never closed (a native core leaked), and the lockstep had to be torn down too."""
+    lib, link = world
+    made = []
+
+    class Flaky(FakeClient):
+        def __init__(self, *a, **k):
+            if made:
+                raise OSError("second core would not load")
+            super().__init__()
+            made.append(self)
+
+    monkeypatch.setitem(sys.modules, "game.mgba_core", SimpleNamespace(NativeMGBAClient=Flaky))
+    with pytest.raises(OSError, match="second core"):
+        link.TwoCoreLink(rom_path="rom.gba")
+    assert len(made) == 1 and made[0].closed
+    assert lib.destroyed == 1 and not lib.created

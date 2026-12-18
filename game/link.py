@@ -80,11 +80,12 @@ class TwoCoreLink:
         self._owned: list[bool] = []
         try:
             if clients is None:
-                clients = [NativeMGBAClient(os.path.expanduser(rom_path), show_window=False) for _ in range(2)]
-                self._owned = [True, True]
+                for _ in range(2):                       # one at a time: a second core that fails to load must still close the first (close() below)
+                    self.clients.append(NativeMGBAClient(os.path.expanduser(rom_path), show_window=False))
+                    self._owned.append(True)
             else:
                 self._owned = [False] * len(clients)
-            self.clients = list(clients)
+                self.clients = list(clients)
             self.ids = [link.link_attach(c._h) for c in self.clients]
         except Exception:
             self.close()
