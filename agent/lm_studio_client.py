@@ -304,7 +304,15 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
             if not msg.tool_calls:
                 return last_reasoning, actions
 
+            skipped_for = ""                # what stopped the rest of this message's calls ("" = nothing did)
             for tc in msg.tool_calls:
+                if skipped_for:
+                    # The call before it started a battle: running this one on the model's old picture of the screen could press into the fight.
+                    # It still gets its tool response (an unanswered tool_call 400s every later request), and the model re-decides from the fresh observation.
+                    self.messages.append({"role": "tool", "tool_call_id": tc.id,
+                                          "content": f"Not run: {skipped_for} The screen changed since you chose this call — read the observation and decide again."})
+                    appended += 1
+                    continue
                 # A malformed/truncated tool call (bad JSON args, missing keys)
                 # must NOT raise out of this loop: the assistant message carrying
                 # tool_calls is already in history, so bailing here would orphan it
@@ -313,6 +321,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
                 # response the model can see and recover from.
                 _t0 = time.time()
                 _cost0 = self._cost()
+                _was_battle = self._in_battle()
                 try:
                     result = self._execute(tc.function.name, tc.function.arguments)
                 except Exception as e:
@@ -337,8 +346,18 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
                     actions.append(f"press:{args.get('button', '?')}")
                 else:
                     actions.append(tc.function.name)
+                if not _was_battle and self._in_battle():
+                    skipped_for = f"{tc.function.name} ended in a battle."
 
         return last_reasoning, actions
+
+    def _in_battle(self) -> bool:
+        """Is a battle on screen right now? False when the screen cannot be read (no emulator, a transition frame): the caller then just carries on."""
+        try:
+            from game.state import GameContext
+            return self.reader.detect_context() == GameContext.IN_BATTLE
+        except Exception:
+            return False
 
     def _with_state_tail(self, name: str, result):
         """Terse results (a button press, a wait, a battle that ended) get the new screen state appended, so the model does not spend an LLM round on read_game_state to learn it."""

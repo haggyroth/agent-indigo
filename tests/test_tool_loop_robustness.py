@@ -168,3 +168,42 @@ def test_save_state_failure_is_reported():
     client = _client_with_mgba(_FakeMgba(save_ok=False))
     msg = client._execute("save_state", '{"slot": 2}')
     assert "FAILED" in msg and "2" in msg
+
+
+def test_calls_after_one_that_starts_a_battle_are_answered_not_run(monkeypatch):
+    """go_to + walk_to in one message: the go_to meets a wild Pokémon, so the walk_to must not run on the old picture of the screen —
+    but it still gets its tool response, or every later request would 400 on an unanswered tool_call."""
+    from game.state import GameContext
+    first, second = _tool_call("c1", "go_to", '{"destination": "Pewter City"}'), _tool_call("c2", "walk_to", '{"x": 5, "y": 3}')
+    client = _make_client([[first, second], None])
+    ctx = {"now": GameContext.OVERWORLD}
+    client.reader = types.SimpleNamespace(detect_context=lambda: ctx["now"])
+    ran = []
+
+    def fake_execute(name, args):
+        ran.append(name)
+        ctx["now"] = GameContext.IN_BATTLE                 # the go_to ends on an encounter
+        return "A wild Pidgey appeared!"
+    monkeypatch.setattr(client, "_execute", fake_execute)
+
+    _, actions = client.step("obs")
+
+    assert ran == ["go_to"]
+    assert actions == ["go_to"]
+    tool_msgs = [m for m in client.messages if m["role"] == "tool"]
+    assert [m["tool_call_id"] for m in tool_msgs] == ["c1", "c2"]
+    assert tool_msgs[1]["content"].startswith("Not run:") and "go_to ended in a battle" in tool_msgs[1]["content"]
+
+
+def test_calls_after_one_made_in_battle_still_run(monkeypatch):
+    """Only a battle that STARTS during the message cancels the rest: two presses inside a fight are both the model's intent."""
+    from game.state import GameContext
+    calls = [_tool_call("c1", "press_button", '{"button": "A"}'), _tool_call("c2", "press_button", '{"button": "A"}')]
+    client = _make_client([calls, None])
+    client.reader = types.SimpleNamespace(detect_context=lambda: GameContext.IN_BATTLE)
+    ran = []
+    monkeypatch.setattr(client, "_execute", lambda name, args: ran.append(name) or "ok")
+
+    client.step("obs")
+
+    assert ran == ["press_button", "press_button"]
