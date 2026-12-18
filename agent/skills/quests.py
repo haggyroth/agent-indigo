@@ -293,6 +293,8 @@ class QuestMixin:
         from knowledge.league_rooms import LEAGUE_ROOM_MAPS
         # The level wall and the readiness advice guard the League's DOOR. Once inside a room there is nothing to be ready for: the rooms are sealed, the only ways on are to win or to
         # lose, and refusing there strands the player (a chain run under LEAGUE_LOSS_RULE=wall beat Lorelei, stood in her room under the raised bar and looped grind / quest until the stall detector ended it).
+        if beat.key == "elite_four":
+            self._note_league_whiteout()                     # a loss since the last call is counted BEFORE the wall below reads league_losses
         inside_league = beat.key == "elite_four" and tuple(self.reader.read_current_map()) in LEAGUE_ROOM_MAPS
         losses = int(self.ltm.data.get("league_losses", 0)) if beat.key == "elite_four" and not rematch else 0
         if not inside_league:

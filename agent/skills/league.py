@@ -142,6 +142,23 @@ class LeagueMixin:
         first-run walker below works unchanged; only the trainers (stronger) and the readiness bar differ."""
         return bool(self.reader.read_flag(FLAG_GAME_CLEAR) and self.reader.read_flag(FLAG_NETWORK_MACHINE))
 
+    def _note_league_whiteout(self) -> bool:
+        """Count a League whiteout the moment it can be seen: the last call left us in a room (`_league_room`) and we are now outside every room without a win behind us (the Hall of Fame, the
+        Champion's flag, the cleared game). The only way out of a sealed room is a whiteout — the League reset and a respawn at the Center. It runs BEFORE anything reads `league_losses`
+        (the level wall at the door in quest(), grind's depth floor): counting it only inside the walker's loop made the wall (and the loss advice) one loss behind, so the first retry
+        after each loss was checked against the bar of the loss before. True when a loss was counted."""
+        if self._league_room is None:
+            return False
+        here = tuple(self.reader.read_current_map())
+        if here in ROOM_BY_MAP or here == HALL_OF_FAME or self.reader.read_flag(FLAG_DEFEATED_CHAMP):
+            return False
+        if self.reader.read_flag(FLAG_GAME_CLEAR) and not self._league_rematch_open():
+            return False
+        self._league_room = None
+        n = self.ltm.add_league_loss()
+        events.emit("note", f"Elite Four: lost in the League (#{n}) — the whole League is reset", log=False)
+        return True
+
     def _get_elite_four(self, auto_trainers: bool = False) -> str:
         call = "quest('elite_four')"
         if self.reader.read_flag(FLAG_GAME_CLEAR) and tuple(self.reader.read_current_map()) not in (*ROOM_BY_MAP, HALL_OF_FAME) and not self._league_rematch_open():
@@ -171,11 +188,7 @@ class LeagueMixin:
             if self.reader.read_flag(FLAG_GAME_CLEAR) and here not in ROOM_BY_MAP and not self._league_rematch_open():
                 self._league_room = None                       # outside the rooms with the game cleared: that is the way a WIN ends, and there is no League left to walk
                 return "The Pokémon League is beaten — you are the Champion and the game is cleared. There is nothing left to do in quest('elite_four') now."
-            if self._league_room is not None and here not in ROOM_BY_MAP:
-                # We were in a room and are now outside it (and not in the Hall of Fame): the only way out of a sealed room is a whiteout — the League reset and a respawn at the Center.
-                self._league_room = None
-                n = self.ltm.add_league_loss()
-                events.emit("note", f"Elite Four: lost in the League (#{n}) — the whole League is reset", log=False)
+            self._note_league_whiteout()
             if here in ROOM_BY_MAP:
                 _m, flag, stand, who, exit_tile = ROOM_BY_MAP[here]
                 self._league_room = here

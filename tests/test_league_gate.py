@@ -51,3 +51,52 @@ def test_other_beats_keep_their_gates_inside_the_league_maps(monkeypatch):
     c = client(monkeypatch, LORELEI, levels=(25, 12, 12))
     c._get_silph_scope = lambda auto: "driver ran"
     assert c._quest_tool("rocket_hideout").startswith("Not ready for quest('rocket_hideout')")
+
+
+# ── a whiteout is counted BEFORE the wall reads the count ─────────────────────────────────────────────
+
+BASE_BAR = (54, 46, 46, 46, 46, 46)        # exactly the Elite Four's base levels: one loss (bump 2) raises them to 56 / 48
+
+
+def after_a_whiteout(monkeypatch, *, flags=(), here=CENTER, losses=0):
+    """The player was in Lorelei's room at the last call and is now at the Center; `ltm` really counts."""
+    c = client(monkeypatch, here, losses=losses, levels=BASE_BAR)
+    c._league_room = LORELEI
+    c.reader.read_flag = lambda f: f in flags
+    c.ltm.add_league_loss = lambda: c.ltm.data.__setitem__("league_losses", c.ltm.data["league_losses"] + 1) or c.ltm.data["league_losses"]
+    return c
+
+
+def test_the_wall_already_counts_the_loss_that_just_happened(monkeypatch):
+    """Was one loss behind: the count only moved inside the walker, AFTER this gate, so the first retry met the old bar and went straight back in."""
+    c = after_a_whiteout(monkeypatch)
+    assert c._quest_tool("elite_four").startswith("Not ready for quest('elite_four')") and not c.ran
+    assert c.ltm.data["league_losses"] == 1 and c._league_room is None
+
+
+def test_a_loss_is_counted_once_however_many_calls_follow(monkeypatch):
+    c = after_a_whiteout(monkeypatch)
+    for _ in range(3):
+        c._quest_tool("elite_four")
+    assert c.ltm.data["league_losses"] == 1
+
+
+@pytest.mark.parametrize("flags,here", [((0x4BC,), CENTER), ((), (1, 80)), ((0x82C,), CENTER)])
+def test_a_win_is_not_a_loss(monkeypatch, flags, here):
+    """The Champion's flag, the Hall of Fame map and a cleared game all mean the way out of the rooms was a WIN."""
+    c = after_a_whiteout(monkeypatch, flags=flags, here=here)
+    c._get_elite_four = lambda auto: "driver ran"
+    c._quest_tool("elite_four")
+    assert c.ltm.data["league_losses"] == 0
+
+
+def test_inside_a_room_nothing_is_counted(monkeypatch):
+    c = after_a_whiteout(monkeypatch, here=(1, 76))
+    assert c._quest_tool("elite_four") == "driver ran" and c.ltm.data["league_losses"] == 0
+
+
+def test_grinds_depth_floor_includes_the_loss_just_taken(monkeypatch):
+    from knowledge.beat_readiness import NEEDS
+    c = after_a_whiteout(monkeypatch)
+    c.reader.read_badges = lambda: (0, 0xFF)
+    assert c._league_floor() == NEEDS["elite_four"].floor + 2          # bump 2 x 1 loss, not the stale 0
