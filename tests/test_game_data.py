@@ -74,3 +74,10 @@ def test_navigation_prose_never_contradicts_the_generated_levels():
     for name, lvl in re.findall(r"([A-Z][a-z]+) L(\d+)", text):
         if name in by_name:
             assert int(lvl) in by_name[name], f"navigation says {name} L{lvl}; the decomp has {sorted(by_name[name])}"
+
+
+def test_every_species_name_the_game_reads_has_types():
+    """Every lookup is POKEMON_TYPES[species_name.upper()] with the name from SPECIES_NAMES: Nidoran-F / Nidoran-M / Farfetch'd had no types, so a wild one showed no matchup and its STAB and the move-learn policy saw nothing."""
+    from game.constants import SPECIES_NAMES
+    from knowledge.leafgreen_data import POKEMON_TYPES
+    assert [n for n in SPECIES_NAMES.values() if n.upper().strip() not in POKEMON_TYPES] == []

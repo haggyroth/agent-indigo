@@ -30,3 +30,17 @@ def test_partial_matches_must_be_unique_too():
     r = resolve_mon("rat", PARTY)                                  # Rattata and Raticate
     assert r.index is None and "slots 3, 5" in r.error
     assert "Couldn't find" in resolve_mon("Charmander", PARTY).error and "Which Pokémon" in resolve_mon("", PARTY).error
+
+
+def test_punctuation_and_spaces_are_not_part_of_a_name():
+    """'nidoran f', 'farfetchd', 'mrmime' used to fail for Nidoran-F / Farfetch'd / Mr. Mime (every other spelling worked)."""
+    party = [P(species_name="Nidoran-F", nickname=""), P(species_name="Farfetch'd", nickname=""), P(species_name="Mr. Mime", nickname=""), P(species_name="Pidgey", nickname="Bird")]
+    for ref, slot in [("nidoran f", 0), ("nidoranf", 0), ("farfetchd", 1), ("farfetch'd", 1), ("mr mime", 2), ("mrmime", 2), ("MR. MIME", 2), ("bird", 3)]:
+        assert resolve_mon(ref, party).index == slot, ref
+    assert resolve_mon("nidoran", party).index == 0 and resolve_mon("zubat", party).index is None
+
+
+def test_two_names_that_differ_only_by_punctuation_are_still_ambiguous():
+    party = [P(species_name="Nidoran-F", nickname=""), P(species_name="Nidoran-M", nickname="")]
+    pick = resolve_mon("nidoran", party)
+    assert pick.index is None and "slots 1, 2" in pick.error

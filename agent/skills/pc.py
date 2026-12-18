@@ -40,8 +40,11 @@ def resolve_boxed(who: str, boxes: list) -> tuple[dict | None, str]:
             return None, (f"{who!r} isn't a reference — write the BOX NUMBER, a colon and the SLOT, like '1:4' (box 1, slot 4: the numbers pc('list', detail=true) prints), "
                           "or just the Pokémon's name.")
         key = f"{loose.group(1)}:{loose.group(2)}"
-    if ":" in key and key.replace(":", "").replace(" ", "").isdigit():
-        b, sl = (int(x) for x in key.split(":"))
+    ref = re.fullmatch(r"(\d+)\s*:\s*(\d+)", key)
+    if ref is None and re.fullmatch(r"[\d\s:]*:[\d\s:]*", key):       # digits and colons that are not BOX:SLOT ('1:', ':4', '1:2:3'): a reference gone wrong, not a name
+        return None, f"{who!r} isn't a reference — a reference is BOX:SLOT, like '1:4' (1-based box, 0-based slot; see pc('list', detail=true))."
+    if ref is not None:
+        b, sl = int(ref.group(1)), int(ref.group(2))
         mon = next((m for m in boxes if m["box"] == b - 1 and m["slot"] == sl), None)
         return (mon, "") if mon else (None, f"Nothing at {who!r} — a reference is BOX:SLOT, like '1:4' (1-based box, 0-based slot; see pc('list', detail=true)).")
     exact = [m for m in boxes if key in (m["nickname"].lower(), m["species_name"].lower())]
