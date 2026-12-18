@@ -245,6 +245,7 @@ class OverworldMixin:
         try:
             return bool(self.reader.read_flag(FLAG_BEAT_RIVAL_IN_OAKS_LAB))
         except Exception:
+            log_once("overworld._home_heals", "overworld._home_heals: flag unreadable (Mom's house not counted as a Center)")
             return False
 
     def _healer_kinds(self):
@@ -1465,6 +1466,7 @@ class OverworldMixin:
             losses = int(self.ltm.data.get("league_losses", 0))
             return (league_need(losses, LEAGUE_LOSS_BUMP) if LEAGUE_LOSS_RULE == "wall" else NEEDS["elite_four"]).floor
         except Exception:
+            log_once("overworld._league_floor", "overworld._league_floor: tolerated failure (no League depth floor for this grind)")
             return 0
 
     def _grind_summary(self, run, party) -> str:

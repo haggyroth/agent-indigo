@@ -179,6 +179,7 @@ class QuestMixin:
             out = ("\nAREA SWEEPS started, not finished (every trainer / item flag is read from the game):\n" + "\n".join(lines)) if lines else ""
             return out + ("\n" + "\n".join(notes) if notes else "")
         except Exception:
+            log_once("quests._sweep_listing", "quests._sweep_listing: tolerated failure (no sweep lines in the quest list)")
             return ""
 
     def _todo(self, arg: str = "") -> str:
