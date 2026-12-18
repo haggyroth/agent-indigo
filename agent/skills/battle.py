@@ -1208,7 +1208,7 @@ class BattleMixin:
             log_once("battle._turn_summary", "battle._turn_summary: tolerated failure (continuing with a default)")
             return ""
 
-    def _party_cursor_to(self, disp_slot: int, tries: int = 14) -> bool:
+    def _battle_party_cursor_to(self, disp_slot: int, tries: int = 14) -> bool:
         """Move the party-menu cursor to a display slot and confirm it STAYED there. The cursor
         variable lags the input by a frame or two and the first press after the screen opens is
         often swallowed, so a fixed tick between taps made the old loop press twice (overshooting)
@@ -1313,7 +1313,7 @@ class BattleMixin:
             disp_slot = next((i for i, q in enumerate(rows) if sig(q) == target_sig), None)
             if disp_slot is None:
                 disp_slot = self._battle_display_slot(slot)
-            if not self._party_cursor_to(disp_slot):
+            if not self._battle_party_cursor_to(disp_slot):
                 continue
             rows = self.reader.read_party()
             cur = self.mgba.read8(Addr.PARTY_FIELD_SLOT)
@@ -1451,7 +1451,7 @@ class BattleMixin:
             for _ in range(3):
                 rows = self.reader.read_party()
                 disp = next((i for i, q in enumerate(rows) if (q.species_id, q.level, q.max_hp) == tsig), None)
-                if disp is not None and self._party_cursor_to(disp):
+                if disp is not None and self._battle_party_cursor_to(disp):
                     cur = self.mgba.read8(Addr.PARTY_FIELD_SLOT)
                     rows = self.reader.read_party()
                     if cur < len(rows) and (rows[cur].species_id, rows[cur].level, rows[cur].max_hp) == tsig:
