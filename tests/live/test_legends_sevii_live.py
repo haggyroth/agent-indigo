@@ -70,6 +70,7 @@ def test_use_move_straight_after_a_travel_hand_off_is_not_refused_on_the_last_ba
     live.set_flag(0x89B)
     _setvar(live, 0x407E, 3)
     _setvar(live, 0x4076, 5)
+    live.give_balls()                                                         # quest('moltres') refuses without a stock of Ultra Balls
     live.repel()
     out = live.c._execute("quest", json.dumps({"name": "moltres", "auto_trainers": False}))
     assert live.r.detect_context().name == "IN_BATTLE", out

@@ -30,6 +30,7 @@ def test_quest_moltres_pushes_through_the_mt_ember_boulders(live):
     live.set_flag(0x89B)
     _setvar(live, 0x407E, 3)
     _setvar(live, 0x4076, 5)
+    live.give_balls()                                                         # quest('moltres') refuses without a stock of Ultra Balls
     c = live.c
     out = ""
     for _ in range(120):
