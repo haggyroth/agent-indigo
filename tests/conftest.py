@@ -5,8 +5,14 @@ replaced by `FakeClient`, a sparse byte-addressable memory that implements the
 same read/write surface `LeafGreenReader` depends on. This lets the full Gen III
 decoder and state machine be tested deterministically on any CI runner.
 """
-from game.constants import Addr
-from game.memory_reader import SUBSTRUCT_ORDER
+import dotenv
+
+# config.py calls load_dotenv() at import (and again on every importlib.reload). A developer's own .env (RUN_MODE=completionist, a cloud LLM_BASE_URL, ...) must not
+# change what the tests assert, so the hardware-free suite never reads it: CI has no .env and a local run now behaves the same. Patched before anything imports config.
+dotenv.load_dotenv = lambda *args, **kwargs: False
+
+from game.constants import Addr  # noqa: E402
+from game.memory_reader import SUBSTRUCT_ORDER  # noqa: E402
 
 
 class FakeClient:
