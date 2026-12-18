@@ -170,3 +170,17 @@ def test_from_any_cursor_position_the_steering_reaches_cancel(world):
                         break
                     pos = next((d for d in link._CURSOR_MOVES[pos][keys.index(key)] if d in active), 0)
                 assert pos == link._CANCEL, (own, other, start)
+
+
+def test_link_frames_go_through_the_clients_frame_stepper_accounting():
+    """The pair's run replaces the client's own stepper, so a link (trade_evolve / link_trade) was invisible to the skill's frame budget and to the run log's frame count."""
+    from game.link import TwoCoreLink
+    from game.watchdog import FrameWatchdog, SkillBudgetExceeded
+    pair = TwoCoreLink.__new__(TwoCoreLink)
+    main = SimpleNamespace(frame_count=100, watchdog=FrameWatchdog(max_frames=50, stall_frames=10_000))
+    pair.clients, pair.history = [main, SimpleNamespace()], __import__("collections").deque(maxlen=40)
+    pair._link = SimpleNamespace(link_run_keys=lambda *a: 0)
+    pair.press(0, 0, hold=6, rest=24)
+    assert main.frame_count == 130 and main.watchdog.frames == 30
+    with pytest.raises(SkillBudgetExceeded):
+        pair.press(0, 0, hold=6, rest=24)                      # 60 > the 50-frame cap

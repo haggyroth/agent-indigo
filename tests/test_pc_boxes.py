@@ -189,3 +189,18 @@ def test_swap_warns_when_the_withdrawal_fails_after_the_deposit():
     c._pc_deposit = lambda who, force=False: "Deposited B into Box 1."
     c._pc_withdraw = lambda who: "The withdrawal of Pidgey didn't go through — try pc_withdraw again."
     assert "party is one short" in c._pc_swap("B", "1:4")
+
+
+@pytest.mark.parametrize("who", ["1:", ":4", "1:2:3", " : ", "1::4"])
+def test_a_malformed_box_reference_gets_the_usage_message_not_a_traceback(who):
+    """'1:', ':4' and '1:2:3' used to raise ValueError out of resolve_boxed (the model saw 'Tool pc failed: ValueError')."""
+    from agent.skills.pc import resolve_boxed
+    mon, why = resolve_boxed(who, [{"box": 0, "slot": 4, "nickname": "", "species_name": "Pidgey", "level": 5}])
+    assert mon is None and "BOX:SLOT" in why
+
+
+@pytest.mark.parametrize("who", ["1:4", "1 : 4", "box 1:4", "pidgey"])
+def test_a_good_reference_or_name_still_resolves(who):
+    from agent.skills.pc import resolve_boxed
+    mon, why = resolve_boxed(who, [{"box": 0, "slot": 4, "nickname": "", "species_name": "Pidgey", "level": 5}])
+    assert mon is not None and why == ""

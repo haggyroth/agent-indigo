@@ -131,7 +131,13 @@ class TwoCoreLink:
     def press(self, keys0: int = 0, keys1: int = 0, hold: int = 6, rest: int = 24, timeout_ms: int = 20000) -> None:
         """One input step: core 0 holds `keys0` and core 1 `keys1` for their own first `hold` frames, then both run on to `hold + rest` frames in all."""
         self.history.append((keys0, keys1, hold, rest))
-        if self._link.link_run_keys(int(hold + rest), int(timeout_ms), int(keys0), int(keys1), int(hold)):
+        frames = int(hold + rest)
+        main = self.clients[0]                                 # the pair's run replaces the client's own frame stepper, so what that stepper does is done here: the frame count the run log
+        main.frame_count = getattr(main, "frame_count", 0) + frames       # prices a tool call by, and the skill's frame budget (a link stuck re-pressing the same keys is what it cuts)
+        wd = getattr(main, "watchdog", None)
+        if wd is not None:
+            wd.advance(frames)
+        if self._link.link_run_keys(frames, int(timeout_ms), int(keys0), int(keys1), int(hold)):
             raise _failure(self, f"the link stalled after {self.frame_counters()} frames (deadlock; SIO modes {self.sio_modes()})")
 
     def frame_counters(self) -> list[int]:

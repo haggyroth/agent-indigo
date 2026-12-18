@@ -2,6 +2,7 @@
 reorder_party, pc_* — used to resolve the string its own way (some ignored nicknames, all silently took the first of two Pidgeys).
 `resolve_mon` is the single rule: a 1-based slot, else an exact species / nickname, else a partial one — and when more than one
 Pokémon fits, it says so and asks for a slot number instead of guessing."""
+import re
 from dataclasses import dataclass
 
 
@@ -33,4 +34,13 @@ def resolve_mon(ref, party) -> Pick:
         if len(matches) > 1:
             slots = ", ".join(str(i + 1) for i in matches)
             return Pick(None, f"{len(matches)} Pokémon match {ref!r} (slots {slots}) — name one by its slot number. Party: {roster(party)}.")
+    squash = re.sub(r"[^a-z0-9]", "", key)              # 'nidoran f' / 'farfetchd' / 'mr mime' for Nidoran-F / Farfetch'd / Mr. Mime: punctuation and spaces are not part of a name
+    if squash:
+        flat = [{re.sub(r"[^a-z0-9]", "", x) for x in n} - {""} for n in names]
+        for matches in ([i for i, n in enumerate(flat) if squash in n], [i for i, n in enumerate(flat) if any(squash in x for x in n)]):
+            if len(matches) == 1:
+                return Pick(matches[0])
+            if len(matches) > 1:
+                slots = ", ".join(str(i + 1) for i in matches)
+                return Pick(None, f"{len(matches)} Pokémon match {ref!r} (slots {slots}) — name one by its slot number. Party: {roster(party)}.")
     return Pick(None, f"Couldn't find {ref!r} in your party: {roster(party)}.")

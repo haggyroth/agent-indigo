@@ -389,6 +389,7 @@ POKEMON_TYPES: dict[str, tuple[str, ...]] = {
     "SANDSHREW": ("GRD",),       "SANDSLASH": ("GRD",),
     "NIDORAN F": ("POI",),       "NIDORINA": ("POI",),       "NIDOQUEEN": ("POI", "GRD"),
     "NIDORAN M": ("POI",),       "NIDORINO": ("POI",),       "NIDOKING": ("POI", "GRD"),
+    "NIDORAN-F": ("POI",),       "NIDORAN-M": ("POI",),      "FARFETCH'D": ("NOR", "FLY"),     # the spellings game.constants.SPECIES_NAMES gives (every lookup is by species_name.upper())
     "CLEFAIRY": ("NOR",),        "CLEFABLE": ("NOR",),
     "VULPIX": ("FIR",),          "NINETALES": ("FIR",),
     "JIGGLYPUFF": ("NOR",),      "WIGGLYTUFF": ("NOR",),
