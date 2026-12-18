@@ -8,7 +8,6 @@ as a table and write to logs/eval/<timestamp>.json.
 This imports the heavy agent stack (via `main`), so it only runs where the LLM
 endpoint + native binding + ROM are available — not in the dependency-light CI.
 """
-import json
 import shutil
 import time
 from contextlib import contextmanager
@@ -19,6 +18,7 @@ from rich.console import Console
 from rich.table import Table
 
 from config import PROGRESS_PATH
+from memory.atomic import atomic_write_json
 from evals.scenarios import Scenario, SCENARIOS
 
 console = Console()
@@ -176,7 +176,7 @@ def _report(results: list[dict]) -> None:
     EVAL_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     path = EVAL_DIR / f"{stamp}.json"
-    path.write_text(json.dumps({"timestamp": stamp, "results": results}, indent=2))
+    atomic_write_json(path, {"timestamp": stamp, "results": results}, indent=2)       # a scorecard cut short by a crash must not be half a file
     console.print(f"[dim]Wrote {path}[/]")
 
     rates = pass_rates(results)

@@ -618,7 +618,7 @@ def _handle_blackout(run: _RunState, state: GameState, mgba, reader: LeafGreenRe
             if MAP_KIND.get(here) == "gym":
                 ltm.data.setdefault("gym_losses", {})[f"{here[0]}/{here[1]}"] = sum(p.level for p in state.party)
         except Exception:
-            pass
+            log_once("main.gym_loss", "main: recording the gym loss failed (challenge_leader will not hold off)")
         ltm.save()
     # A loss is NOT undone: the game's own whiteout (out of Pokémon → rushed to a Center → auto-heal) keeps every level and Exp the party
     # earned in the fight. Reloading a save used to rewind all of that (a watched run re-fought the Elite Four at the levels it had just lost

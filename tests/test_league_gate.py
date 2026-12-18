@@ -100,3 +100,15 @@ def test_grinds_depth_floor_includes_the_loss_just_taken(monkeypatch):
     c = after_a_whiteout(monkeypatch)
     c.reader.read_badges = lambda: (0, 0xFF)
     assert c._league_floor() == NEEDS["elite_four"].floor + 2          # bump 2 x 1 loss, not the stale 0
+
+
+def test_a_state_reload_is_not_a_whiteout(monkeypatch):
+    """Loading the pre-League slot from inside a room lands at the Center: the room the last call left us in belongs to the timeline being replaced, so it must not count as a loss."""
+    c = after_a_whiteout(monkeypatch)
+    c.mgba = NS(load_state=lambda slot: True)
+    c.reader.reset_caches = lambda: None
+    assert c._load_slot(3) == "State loaded from slot 3."
+    assert c._league_room is None
+    c._get_elite_four = lambda auto: "driver ran"
+    c._quest_tool("elite_four")
+    assert c.ltm.data["league_losses"] == 0
