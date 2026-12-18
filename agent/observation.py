@@ -574,6 +574,9 @@ def _battle(t: Tick) -> list[str]:
             line = _safe("catch_moves", lambda: _catch_moves(t, catching, enemy, move_names, pp_view, lead_types, foe_types, me), "")
             if line:
                 out.append(line)
+        odds = _safe("catch_odds", lambda: _catch_odds(t, enemy, bool(shot or catching), foe_types), "")
+        if odds:
+            out.append(odds)                                  # the per-ball chance, surfaced like the damage numbers
     return out
 
 
@@ -703,13 +706,36 @@ def _catch_advice(t: Tick, enemy, move_names, pp_view) -> list[str]:
                     "Skip it (flee_battle) unless you have a reason to want it."]
         taken = [p.nickname for p in party if p.nickname]
         return [f"NEW SPECIES you don't own ({balls} Poké Balls in bag) — worth catching: {v.reason}. "
-                "Weaken it first with use_move (low HP raises the catch rate). When you catch it, pass a funny, inventive "
+                "Weaken it first with use_move (the CATCH ODDS line shows what each ball gives now). When you catch it, pass a funny, inventive "
                 "nickname you make up (not the species name; it needn't relate to the Pokémon — e.g. "
                 + ", ".join(nickname_ideas(enemy.species_name, taken, 3)) + ")" + (f"; already taken: {', '.join(taken)}" if taken else "")
                 + ". " + catch_setup_hint(move_names, pp_view)]
     if balls == 0 and len(party) < 6:
         return ["You have no Poké Balls — buy some with shop() to catch wild Pokémon for your team."]
     return []
+
+
+def _catch_odds(t: Tick, enemy, forced: bool, foe_types) -> str:
+    """knowledge.catch_calc's per-ball chance for the wild foe, shown only when a ball is a live option: a one-shot / shiny / roamer / a catch under way
+    (`forced`), or a species the catch policy says is worth one — not for the Rattata that is fine to flee."""
+    from game.constants import Addr
+    from knowledge.catch_calc import report
+    from knowledge.one_shot import BALL_NAMES, MASTER_BALL
+    r = t.reader
+    if not enemy or not enemy.max_hp or not enemy.current_hp or r.client.read32(Addr.BATTLE_TYPE_FLAGS) & (Addr.BATTLE_TYPE_GHOST | Addr.BATTLE_TYPE_TRAINER):
+        return ""
+    owned = r.read_dex_owned(enemy.species_id)
+    if not forced:
+        party = t.state.party
+        if enemy.species_id in {p.species_id for p in party}:
+            return ""
+        if not catch_evaluate(party, enemy.species_id, enemy.level or 0, dex_owned=owned, stored=_safe("stored", r.read_stored_species, set())).catch:
+            return ""
+    balls = {b: n for b, n in r.read_bag().items() if b in BALL_NAMES}
+    pocket = [i for i, _q in _safe("balls_pocket", r.read_balls_pocket, [])]
+    default = next((i for i in pocket if i != MASTER_BALL), 0)
+    return report((enemy.species_name or "the wild Pokémon").title(), enemy.species_id, enemy.level or 0, enemy.current_hp, enemy.max_hp, enemy.status or "", balls,
+                  foe_types=foe_types, caught_before=owned is True, default_ball=default)
 
 
 def _supplies(t: Tick) -> list[str]:
