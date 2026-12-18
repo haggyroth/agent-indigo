@@ -257,7 +257,7 @@ elsewhere). The table below is generated — `python tools/gen_tool_docs.py` —
 | `safari` | menus / naming screens | action, nickname? | One turn of a SAFARI ZONE battle (the menu is BALL / BAIT / GO NEAR / RUN — no moves, party or Bag). |
 | `catch` | battle | nickname?, ball? | Throw a Poké Ball at the WILD Pokémon you're fighting (never a trainer's) — ALWAYS catch a SHINY. |
 | `enter_name` | menus / naming screens | name | Type a name on the naming screen when one is open (a nickname, or the player/rival name in a new game) and confirm it. |
-| `read_game_state` | overworld | — | Read current game state: party HP, battle status, badges, location. |
+| `read_game_state` | overworld | — | Party HP, badges, location.  Already in every observation and each result's [state] tail: rarely needed. |
 | `game_corner` | overworld | action?, amount? | The Celadon Game Corner (needs the Coin Case: quest('coin_case')). |
 | `save_game` | overworld | — | Write a REAL cartridge save (the in-game SAVE: Start → Save → Yes → Yes), confirmed by the game's save counter. |
 | `save_state` | overworld | slot? | Save state to a slot.  Call before gym leaders and Elite Four. |

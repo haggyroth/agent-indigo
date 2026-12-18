@@ -16,6 +16,7 @@ from knowledge.leafgreen_data import MILESTONES
 from config import (LLM_BASE_URL, LLM_API_KEY, MODEL_NAME, TEMPERATURE, MAX_TOKENS,
                     ENABLE_THINKING, SCREENSHOT_PATH, LLM_TIMEOUT, LLM_RETRIES, prompt_token_budget)
 from agent import events
+from agent.state_tail import TAIL_TOOLS, state_tail
 from agent.skills.base import SkillBase
 from knowledge.run_modes import HALL_OF_FAME, NUZLOCKE_HIDDEN, hidden_tools
 from agent.skills.gamecorner import GameCornerMixin
@@ -236,6 +237,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
         self._trim_image_history()
         actions: list[str] = []
         last_reasoning = ""
+        _, self._tail_sig = state_tail(getattr(self, "reader", None), None)     # the observation just told the model this much; tails only report what moves
 
         # Bounded tool-call loop: a model can otherwise keep calling tools forever
         # within a single decision (making MAX_STEPS meaningless and acting on a
@@ -316,6 +318,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                     log_once("client.step", "client.step: tolerated failure (continuing with a default)")
                     result = self._failure_text(tc.function.name, tc.function.arguments, e)
                 _cost1 = self._cost()
+                result = self._with_state_tail(tc.function.name, result)
                 self._log_tool(tc.function.name, tc.function.arguments, result,
                                time.time() - _t0, cost=(_cost1[0] - _cost0[0], _cost1[1] - _cost0[1]))
                 events.tool(tc.function.name, tc.function.arguments, result, time.time() - _t0)
@@ -335,6 +338,15 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, MoveDeleterMixin
                     actions.append(tc.function.name)
 
         return last_reasoning, actions
+
+    def _with_state_tail(self, name: str, result):
+        """Terse results (a button press, a wait, a battle that ended) get the new screen state appended, so the model does not spend an LLM round on read_game_state to learn it."""
+        if name != "read_game_state" and name not in TAIL_TOOLS:
+            return result
+        text, self._tail_sig = state_tail(getattr(self, "reader", None), self._tail_sig)
+        if name == "read_game_state" or not text:
+            return result
+        return f"{result} {text}"
 
     def _prompt_budget(self) -> int:
         """The prompt-token ceiling in force: the configured one (CONTEXT_TOKENS), the one learned from an overflow, or the smaller of the two; 0 = unknown."""
