@@ -9,7 +9,7 @@
 from game.constants import Addr
 from game.state import GameContext
 from knowledge.map_graph import MAP_WARPS
-from knowledge.one_shot import ROAMERS, stock_up_first
+from knowledge.one_shot import ROAMERS
 
 FLAG_NETWORK_MACHINE = 0x844
 ROAMER_HOME, ROAMER_HOME_NAME, ROAMER_DOOR = (3, 24), "Route 6", (19, 13)     # the Underground Path's door, with the grass three tiles below it
@@ -45,7 +45,7 @@ class LongTailMixin:
             return "The roaming beast is gone for good (it fainted, or a Roar sent it away)."
         name = ROAMERS.get(roamer["species"], "the roaming beast")
         self._wear_off_repel()                          # a Repel hides the beast from any lead above its level
-        if (msg := stock_up_first(name, dict(self.reader.read_balls_pocket()), self.reader.read_money())):
+        if (msg := self._ball_gate(name)):
             return msg
         if (msg := self._go_to_map_tuple(ROAMER_HOME, ROAMER_HOME_NAME, call)):
             return msg

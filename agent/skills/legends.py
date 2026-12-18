@@ -7,11 +7,12 @@ auto-saved battle-start state (slot 9).
 * Zapdos: Power Plant (1, 95) at (5,11), across Route 10's water (Surf). FLAG_FOUGHT_ZAPDOS (0x2BF) is set when the fight ends.
 * Articuno: Seafoam Islands B4F (1, 87) at (9,2). B4F is swept by strong currents until two boulders from B3F's south-west room have fallen through its holes (knowledge.seafoam_route solves the
   pushes); re-entering B4F then swaps in the calm layout and Surf reaches the platform. FLAG_FOUGHT_ARTICUNO is 0x2BE."""
+from agent.skills.base import log_once
 from game.constants import Addr
 from game.state import GameContext
 from knowledge import seafoam_data as sd
 from knowledge import seafoam_route as sr
-from knowledge.one_shot import stock_up_first
+from knowledge.one_shot import DOORSTEP_SLOT, FLAG_MASTER_BALL_FROM_SILPH, stock_up_first
 
 POWER_PLANT = (1, 95)
 MT_EMBER_SUMMIT, MOLTRES_TILE, FLAG_FOUGHT_MOLTRES, FLAG_HIDE_MOLTRES, MOLTRES = (1, 101), (9, 6), 0x2BD, 0x052, 146
@@ -47,6 +48,8 @@ class LegendsMixin:
         face = self._facing_dir(px, py, *tile)
         if face:
             self.mgba.tap(face)
+        if not getattr(self, "nuzlocke", None) and self.reader.detect_context() != GameContext.IN_BATTLE:
+            self.mgba.save_state(DOORSTEP_SLOT)                  # the walk-up state: a retry starts here with the balls the gate just counted
         for _ in range(10):                                      # A → "Gyaoo!" → A → the battle
             if self.reader.detect_context() == GameContext.IN_BATTLE:
                 break
@@ -62,9 +65,36 @@ class LegendsMixin:
             return f"{name}{lvl} is in front of you — ONE-SHOT: catch it, never knock it out. " + (self._quest_battle(call, name) or "")
         return f"Stood next to {name} but the battle didn't start — face it at {tile} and press A, then call {call} again."
 
+    def _legend_map_tries(self) -> int:
+        """How many times a legendary's saved state has been reloaded on this map."""
+        return (self._legend_tries or {}).get(tuple(self.reader.read_current_map()), 0)
+
+    def _reroll_after_load(self, slot) -> str:
+        """After load_state of a legend's saved state (the battle start, or the walk-up): count the try and burn a different number of idle frames. The game's RNG advances every frame, and
+        the emulator is deterministic, so the same throws from the same state would break free the same way."""
+        from knowledge.one_shot import DOORSTEP_SLOT, MAX_LEGEND_TRIES, SAVE_SLOT, reroll_frames
+        try:
+            if int(slot) not in (SAVE_SLOT, DOORSTEP_SLOT) or not self.mgba.saved_this_session(int(slot)):
+                return ""
+            key = tuple(self.reader.read_current_map())
+            n = (self._legend_tries or {}).get(key, 0) + 1
+            self._legend_tries = {**(self._legend_tries or {}), key: n}
+            frames = reroll_frames(n)
+            self.mgba.tick(frames)
+            return f" Retry {n} of {MAX_LEGEND_TRIES} on this map: waited {frames} frames so the dice come out differently."
+        except Exception:
+            log_once("legends._reroll_after_load", "legends._reroll_after_load: tolerated failure (no re-roll)")
+            return ""
+
     def _ball_gate(self, name: str) -> str:
-        """'' when there is enough to throw at it, else what to buy first (knowledge.one_shot.stock_up_first)."""
-        return stock_up_first(name, self.reader.read_bag(), self.reader.read_money())
+        """'' when there is enough to throw at it (a Master Ball, or the minimum stock of Ultra Balls), else what to do first (knowledge.one_shot.stock_up_first): a wall, not advice."""
+        bag = dict(self.reader.read_balls_pocket())
+        try:
+            seeker = 362 in self.reader.read_key_items()
+        except Exception:
+            seeker = False
+        return stock_up_first(name, bag, self.reader.read_money(), sellable=self._treasure_value(),
+                              silph_done=bool(self.reader.read_flag(FLAG_MASTER_BALL_FROM_SILPH) or bag.get(1)), has_seeker=seeker)
 
     def _legend_gate(self, name: str, species: int, fought: int, hidden: int):
         """None when the bird can be hunted; else the message (in a battle / already caught / gone)."""
@@ -74,7 +104,7 @@ class LegendsMixin:
             return f"You already caught {name}."
         if self.reader.read_flag(fought) or self.reader.read_flag(hidden):
             return (f"{name} is gone (it was knocked out, fled or you faced it already) and it is not in your Pokédex. A legendary appears once: "
-                    "load an earlier save (the battle-start state was in slot 9) if you want to try again.")
+                    f"load_state({DOORSTEP_SLOT}) (the walk-up to it) or load_state(9) (the start of the fight) to try again; they put your balls back too.")
         return None
 
     # ── Zapdos ─────────────────────────────────────────────────────────────────────────────────────────────────────────

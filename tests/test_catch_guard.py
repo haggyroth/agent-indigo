@@ -115,9 +115,9 @@ def test_running_from_a_legendary_is_refused_while_there_are_balls():
 def test_a_legendary_quest_asks_for_a_stock_first():
     assert legend_ball_stock({1: 1}) == 40 and legend_ball_stock({2: 3, 3: 4, 4: 50}) == 5
     assert "quantity=35" in stock_up_first("Zapdos", {2: 5}, 100_000)
-    assert stock_up_first("Zapdos", {2: 20}, 100_000) == ""
-    assert stock_up_first("Zapdos", {2: 5}, 3000) == ""                      # cannot get to the minimum: go with what there is
-    assert "no ball to throw" in stock_up_first("Zapdos", {}, 0)
+    assert stock_up_first("Zapdos", {2: 30}, 100_000) == "" and stock_up_first("Zapdos", {1: 1}, 0) == ""     # the minimum, or a Master Ball
+    assert "quantity=" in stock_up_first("Zapdos", {2: 20}, 100_000)                                         # 20 is no longer enough
+    assert stock_up_first("Zapdos", {2: 5}, 3000).startswith("Not ready for Zapdos")                         # poor: a wall, never "go with what there is"
 
 
 def test_the_shop_carries_forty_ultra_balls_while_a_legendary_is_uncaught():
@@ -128,7 +128,7 @@ def test_the_shop_carries_forty_ultra_balls_while_a_legendary_is_uncaught():
     stock = {ln["item_id"]: ln["qty"] for ln in compute_stock_plan({4: 90}, 8, 200_000, sold, legends=True)["lines"]}
     assert stock[2] >= 40 and stock[21] > 0                                  # Poké Balls are no stock against a legendary
     assert "40× Ultra Ball" in shopping_summary({}, 8, 500_000, legends=True)
-    assert wants_ball_mart(8, 100_000, {2: 2}, (14, 5)) and not wants_ball_mart(8, 100_000, {2: 25}, (14, 5))
+    assert wants_ball_mart(8, 100_000, {2: 2}, (14, 5)) and not wants_ball_mart(8, 100_000, {2: 30}, (14, 5))
     assert not wants_ball_mart(8, 100_000, {2: 2}, (12, 7)) and not wants_ball_mart(3, 100_000, {}, (14, 5))
 
 

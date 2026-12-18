@@ -407,7 +407,7 @@ TOOLS = [
     }},
     {"type": "function", "function": {
         "name": "load_state",
-        "description": "Load a save state — to retry a CATCH (slot 9). NOT after a loss: that discards the Exp it earned.",
+        "description": "Load a save state — to retry a CATCH (slot 9/8). NOT after a loss: it discards the Exp it earned.",
         "parameters": {"type": "object", "properties": {
             "slot": {"type": "integer", "default": 0},
         }},

@@ -49,7 +49,7 @@ The table below is generated from `agent/tools.py` — run `python tools/gen_too
 | `game_corner` | overworld | action?, amount? | The Celadon Game Corner (needs the Coin Case: quest('coin_case')). |
 | `save_game` | overworld | — | Write a REAL cartridge save (the in-game SAVE: Start → Save → Yes → Yes), confirmed by the game's save counter. |
 | `save_state` | overworld | slot? | Save state to a slot.  Call before gym leaders and Elite Four. |
-| `load_state` | overworld | slot? | Load a save state — to retry a CATCH (slot 9). |
+| `load_state` | overworld | slot? | Load a save state — to retry a CATCH (slot 9/8). |
 | `wait_frames` | overworld | frames | Wait N frames (60fps).  Use during animations and transitions. |
 | `record_milestone` | overworld | name, note? | Record a story milestone to long-term memory right after it happens: starter_chosen, delivered_oaks_parcel, got_cut, got_flash, cleared_rock_tunnel, got_silph_scope, rescued_mr_fuji, got_poke_flute, got_surf, got_strength, got_fly, woke_snorlax_12, woke_snorlax_16. |
 
