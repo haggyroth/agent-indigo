@@ -74,7 +74,7 @@ def _parse_ts(s: str | None) -> datetime | None:
 def load_segments(manifest: dict, runs_dir: Path = RUNS) -> list[dict]:
     """The run directories of one playthrough, oldest first: those between `first` and `last` (inclusive, by name) written by `model`."""
     out = []
-    for d in sorted(runs_dir.glob("2026*")):
+    for d in sorted(runs_dir.glob("*")):          # every run directory: the manifest's first/last bound the playthrough (a hard-coded year dropped a 2027 run)
         if not (manifest["first"] <= d.name <= manifest["last"]) or not (d / "run.jsonl").exists():
             continue
         try:

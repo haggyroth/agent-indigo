@@ -166,3 +166,11 @@ def test_manifest_in_the_repo_parses_and_names_real_fields():
     assert len(mf) >= 2
     for p in mf:
         assert {"name", "model", "first", "last", "clear_segment"} <= set(p) and p["first"] <= p["clear_segment"] <= p["last"]
+
+
+def test_load_segments_is_not_tied_to_one_year(tmp_path):
+    for name in ("20261230-235959", "20270101-000001", "20270301-000000"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "run.jsonl").write_text("")
+    manifest = {"first": "20261230-000000", "last": "20270201-000000"}
+    assert [s["name"] for s in pr.load_segments(manifest, tmp_path)] == ["20261230-235959", "20270101-000001"]
