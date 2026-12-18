@@ -121,6 +121,7 @@ Pokemon_LeafGreen.gba
        ├── map_graph.py         Hand-written routing over it: region-aware graph, route_to, nearest_of_kind, and the
        │                        patches tiles can't show (Route 20, Cerulean Cave, Mt. Ember)
        ├── battle.py            Battle observation builder (best-move ranking)
+       ├── catch_calc.py        Per-ball catch chance (the game's throw routine; catch_rates.py is generated, tools/gen_catch_rates.py) — shown in the battle observation
        ├── objectives.py        The completionist to-do list: areas, catches, quests, achievements, and what moving on loses (partner_stock.py: what the trade partner holds)
        └── system_prompt.py     Dynamic system prompt builder
    └── evals/                   Eval harness (python -m evals)
