@@ -1461,6 +1461,7 @@ class OverworldMixin:
                 return 0
             from config import LEAGUE_LOSS_BUMP, LEAGUE_LOSS_RULE
             from knowledge.beat_readiness import NEEDS, league_need
+            self._note_league_whiteout()                      # a loss not yet counted would leave the floor one loss low
             losses = int(self.ltm.data.get("league_losses", 0))
             return (league_need(losses, LEAGUE_LOSS_BUMP) if LEAGUE_LOSS_RULE == "wall" else NEEDS["elite_four"]).floor
         except Exception:
