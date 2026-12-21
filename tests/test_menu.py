@@ -127,3 +127,49 @@ def test_choice_live_restores_cursor():
     e.yn = 0
     assert d.choice_live() is True
     assert e.yn == 0
+
+
+class TextBoxEmu(FakeEmu):
+    """A map script's text box on the field callback: the context reads IN_MENU (stale menu byte + fade), a script is running, there is no Start-menu task, and — like the
+    Running Shoes hand-over in Pewter — B does nothing: only A advances it."""
+
+    def __init__(self, boxes=2, start_menu_task=False):
+        super().__init__()
+        self.mode, self.boxes, self.start_menu_task, self.presses = "text", boxes, start_menu_task, []
+
+    def detect_context(self):
+        return GameContext.OVERWORLD if self.boxes == 0 else GameContext.IN_MENU
+
+    def read32(self, a):
+        return Addr.CB2_OVERWORLD if a == Addr.GMAIN_CALLBACK2 else 0
+
+    def read8(self, a):
+        if a == Addr.SCRIPT_RAM:
+            return 2 if self.boxes else 0
+        return 0
+
+    def read_range(self, a, n):
+        if a == Addr.TASKS_BASE and self.start_menu_task:
+            return Addr.START_MENU_TASK.to_bytes(4, "little") + bytes([1]) + bytes(n - 5)
+        return bytes(n)
+
+    def tap(self, b):
+        self.presses.append(b)
+        if b == "A" and self.boxes:
+            self.boxes -= 1
+
+
+def test_close_menus_presses_a_through_a_scripted_text_box_that_ignores_b():
+    e = TextBoxEmu()
+    d = MenuDriver(e, e)
+    assert d.script_text_up() is True
+    assert d.close_menus() == "Back on the field."
+    assert e.boxes == 0 and "A" in e.presses                                                   # advanced with A, not B
+
+
+def test_the_menu_hint_points_at_advance_dialog_for_a_text_box_but_not_for_the_start_menu():
+    e = TextBoxEmu()
+    assert "advance_dialog" in MenuDriver(e, e).describe()
+    s = TextBoxEmu(start_menu_task=True)
+    d = MenuDriver(s, s)
+    assert d.script_text_up() is False and "advance_dialog" not in d.describe()

@@ -25,6 +25,7 @@ class FakeReader:
     def __init__(self, party, ctx=GameContext.OVERWORLD, badges=0, trainer=False, foe=None, outcome=0):
         self.party, self.ctx, self.bits, self.trainer, self.foe, self.outcome = party, ctx, badges, trainer, foe, outcome
         self.settled = True
+        self.cb2 = 0
         self.client = NS(read32=self._read32, read8=lambda a: self.outcome if a == Addr.BATTLE_OUTCOME else 0)
 
     def _read32(self, a):
@@ -32,6 +33,8 @@ class FakeReader:
             return Addr.BATTLE_TYPE_TRAINER if self.trainer else 0
         if a == Addr.BATTLE_CTRL_FUNC:
             return Addr.CTRL_CHOOSE_ACTION if self.settled else 0
+        if a == Addr.GMAIN_CALLBACK2:
+            return self.cb2
         return 0
 
     def read_party(self): return self.party
@@ -103,6 +106,30 @@ def test_battle_start_and_end_are_classified_from_the_outcome_byte():
         r.ctx = GameContext.OVERWORLD
         events.observe(r)
         assert texts("battle_end") == [f"{word} vs RATTATA L4"]
+
+
+def test_a_faints_replacement_screen_does_not_end_the_battle_or_split_it_in_two():
+    foe = NS(species_id=16, species_name="PIDGEY", level=3, current_hp=15, max_hp=15)
+    r = FakeReader([mon(), mon(pid=2, name="Gusty", species=16)], ctx=GameContext.IN_BATTLE, foe=foe)
+    events.observe(r)
+    r.ctx, r.cb2 = GameContext.IN_MENU, Addr.CB2_PARTY_MENU          # the active mon fainted: the party screen's own callback, outcome still 0
+    events.observe(r)
+    assert texts("battle_end") == []
+    r.ctx, r.cb2 = GameContext.IN_BATTLE, 0                          # the replacement is out and the fight goes on — no second "battle_start"
+    events.observe(r)
+    r.ctx, r.outcome = GameContext.OVERWORLD, Addr.B_OUTCOME_WON
+    events.observe(r)
+    assert texts("battle_start") == ["wild PIDGEY L3 @ Route 1"] and texts("battle_end") == ["won vs PIDGEY L3"]
+    assert events.run_stats()["battles"] == {"won": 1}
+
+
+def test_a_party_screen_after_the_battle_is_over_still_closes_it():
+    foe = NS(species_id=16, species_name="PIDGEY", level=3, current_hp=15, max_hp=15)
+    r = FakeReader([mon()], ctx=GameContext.IN_BATTLE, foe=foe)
+    events.observe(r)
+    r.ctx, r.cb2, r.outcome = GameContext.IN_MENU, Addr.CB2_PARTY_MENU, Addr.B_OUTCOME_WON       # won, and the Start menu's party screen is already open
+    events.observe(r)
+    assert texts("battle_end") == ["won vs PIDGEY L3"]
 
 
 def test_a_wiped_party_is_a_loss_whatever_the_byte_says_and_trainers_are_labelled():

@@ -17,6 +17,9 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **A faint no longer splits one battle into two.** When the active Pokémon faints the game hands over to the party screen's own callback, and the event observer read that as the battle ending, then logged the same fight again as a new one. About 7% of `battles.jsonl` rows were these `ended` phantoms, and run stats counted the battles twice. The observer now keeps a battle open while the party screen is up and the outcome byte is still 0.
+- **A script's text box no longer traps `close_menus`.** A scripted message on the field (the Running Shoes hand-over in Pewter) reads as `IN_MENU`, ignores B, and `close_menus` pressed B 14 times with nothing happening. `MenuDriver.script_text_up()` now recognises it (script running, no Start-menu task); `close_menus` presses A through it (a real Yes/No still gets B), the menu hint and `go_to`'s interruption message point at `advance_dialog()`.
+
 - **The playthrough report no longer drops runs from 2027.** `tools.playthrough_report` looked for run directories with `glob("2026*")`, so from 2027-01-01 a manifest whose `first`/`last` spanned the new year silently lost every newer run (or exited with "no run directories"). It now takes every directory between `first` and `last`.
 
 - **The battle's party-cursor driver ran again.** `_party_cursor_to` was defined by both the overworld party mixin and the battle mixin; the first wins, so `switch_pokemon` and `use_item(target=…)` in battle used the simple press-and-tick loop and the settle-then-press version written for the battle party screen never ran. It is now `_battle_party_cursor_to`, used by the battle, and a test fails when two mixins define the same method.

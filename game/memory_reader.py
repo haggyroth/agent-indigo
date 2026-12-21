@@ -79,6 +79,13 @@ def decode_status(word: int) -> str:
 
 # ── Main reader class ────────────────────────────────────────────────────────
 
+def active_task_funcs(client) -> set[int]:
+    """The function pointers of every active gTasks entry (func u32 at +0, isActive u8 at +4)."""
+    raw = client.read_range(Addr.TASKS_BASE, Addr.TASK_COUNT * Addr.TASK_STRIDE)
+    return {int.from_bytes(raw[i * Addr.TASK_STRIDE:i * Addr.TASK_STRIDE + 4], "little")
+            for i in range(Addr.TASK_COUNT) if raw[i * Addr.TASK_STRIDE + 4]}
+
+
 class LeafGreenReader:
     def __init__(self, client: "NativeMGBAClient", decrypt: bool = True):
         self.client  = client
@@ -188,8 +195,7 @@ class LeafGreenReader:
 
     def _warp_in_progress(self) -> bool:
         """A warp's own tasks are running and the Start menu's is not (gTasks). Tells a warp fade / arrival from an overlay menu when the stale MENU_OPEN byte and SCREEN_FADE read the same."""
-        raw = self.client.read_range(Addr.TASKS_BASE, Addr.TASK_COUNT * Addr.TASK_STRIDE)
-        funcs = {int.from_bytes(raw[i * Addr.TASK_STRIDE:i * Addr.TASK_STRIDE + 4], "little") for i in range(Addr.TASK_COUNT) if raw[i * Addr.TASK_STRIDE + 4]}
+        funcs = active_task_funcs(self.client)
         return Addr.START_MENU_TASK not in funcs and bool(funcs & set(Addr.WARP_TASKS))
 
     def _decode_mon(self, raw: bytes, slot: int) -> PokemonStatus:
