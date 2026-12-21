@@ -281,6 +281,13 @@ def _battle_settled(reader) -> bool:
         Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE, *Addr.SAFARI_MENU, Addr.CTRL_SAFARI_TEXT)
 
 
+def _battle_party_screen(reader) -> bool:
+    """The party screen is up while the battle is still undecided: a faint hands the game to the party menu's own callback, so `detect_context` stops saying IN_BATTLE for
+    those few seconds. The outcome byte is still 0 (it is set when the battle ends, and a finished battle's party screen reads it non-zero)."""
+    from game.constants import Addr
+    return reader.client.read32(Addr.GMAIN_CALLBACK2) == Addr.CB2_PARTY_MENU and reader.client.read8(Addr.BATTLE_OUTCOME) == 0
+
+
 def _observe_battle(reader) -> None:
     from game.constants import Addr
     from game.state import GameContext
@@ -329,6 +336,8 @@ def _observe_battle(reader) -> None:
         cur["foe"], cur["foe_hp"], cur["foe_species"] = label, foe.current_hp, foe.species_id
         cur["foe_name"], cur["foe_level"] = foe.species_name, foe.level or 0
         return
+    if cur is not None and _battle_party_screen(reader):
+        return                                       # a faint's replacement screen (or the trainer's "change Pokémon?") is the battle still going: closing it here split ONE battle in two
     if cur is not None:
         _S["battle"] = None
         party = reader.read_party()

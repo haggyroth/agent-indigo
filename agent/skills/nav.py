@@ -2032,7 +2032,10 @@ class NavMixin:
             # A wild battle/dialog interrupted the walk to the edge — bail so we
             # don't mash the step direction into a battle/dialog menu.
             if self.reader.detect_context() != GameContext.OVERWORLD:
-                return f"Interrupted while walking to the {direction} edge (context {self.reader.detect_context().name})."
+                ctx_now = self.reader.detect_context()
+                text_up = ctx_now == GameContext.IN_MENU and self._menus.script_text_up()
+                return (f"Interrupted while walking to the {direction} edge (a script's text box is open — advance_dialog(), then go_to again)." if text_up
+                        else f"Interrupted while walking to the {direction} edge (context {ctx_now.name}).")
             if self.reader.read_player_pos() != (ex, ey):
                 continue         # never reached this edge tile: don't mash the step key from wherever we are
             reached_edge = True

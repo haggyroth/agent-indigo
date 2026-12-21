@@ -14,6 +14,7 @@ open_menu() opens them and the caller navigates with the D-pad + screen.
 from __future__ import annotations
 
 from game.constants import Addr
+from game.memory_reader import active_task_funcs
 from game.state import GameContext
 
 # sStartMenuOrder action ids (pokefirered start_menu.c STARTMENU_*)
@@ -92,6 +93,14 @@ class MenuDriver:
         return (self.mgba.read32(Addr.GMAIN_CALLBACK2) == Addr.CB2_OVERWORLD
                 and self.ctx() == GameContext.IN_MENU)
 
+    def script_text_up(self) -> bool:
+        """A map script's text box (or its Yes/No) on the field callback — which `detect_context` reads as IN_MENU, because the box's fade and a stale menu byte look like an
+        overlay menu. It is not the Start menu (no Start-menu task). B does not dismiss it (a scripted message waits for A): the Running Shoes hand-over left `close_menus`
+        pressing B 14× with nothing happening. Pair with `choice_live()` to tell the text from a Yes/No."""
+        if self.mgba.read32(Addr.GMAIN_CALLBACK2) != Addr.CB2_OVERWORLD or self.mgba.read8(Addr.SCRIPT_RAM) == 0:
+            return False
+        return Addr.START_MENU_TASK not in active_task_funcs(self.mgba)
+
     def choice_live(self) -> bool:
         """True iff a cursor menu (Yes/No, context menu, Start menu) is taking input
         right now. Interactivity probe: nudge Down; a live menu moves its cursor, a text
@@ -125,6 +134,8 @@ class MenuDriver:
         if c == GameContext.IN_MENU and self.mgba.read32(Addr.GMAIN_CALLBACK2) == Addr.NAMING_CB2:
             return "Naming screen open — call enter_name('<name>') (letters/digits)."
         if c == GameContext.IN_MENU:
+            if self.on_field_overlay() and self.script_text_up():
+                return "A script's text box (or its Yes/No) is open — call advance_dialog(): it presses A through text and stops at a choice (answer_prompt)."
             if self.on_field_overlay():
                 items = self.start_menu_items()
                 return (f"A field menu/prompt is open (Start-menu row "
@@ -269,5 +280,8 @@ class MenuDriver:
                 self.mgba.tick(15)
                 continue
             stable = 0
+            if c == GameContext.IN_MENU and self.script_text_up() and not self.choice_live():
+                self.mgba.tap("A"); self.mgba.tick(30)         # a scripted text box ignores B (it waits for A); a Yes/No still gets the B below
+                continue
             self.mgba.tap("B"); self.mgba.tick(30)
-        return f"Still in {self.ctx().name} after {max_presses} B presses."
+        return f"Still in {self.ctx().name} after {max_presses} presses."
