@@ -70,7 +70,7 @@ class OverworldMixin:
         return False
 
     def _pick_ball_here(self, bx: int, by: int, hidden: bool, flag: int | None) -> tuple[str, str]:
-        from knowledge.shopping import ITEM_NAMES
+        from knowledge.shopping import item_label
         if not self._approach_adjacent(bx, by):
             return "", f"couldn't reach the item at ({bx},{by})"
         before_bag, before_keys = self._bag_and_keys()
@@ -88,7 +88,7 @@ class OverworldMixin:
         if not picked:
             return "", f"the item at ({bx},{by}) didn't respond"
         after_bag, after_keys = self._bag_and_keys()
-        new = [ITEM_NAMES.get(iid, f"item#{iid}") for iid, q in after_bag.items() if q > before_bag.get(iid, 0)]
+        new = [item_label(iid) for iid, q in after_bag.items() if q > before_bag.get(iid, 0)]
         if after_keys > before_keys:
             new.append("a key item")
         return (", ".join(new) if new else "an item"), ""

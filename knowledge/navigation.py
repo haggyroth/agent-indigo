@@ -101,6 +101,9 @@ MAP_NAMES: dict[tuple[int, int], str] = {
     (9, 3): "Pokemon Fan Club",
     (7, 6): "Cerulean Bike Shop",
     (24, 1): "Route 15 West Gate 2F",
+    (1, 36): "Diglett's Cave (North Entrance)",   # Route 2 side
+    (1, 37): "Diglett's Cave",
+    (1, 38): "Diglett's Cave (South Entrance)",   # Route 11 side
     (16, 0): "Route 4 Magikarp House",
     (25, 0): "Route 16 House",
     (1, 64): "Safari Zone (East)",

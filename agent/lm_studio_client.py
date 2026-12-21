@@ -541,10 +541,27 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
         and after it (the call walked into them)."""
         if ending := self._finish_league_ending():
             return f"{name} was not run. {ending}"
+        was_in_battle = self._in_battle()
         result = self._execute_budgeted(name, args_json)
+        self._settle_new_battle(name, was_in_battle)
         if ending := self._finish_league_ending():
             return f"{result}\n{ending}"
         return result
+
+    def _settle_new_battle(self, name: str, was_in_battle: bool) -> None:
+        """A travel / quest tool hands a battle back as soon as the battle screen is up, before the game has sent anyone out: gBattleMons still holds the LAST battle's Pokémon,
+        so the state tail, the observation and use_move showed the model another Pokémon's moves and HP (a gym trainer met with "Water Pulse has no PP" and a full-HP lead
+        "fainted"). Press the intro through to the first menu. Only for a battle that began during this call, never for the model's own button presses."""
+        from agent.budgets import EXEMPT
+        from game.constants import Addr
+        if was_in_battle or name in EXEMPT or not self._in_battle():
+            return
+        if self.mgba.read32(Addr.BATTLE_CTRL_FUNC) in (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE, *Addr.SAFARI_MENU):
+            return                                  # already at a choice: the battlers are current
+        try:
+            self._battle_settle(40)
+        except Exception:
+            log_once("client._settle_new_battle", "client._settle_new_battle: tolerated failure (the hand-off is left as it was)")
 
     def _execute_budgeted(self, name: str, args_json: str) -> str:
         """Run one tool under a frame budget: a skill that spins (or stops making progress) is cut off

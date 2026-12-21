@@ -14,7 +14,7 @@ from knowledge.bag import CANDY_VITAMINS, STONES, VITAMINS, vitamin_block
 from knowledge.escape import ROPE_ID, why_not
 from knowledge.pp_items import ONE_MOVE, PP_ITEMS, pick_move, pick_pp_target
 from knowledge.evolutions import EVO_BY_ITEM
-from knowledge.shopping import ITEM_NAMES
+from knowledge.shopping import ITEM_NAMES, item_label
 
 # Which party condition each item addresses (target auto-pick when none is named).
 _HEAL_HP = {13, 22, 21, 20, 19}               # Potion, Super, Hyper, Max Potion, Full Restore
@@ -191,7 +191,7 @@ class FieldItemMixin:
         pocket = self.reader.read_items_pocket()
         order = [i for i, _ in pocket]
         if iid not in order:
-            have = ", ".join(ITEM_NAMES.get(i, f"#{i}") for i in order) or "nothing"
+            have = ", ".join(item_label(i) for i in order) or "nothing"
             return f"No {ITEM_NAMES.get(iid, item)} in your Items pocket (you have: {have})."
         if iid == ROPE_ID:
             blocked = why_not("Escape Rope", self.reader.read_current_map())
