@@ -1903,9 +1903,10 @@ def test_snorlax_is_a_one_shot_the_model_plays_with_a_saved_state(live):
     text = _one_shot(t, foe, list(names), list(pp))
     assert "ONE-SHOT: Snorlax" in text and "load_state(9)" in text and t.run.one_shot_saved == (143, (3, 30)), text
     c._use_move(next(n for n in names if n))
-    assert live.r.read_enemy_lead().current_hp < foe.max_hp
+    assert live.r.read_active_battle_moves()[2][0] == pp[0] - 1, "no turn was played"      # not the foe's HP: Snorlax can Rest the hit away (its Chesto Berry wakes it)
     assert live.m.load_state(9)
     live.m.tick(30)
+    assert live.r.read_active_battle_moves()[2][0] == pp[0], "load_state(9) did not rewind the turn"
     assert live.r.read_enemy_lead().current_hp == foe.max_hp and live.r.detect_context().name == "IN_BATTLE"
 
 

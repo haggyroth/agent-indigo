@@ -549,17 +549,24 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
         return result
 
     def _settle_new_battle(self, name: str, was_in_battle: bool) -> None:
-        """A travel / quest tool hands a battle back as soon as the battle screen is up, before the game has sent anyone out: gBattleMons still holds the LAST battle's Pokémon,
+        """A travel / quest tool hands a battle back as soon as the battle screen is up, before the game has read the party: gBattleMons still holds the LAST battle's Pokémon,
         so the state tail, the observation and use_move showed the model another Pokémon's moves and HP (a gym trainer met with "Water Pulse has no PP" and a full-HP lead
-        "fainted"). Press the intro through to the first menu. Only for a battle that began during this call, never for the model's own button presses."""
+        "fainted"). Press the intro through to the first turn. Only for a battle that began during this call, never for the model's own button presses.
+        The test is the battle engine's turn-selection state: the controller func can already read "at the menu" while "Wild X appeared!" is still waiting."""
         from agent.budgets import EXEMPT
         from game.constants import Addr
-        if was_in_battle or name in EXEMPT or not self._in_battle():
+        if was_in_battle or name in EXEMPT:
             return
-        if self.mgba.read32(Addr.BATTLE_CTRL_FUNC) in (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE, *Addr.SAFARI_MENU):
-            return                                  # already at a choice: the battlers are current
+        def choosing() -> bool:
+            return self.mgba.read32(Addr.BATTLE_MAIN_FUNC) == Addr.BATTLE_MAIN_ACTION_SELECT
         try:
-            self._battle_settle(40)
+            for _ in range(60):                     # Oak's tutorial in the first rival fight is ~35 text boxes
+                if not self._in_battle() or choosing():
+                    return
+                self._wait_idle()
+                if choosing():
+                    return
+                self._battle_advance()
         except Exception:
             log_once("client._settle_new_battle", "client._settle_new_battle: tolerated failure (the hand-off is left as it was)")
 
