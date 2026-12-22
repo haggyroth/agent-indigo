@@ -41,7 +41,7 @@ python -m game._mgba_build            # compiles game/_mgba_native*.so
 python -m game._mgba_link_build       # compiles game/_mgba_link*.so (link cable: trades, trade evolutions)
 ```
 Both `.so` files are gitignored, so a fresh clone or git worktree needs both built (or copied in). Without the link
-binding the link-cable live tests skip, and `tools/live_suite.py --post-status` posts `failure` for a run with any skip.
+binding the link-cable live tests skip, and `tools/live_suite.py --post-status` posts `failure` for a run with any skip. Rebuild the link binding whenever `game/_mgba_link_build.py` changes: an old one counts as not built.
 
 The binding reads/writes memory with **absolute GBA bus addresses** (`game/constants.py`,
 `memory_reader.py`).
@@ -90,7 +90,7 @@ Pokemon_LeafGreen.gba
    ├── game/boot_save.py        boot_copy(): evals/tests boot from a COPY of the file-backed battery save (#464)
    ├── game/watchdog.py         FrameWatchdog: a per-tool frame budget so a skill cannot spin forever
    ├── game/naming.py           Driver for the naming keyboard (nicknames, player / rival names)
-   ├── game/link.py             TwoCoreLink: two emulator cores on a virtual link cable (Cable Club trades, #363); game/_mgba_link_build.py compiles it
+   ├── game/link.py             TwoCoreLink: two emulator cores on a virtual link cable (Cable Club trades, #363), both on ONE thread at a fixed frame offset (the game's link code has a race); game/_mgba_link_build.py compiles it
    ├── agent/skills/victory.py  quest('victory_road'): Route 22/23 by go_to, then Victory Road's boulder puzzles (knowledge/boulder_puzzle.py + vr_route.py) to Indigo Plateau
    ├── agent/skills/silph.py    quest('silph_co'): Card Key → Lapras → Giovanni → Master Ball over knowledge/silph_route.py (floors × tiles, stairs, pads, card-key doors)
    ├── agent/skills/sweep_routes.py  quest('sweep …') through Silph, the Mansion, Victory Road, the Hideout lift and Mt. Ember, on the quests' own planners

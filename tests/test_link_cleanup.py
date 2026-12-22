@@ -26,8 +26,15 @@ class FakeLib:
         self.attached = 0
         self.destroyed += 1
 
+    def link_align(self, lead):
+        return 0
+
     def link_run_keys(self, *a):
         return 0
+
+    def link_restore_state(self, h, path):
+        self.restored = path.decode()
+        return 1
 
 
 class FakeClient:
@@ -37,6 +44,16 @@ class FakeClient:
 
     def load_state_file(self, path):
         return True
+
+    def save_state_file(self, path):
+        open(path, "wb").write(b"before the link")
+        return True
+
+    def read32(self, address):
+        return 0x080565B5
+
+    def tick(self, frames=1):
+        pass
 
     def close(self):
         self.closed = True
@@ -177,8 +194,8 @@ def test_link_frames_go_through_the_clients_frame_stepper_accounting():
     from game.link import TwoCoreLink
     from game.watchdog import FrameWatchdog, SkillBudgetExceeded
     pair = TwoCoreLink.__new__(TwoCoreLink)
-    main = SimpleNamespace(frame_count=100, watchdog=FrameWatchdog(max_frames=50, stall_frames=10_000))
-    pair.clients, pair.history = [main, SimpleNamespace()], __import__("collections").deque(maxlen=40)
+    main = SimpleNamespace(frame_count=100, watchdog=FrameWatchdog(max_frames=50, stall_frames=10_000), read32=lambda a: 0)
+    pair.clients, pair.history = [main, SimpleNamespace(read32=lambda a: 0)], __import__("collections").deque(maxlen=40)
     pair._link = SimpleNamespace(link_run_keys=lambda *a: 0)
     pair.press(0, 0, hold=6, rest=24)
     assert main.frame_count == 130 and main.watchdog.frames == 30
@@ -203,3 +220,74 @@ def test_a_second_core_that_fails_to_load_closes_the_first(world, monkeypatch):
         link.TwoCoreLink(rom_path="rom.gba")
     assert len(made) == 1 and made[0].closed
     assert lib.destroyed == 1 and not lib.created
+
+
+# ── a link error never leaves the run stuck: stop at once, go back to before the link-up, say so ──────────────────────
+
+def test_the_games_error_screen_stops_the_link_at_once(world, monkeypatch, tmp_path):
+    """No button leaves "Communication error… turn the power OFF and ON": the old code pressed A at it 120 more times, which pushed every useful key step out of the evidence."""
+    lib, link = world
+    monkeypatch.setattr(link, "FAILURE_DIR", tmp_path)
+    pair = link.TwoCoreLink.with_partner(FakeClient(), "rom.gba", "partner.ss1")
+    steps = len(pair.history)
+    pair.clients[1].read32 = lambda a: link.CB2_LINK_ERROR                       # either core
+    with pytest.raises(link.LinkError, match="communication error"):
+        link._sit_through_trade(pair)
+    assert len(pair.history) == steps + 1
+    pair.close()
+
+
+def test_an_old_build_of_the_link_module_counts_as_not_built(world, monkeypatch):
+    _lib, link = world
+    monkeypatch.setitem(sys.modules, "game._mgba_native", SimpleNamespace())
+    assert link.available()
+    monkeypatch.setitem(sys.modules, "game._mgba_link", SimpleNamespace(lib=SimpleNamespace(link_create=lambda: 0)))
+    assert not link.available()                                                  # the tools then say how to build it, instead of an AttributeError in the middle of a link-up
+
+
+def _partner_tool(client):
+    from agent.skills.linkpartner import LinkPartnerMixin
+    tool = LinkPartnerMixin()
+    tool.mgba = client
+    return tool
+
+
+def test_a_failed_link_puts_the_game_back_and_says_so(world):
+    from pathlib import Path
+    lib, link = world
+    main = FakeClient()
+
+    def trade(pair):
+        assert lib.created
+        raise link.LinkError("the game reports a communication error")
+
+    out = _partner_tool(main)._linked("trade_evolve", "rom.gba", "partner.ss1", trade)
+    assert lib.restored and not Path(lib.restored).exists()                      # restored from the state taken before the link-up, and the temporary file is gone
+    assert not lib.created and "run_frames" not in main.__dict__
+    assert "communication error" in out and "nothing was traded" in out and "trade_evolve again" in out
+    assert "close_menus" not in out and "advance_dialog" not in out              # neither can leave the error screen
+
+
+def test_a_link_cut_off_by_the_frame_budget_is_undone_too(world):
+    from game.watchdog import SkillBudgetExceeded
+    lib, link = world
+
+    def trade(pair):
+        raise SkillBudgetExceeded("too long", 1, False)
+
+    with pytest.raises(SkillBudgetExceeded):                                     # still the budget's own report to the model
+        _partner_tool(FakeClient())._linked("link_trade", "rom.gba", "partner.ss1", trade)
+    assert lib.restored and not lib.created
+
+
+def test_a_restore_that_fails_is_not_reported_as_one(world, monkeypatch):
+    lib, link = world
+    monkeypatch.setattr(FakeLib, "link_restore_state", lambda self, h, path: 0)
+    out = _partner_tool(FakeClient())._linked("trade_evolve", "rom.gba", "partner.ss1", lambda pair: (_ for _ in ()).throw(link.LinkError("stalled")))
+    assert "could NOT be put back" in out and "nothing was traded" not in out
+
+
+def test_a_link_that_works_is_not_undone(world):
+    lib, link = world
+    assert _partner_tool(FakeClient())._linked("trade_evolve", "rom.gba", "partner.ss1", lambda pair: None) == ""
+    assert not hasattr(lib, "restored") and not lib.created

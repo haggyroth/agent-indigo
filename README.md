@@ -141,7 +141,7 @@ Some Pokémon only exist through trading: the four trade evolutions, the version
 
 - `trade_evolve` trades a Pokémon to the partner, lets it evolve on the receiving side and brings it back.
 - `link_trade` trades a Pokémon of yours for one this save cannot get: a FireRed exclusive (the list is generated from the decomp's encounter tables), the two starter lines and the fossil line you did not choose, the other Hitmon, Eevee (for the other stones) or Mew. With it, all 151 Kanto species are reachable. It needs **your own FireRed ROM** (`FIRERED_ROM_PATH`) and a partner state made by `python tools/make_live_fixtures.py --firered`.
-- Setup: `python -m game._mgba_link_build` compiles the link module; `python tools/make_live_fixtures.py --only partner_counter` makes the LeafGreen partner. Until those exist the tools say what is missing instead of failing. If a trade ever goes wrong, the failure keeps its evidence (a state and a screenshot per core, and the last key presses) under `logs/link_failures/`.
+- Setup: `python -m game._mgba_link_build` compiles the link module (run it again after an update that changes it); `python tools/make_live_fixtures.py --only partner_counter` makes the LeafGreen partner. Until those exist the tools say what is missing instead of failing. If a trade ever goes wrong, the game is put back to just before the link-up, and the failure keeps its evidence (a state and a screenshot per core, and the last key presses) under `logs/link_failures/`.
 
 ## Watching, resuming and measuring
 

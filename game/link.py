@@ -1,7 +1,7 @@
 """Two emulator cores joined by a virtual link cable (#363): the building block for a trade partner.
 
 `game/_mgba_link_build.py` compiles the host half of libmgba's SIO lockstep (an optional second extension: `python -m game._mgba_link_build`). A `TwoCoreLink` loads the ROM twice, attaches both
-cores to the lockstep and steps them together — each in its own thread, coupled only through the lockstep callbacks, so one sleeps exactly while the other catches up. Each core is a normal
+cores to the lockstep and steps them together — on one thread, always the core that is behind, so a link runs the same way every time however busy the machine is. Each core is a normal
 `NativeMGBAClient` (with a `LeafGreenReader`), and its `run_frames` is replaced by the pair's, so anything that drives one client advances both.
 
 `cable_club_trade` drives the game's own Cable Club from two states standing at the Pokémon Center 2F counter: link-up, the walk to the seats, the trade screens, the evolution scene. The
@@ -10,6 +10,7 @@ game does every step (the link protocol, the trade, the evolution); this only pr
 from __future__ import annotations
 
 import os
+import tempfile
 import time
 from collections import deque
 from pathlib import Path
@@ -27,6 +28,11 @@ TRADE_CURSOR_OFFSET, TRADE_CALLBACK_OFFSET = 0x35, 0x6F
 CB_MAIN_MENU, CB_SELECTED_MON, CB_SHOW_MON_SUMMARY, CB_CONFIRM_TRADE_PROMPT, CB_CANCEL_TRADE_PROMPT, CB_HANDLE_TRADE_CANCELED = 0, 1, 2, 3, 4, 8
 CB_IDLE = 100                                    # the answer to "Is this trade okay?" is given (YES, or NO / cancel): the core waits for its partner
 CB2_SUMMARY_SCREEN = 0x08137EC1                  # gMain.callback2 on a Pokémon's SUMMARY screen (opened from the trade screen's SUMMARY / TRADE menu, or by selecting the partner's Pokémon)
+CB2_LINK_ERROR = 0x0800AF2D                      # gMain.callback2 on "Communication error… turn the power OFF and ON": over a cable no button leaves it (only a reset)
+LINK_ERROR_STATUS = 0x02022854                   # sLinkErrorBuffer.status (src/link.c): why the game gave up. 0x1000 hardware, 0x2000 checksum, 0x4000 queue full, 0x10000 / 0x40000 master / slave lag; 0 = it timed out
+# How far ahead of the master the partner runs within a frame, in scanlines. It decides when the slave "goes live" at each (re)connection, and that must not happen while its LinkMain1 runs
+# (scanlines ~165-220, right after V-blank): see _mgba_link_build. This lead puts it near scanline 75, the middle of the safe stretch.
+PARTNER_LEAD = 141
 
 
 class LinkError(RuntimeError):
@@ -43,6 +49,7 @@ def _failure(pair: "TwoCoreLink", why: str) -> LinkError:
         d = Path(FAILURE_DIR) / time.strftime("%Y%m%d-%H%M%S")
         d.mkdir(parents=True, exist_ok=True)
         notes = [why, f"callbacks {[hex(c.read32(0x030030F4)) for c in pair.clients]}", f"maps {pair.maps()}", f"frames {pair.frame_counters()}", f"sio modes {pair.sio_modes()}",
+                 f"link error status {[hex(c.read32(LINK_ERROR_STATUS)) for c in pair.clients]}",
                  "last key steps (keys0, keys1, hold, rest):"] + [f"  {h}" for h in pair.history]
         for i, c in enumerate(pair.clients):
             c.save_state_file(str(d / f"core{i}.ss1"))
@@ -55,13 +62,41 @@ def _failure(pair: "TwoCoreLink", why: str) -> LinkError:
 
 
 def available() -> bool:
-    """True when both compiled extensions import (the main binding and the link module)."""
+    """True when both compiled extensions import (the main binding and the link module) and the link module is not an old build (one without link_align)."""
     try:
-        import game._mgba_link  # noqa: F401
         import game._mgba_native  # noqa: F401
+        from game._mgba_link import lib
     except Exception:
         return False
-    return True
+    return hasattr(lib, "link_align")
+
+
+class UndoPoint:
+    """The game as it was before a link-up, to go back to when the link fails: a link error screen cannot be left, and a link cut off half-way leaves the game waiting for a partner that is gone.
+
+    The cartridge save goes back too, unlike with load_state: the Cable Club saves the game before the link and after every trade, and a save newer than the restored game would win at "Continue"."""
+
+    def __init__(self, client):
+        self._client = client
+        fd, self._path = tempfile.mkstemp(prefix="link_undo_", suffix=".ss1")
+        os.close(fd)
+        try:
+            ok = client.save_state_file(self._path)
+        except BaseException:
+            self.discard()
+            raise
+        if not ok:
+            self.discard()
+            raise LinkError("could not save the game's state before the link-up")
+
+    def restore(self) -> bool:
+        """Call after the pair is closed."""
+        from game._mgba_link import lib
+        return bool(lib.link_restore_state(self._client._h, self._path.encode()))
+
+    def discard(self) -> None:
+        if os.path.exists(self._path):
+            os.unlink(self._path)
 
 
 class TwoCoreLink:
@@ -87,6 +122,7 @@ class TwoCoreLink:
                 self._owned = [False] * len(clients)
                 self.clients = list(clients)
             self.ids = [link.link_attach(c._h) for c in self.clients]
+            link.link_align(PARTNER_LEAD)
         except Exception:
             self.close()
             raise
@@ -123,10 +159,11 @@ class TwoCoreLink:
         for c, path in zip(self.clients, (path0, path1 or path0)):
             if not c.load_state_file(str(path)):
                 raise LinkError(f"could not load the state {path}")
+        self._link.link_align(PARTNER_LEAD)                 # the states brought their own place in the frame
         self.run(30)
 
     def run(self, frames: int, timeout_ms: int = 20000) -> None:
-        """Advance both cores by at least `frames`; neither leads the other by more than a few frames (LEAD in _mgba_link_build). A timeout means the lockstep deadlocked (the threads are stopped and joined before this raises)."""
+        """Advance both cores by at least `frames`; neither leads the other by more than a few frames. A LinkError means the lockstep deadlocked, or the game itself gave the link up."""
         self.press(0, 0, hold=0, rest=frames, timeout_ms=timeout_ms)
 
     def press(self, keys0: int = 0, keys1: int = 0, hold: int = 6, rest: int = 24, timeout_ms: int = 20000) -> None:
@@ -140,6 +177,8 @@ class TwoCoreLink:
             wd.advance(frames)
         if self._link.link_run_keys(frames, int(timeout_ms), int(keys0), int(keys1), int(hold)):
             raise _failure(self, f"the link stalled after {self.frame_counters()} frames (deadlock; SIO modes {self.sio_modes()})")
+        if any(c.read32(0x030030F4) == CB2_LINK_ERROR for c in self.clients):      # stop at the step it happened: pressing on only buries the evidence, and nothing leaves that screen
+            raise _failure(self, "the game reports a communication error")
 
     def frame_counters(self) -> list[int]:
         return [self._link.link_frame_counter(i) for i in (0, 1)]
