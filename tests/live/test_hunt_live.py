@@ -103,6 +103,30 @@ def test_a_hunt_finds_its_species_and_it_can_be_caught(live, species, sid, start
     assert live.r.read_dex_owned(sid), (out, live.r.detect_context())
 
 
+def test_a_rock_smash_hunt_never_attacks_what_it_meets(live):
+    """The rock's "use Rock Smash?" helper used to press A on into the encounter it started: FIGHT, then a move. The target was knocked out and reported as waiting to be
+    caught, and other Pokemon fainted while counted as run from."""
+    _stage(live, ((1, 72),))
+
+    def spent() -> list:
+        return [list(p.pp) for p in live.r.read_party()]
+
+    before, targets = spent(), 0
+    for _ in range(8):
+        live.heal_hp()
+        out = _call(live, "quest", name="hunt graveler")
+        here = live.r.detect_context()
+        if "the one you're hunting" in out:
+            targets += 1
+            assert here == GameContext.IN_BATTLE and live.r.read_enemy_lead().current_hp > 0, out
+        if here == GameContext.IN_BATTLE:
+            _call(live, "flee_battle")
+            if live.r.detect_context() == GameContext.IN_BATTLE:     # Shadow Tag refuses every Run
+                break
+        assert spent() == before, f"a move was used: {out}"
+    assert targets, "no Graveler showed: the case under test was not exercised"
+
+
 def test_grind_trains_the_named_pokemon_through_its_evolution(live):
     """A level-5 Caterpie at the back of a level-70 team: grind(pokemon=…) leads it on grass its own size until it evolves at 7, and puts the team's lead back."""
     _stage(live, ((3, 0), 6, 8))

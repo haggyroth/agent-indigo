@@ -17,6 +17,8 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **A hunt no longer knocks out the Pokémon it is looking for.** When smashing a rock started an encounter, the "use Rock Smash?" helper kept pressing A inside the new battle, which opened FIGHT and attacked. The target could faint and still be reported as waiting to be caught, and others fainted while counted as run from. The helper now stops as soon as a battle is up; the waterfall climb has the same guard.
+
 - **A battle handed back by a travel tool no longer shows the previous battle's Pokémon.** `quest`, `go_to` and friends return as soon as the battle screen is up, before the send-out, while `gBattleMons` still holds the last fight. A gym trainer was met with another Pokémon's moves ("Water Pulse has no PP left") and a full-HP lead reported as fainted. A battle that begins during a tool call is now advanced to its first menu before the model reads it.
 - **The Bag no longer reads as a transition.** Moving the Bag's cursor clears the menu byte, so the context became `TRANSITIONING` and `advance_dialog` pressed A 40 times inside the Bag. A known full-screen menu's callback now reads `IN_MENU` whatever the byte says.
 - **`go_to("Diglett's Cave")` works**, and the Nugget and other treasure are named in Bag listings instead of shown as `#110`.
