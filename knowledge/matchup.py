@@ -136,10 +136,15 @@ def _fmt(x: float) -> str:
     return "×0" if x == 0 else f"×{x:g}"
 
 
-def switch_options(party, active_species: int = 0) -> str:
+def _fighting(i: int, p, active_species: int, active_i: int | None) -> bool:
+    """Is party slot `i` the one on the field? By slot when the caller knows it (two Pokémon of one species), else by species."""
+    return i == active_i if active_i is not None else p.species_id == active_species
+
+
+def switch_options(party, active_species: int = 0, active_i: int | None = None) -> str:
     """'Can switch to: 3:Kakuna (16/25), 4:Pidgey (7/22)' — the living, not-already-fighting teammates (for refusals)."""
     opts = [f"{i + 1}:{label(p)} ({p.current_hp}/{p.max_hp})" for i, p in enumerate(party)
-            if p.current_hp > 0 and p.species_id != active_species]
+            if p.current_hp > 0 and not _fighting(i, p, active_species, active_i)]
     return ("Can switch to: " + ", ".join(opts)) if opts else "Nobody else is able to fight."
 
 
@@ -151,7 +156,7 @@ def _header(foe: Foe) -> str:
     return f"Party vs {foe.name.title()}" + (f" [{inner}]" if inner else "")
 
 
-def roster(party, active_species: int, foe_name: str = "", foe_level: int = 0, foe: Foe | None = None) -> str:
+def roster(party, active_species: int, foe_name: str = "", foe_level: int = 0, foe: Foe | None = None, active_i: int | None = None) -> str:
     """One line: every party slot with FAINTED / ACTIVE / HP, and for each living one its best move against the foe, how
     hard the foe hits it, and (when known) who is faster. '' with fewer than two Pokémon."""
     if len(party) < 2:
@@ -163,7 +168,7 @@ def roster(party, active_species: int, foe_name: str = "", foe_level: int = 0, f
         if p.current_hp <= 0:
             bits.append(f"{tag} FAINTED")
             continue
-        state = f"ACTIVE {p.current_hp}/{p.max_hp}" if p.species_id == active_species else f"{p.current_hp}/{p.max_hp}"
+        state = f"ACTIVE {p.current_hp}/{p.max_hp}" if _fighting(i, p, active_species, active_i) else f"{p.current_hp}/{p.max_hp}"
         move, mult = best_attack(p, foe.types, foe.level, foe.ability)
         detail = ""
         if foe.types and move:
@@ -174,12 +179,12 @@ def roster(party, active_species: int, foe_name: str = "", foe_level: int = 0, f
     return _header(foe) + " (FAINTED ones cannot be switched in): " + " · ".join(bits)
 
 
-def better_matchup(party, active_species: int, foe_name: str = "", foe_level: int = 0, foe: Foe | None = None) -> str:
+def better_matchup(party, active_species: int, foe_name: str = "", foe_level: int = 0, foe: Foe | None = None, active_i: int | None = None) -> str:
     """A switch suggestion, or '' — only when the active mon is badly placed (its best attack is resisted/useless, or the
     foe hits it super effectively) AND a healthy teammate hits better and takes less. Never for a marginal gain
     (a switch gives the foe a free hit)."""
     foe = _foe(foe_name, foe_level, foe)
-    me_i = next((i for i, p in enumerate(party) if p.species_id == active_species and p.current_hp > 0), None)
+    me_i = next((i for i, p in enumerate(party) if _fighting(i, p, active_species, active_i) and p.current_hp > 0), None)
     if not foe.types or me_i is None:
         return ""
     me = party[me_i]
@@ -211,11 +216,11 @@ def better_matchup(party, active_species: int, foe_name: str = "", foe_level: in
             f"{', and it outspeeds the foe' if fast else ''} ({'; '.join(why)}).")
 
 
-def low_hp_advice(party, active_species: int, foe: Foe, heals=(), wild: bool = False, trapped: bool = False) -> str:
+def low_hp_advice(party, active_species: int, foe: Foe, heals=(), wild: bool = False, trapped: bool = False, active_i: int | None = None) -> str:
     """'' unless the active mon is nearly dead or the foe's best hit would KO it; then the ways out: finish a nearly-dead
     foe, switch to a healthy teammate (the only thing that saves a mon the foe will KO), heal (only if it survives the
     hit), flee (wild). `heals` = [(item name, HP restored)] the bag actually holds. `trapped` (Wrap/Bind/Mean Look…): no switch, no flee — the game refuses both."""
-    me = next((p for p in party if p.species_id == active_species and p.current_hp > 0), None)
+    me = next((p for i, p in enumerate(party) if _fighting(i, p, active_species, active_i) and p.current_hp > 0), None)
     if me is None or not me.max_hp:
         return ""
     dmg = foe_hit(foe, me)
@@ -232,8 +237,8 @@ def low_hp_advice(party, active_species: int, foe: Foe, heals=(), wild: bool = F
     if foe.max_hp and foe.hp_frac <= FINISH_FRAC and move and mult > 0 and (fast or not ko):
         ways.append(f"the foe is nearly down ({foe.hp}/{foe.max_hp}): use_move('{move}') may finish it first")
     cands = []
-    for p in ([] if trapped else party):
-        if p.species_id == active_species or p.current_hp <= 0 or not p.max_hp or p.current_hp / p.max_hp < SWITCH_HP_FLOOR:
+    for i, p in ([] if trapped else enumerate(party)):
+        if _fighting(i, p, active_species, active_i) or p.current_hp <= 0 or not p.max_hp or p.current_hp / p.max_hp < SWITCH_HP_FLOOR:
             continue
         hit = foe_hit(foe, p)
         cands.append((hit is not None and hit >= p.current_hp, foe_pressure(foe.types, p, foe.moves), -p.current_hp, p))

@@ -1154,7 +1154,14 @@ def test_lavender_story_tower_flute_snorlax_end_to_end(live):
         for _ in range(rounds):
             live.heal_hp()
             if live.r.detect_context().name == "IN_BATTLE":
-                c._auto_fight()
+                if c._hand_back_reason():                                                    # the rival's Pidgeotto and its Sand Attacks: the turn is the model's, so do what the message says
+                    from game.memory_reader import active_slot
+                    party = live.r.read_party()
+                    out_i = active_slot(live.r, party)
+                    best = max((i for i, p in enumerate(party) if i != out_i and p.current_hp > 0), key=lambda i: party[i].level)
+                    c._execute("switch_pokemon", json.dumps({"target": str(best + 1)}))
+                else:
+                    c._auto_fight()
                 continue
             out = c._execute("quest", json.dumps({"name": name, "auto_trainers": True}))
             if done():

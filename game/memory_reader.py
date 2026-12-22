@@ -86,6 +86,17 @@ def active_task_funcs(client) -> set[int]:
             for i in range(Addr.TASK_COUNT) if raw[i * Addr.TASK_STRIDE + 4]}
 
 
+def active_slot(reader, party) -> int | None:
+    """Index in `party` of the Pokémon on the field, or None. By species; between two of the same species the battler's personality value decides (the first one used to be
+    taken, so the twin on the bench read as fighting and the one fighting could be "switched in")."""
+    species = reader.read_active_battle_species()
+    hits = [i for i, p in enumerate(party) if species and p.species_id == species]
+    if len(hits) > 1:
+        pid = reader.read_active_battle_personality()
+        hits = [i for i in hits if party[i].personality == pid] or hits
+    return hits[0] if hits else None
+
+
 class LeafGreenReader:
     def __init__(self, client: "NativeMGBAClient", decrypt: bool = True):
         self.client  = client
@@ -403,6 +414,10 @@ class LeafGreenReader:
     def read_active_battle_species(self) -> int:
         """Species of the active player battler (gBattleMons[0].species)."""
         return self.client.read16(Addr.BATTLE_MON0_SPECIES)
+
+    def read_active_battle_personality(self) -> int:
+        """Personality value of the active player battler (gBattleMons[0].personality): tells two Pokémon of one species apart."""
+        return self.client.read32(Addr.BATTLE_MON0_SPECIES + 0x48)
 
     def read_active_battle_hp(self) -> int:
         """Current HP of the active player battler (gBattleMons[0].hp @ +0x28)."""

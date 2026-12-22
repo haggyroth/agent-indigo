@@ -237,6 +237,23 @@ class Live:
             self.patch_mon(slot, level=level, exp=exp_for_level(GROWTH_RATE.get(mon.species_id, 0), level))
         self.boost_party()
 
+    def add_twin(self) -> int:
+        """Stage: append an exact copy of slot 0 that is a DIFFERENT Pokémon (its own personality value; +24 keeps the substruct order). Returns its slot."""
+        n = self.m.read8(Addr.PARTY_COUNT)
+        assert 1 <= n < 6
+        src, dst = Addr.PARTY_DATA, Addr.PARTY_DATA + 100 * n
+        for i in range(100):
+            self.m.write8(dst + i, self.m.read8(src + i))
+        old = self.m.read32(src)
+        new = (old + 24) & 0xFFFFFFFF
+        for i in range(4):
+            self.m.write8(dst + i, (new >> (8 * i)) & 0xFF)
+        for i in range(48):                                                        # the struct is XORed with personality ^ OT id: re-key it
+            self.m.write8(dst + 32 + i, self.m.read8(dst + 32 + i) ^ (((old ^ new) >> (8 * (i % 4))) & 0xFF))
+        self.m.write8(Addr.PARTY_COUNT, n + 1)
+        self.heal_hp()
+        return n
+
     def boost_party(self, hp: int = 400, stat: int = 220) -> None:
         """Stage: raise every party member's stored battle stats (HP, Atk, Def, Spe, SpA, SpD) and refill HP, so a test about a long dungeon is not
         decided by a fixture party that is 10-20 levels under the trainers (the level and exp are left alone: the exp text stays consistent)."""

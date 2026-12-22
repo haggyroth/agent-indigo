@@ -106,7 +106,9 @@ class LongTailMixin:
             found = self._quest_battle(call, "the roaming beast")
             return found and ("THE ROAMING BEAST APPEARED — it flees at the end of its first turn, so throw your best ball FIRST (catch(ball='Master Ball') if you have it); never knock it out, "
                               "never use Roar or Whirlwind. " + found)
-        self._flee_battle()
+        fled = self._flee_battle()
+        if fled.startswith(self.FLEE_FAINTED):
+            return f"Tried to run from a wild battle on the way. {fled} When it is over, call {call} again."
         return self._quest_battle(call, "a wild battle")          # None once the escape worked
 
     # ── Selphy ──────────────────────────────────────────────────────────────

@@ -1024,6 +1024,10 @@ class NavMixin:
                         f"go_to({target_name!r}) again.")
             return None   # won cleanly — keep travelling
         flee = self._flee_battle()
+        if flee.startswith(self.FLEE_FAINTED):                         # who comes out next is the model's choice, on a heal trip too
+            if self.reader.detect_context() == GameContext.OVERWORLD:
+                return f"A wild battle en route to {target_name} was lost. {flee} Then go_to({target_name!r}) again."
+            return f"A wild battle started en route to {target_name}. {flee} When it is over, go_to({target_name!r}) again."
         if "Got away" not in flee and mode == "flee":
             self._auto_fight()                     # a heal trip: no time to bother the model — win it and carry on
             if self.reader.detect_context() != GameContext.IN_BATTLE:
