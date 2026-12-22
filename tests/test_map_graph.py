@@ -174,3 +174,38 @@ def test_mt_ember_exterior_routes_the_south_arrival_over_the_boulder_puzzle_to_t
     assert route and route[0] == ("cut", (16, 46), (1, 97, "1"))
     assert [step[1] for step in route if step[0] == "warp"][0] == (14, 24)
     assert route[-1] == ("warp", (29, 7), (1, 101))
+
+
+def test_a_pocket_behind_a_smashed_rock_belongs_to_the_side_the_rock_was_on():
+    # Cerulean Cave 2F: (9,14) is only reachable by smashing the rock at (9,13). With no region there, routing took every ladder of the floor to be in reach and never moved.
+    node = node_for(1, 73, 9, 14)
+    assert node == node_for(1, 73, 9, 12) and len(node) == 3
+    assert route_to(node, (1, 72))[0][:2] == ("warp", (7, 14))           # the only ladder of that part, not the nearer-looking (13,4)
+
+
+def test_pocket_tags_follow_rocks_to_one_region_only():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("gen_regions", Path(__file__).resolve().parents[1] / "tools" / "gen_regions.py")
+    gen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen)
+
+    def tags(row: str) -> dict:
+        """One-row map: letters are floor (a region per run), '*' a rock, '#' a wall. Upper-case runs have a ladder."""
+        lab, label, soft, known = [-1] * len(row), -1, [], {}
+        for x, ch in enumerate(row):
+            if ch == "*":
+                soft.append((x, 0))
+            elif ch != "#":
+                if x == 0 or row[x - 1] != ch:
+                    label += 1
+                lab[x] = label
+                if ch.isupper():
+                    known[label] = ch
+        return gen.pocket_tags([lab], len(row), 1, soft, known)
+
+    assert tags("A*b") == {1: "A"}
+    assert tags("A**b") == {1: "A"}             # rocks side by side
+    assert tags("A*b*c") == {1: "A", 2: "A"}    # a pocket behind a pocket
+    assert tags("A*b*C") == {}                  # which side is open depends on the rock that was smashed
+    assert tags("A#b") == {}                    # a wall is not a rock
