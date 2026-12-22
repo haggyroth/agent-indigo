@@ -88,6 +88,33 @@ def test_the_same_move_offered_to_the_next_pokemon_is_a_new_offer():
     assert c._maybe_drive_learn() == "drove"
 
 
+def _in_battle(c):
+    from game.state import GameContext
+    c.reader.detect_context = lambda: GameContext.IN_BATTLE
+    c.drives = []
+    c._drive_pending_learn = lambda: c.drives.append(c.reader.read_exp_getter()) or "drove"
+
+
+def test_an_offer_already_handled_stays_handled_while_nobody_is_being_given_exp():
+    """Live (Vermilion, the S.S. Anne fights): between two KOs nobody is being given Exp. Taking that for "the offer cleared" forgot that Sweet Scent had been dealt with, and the
+    next level-up without a move of its own set the driver off on it again."""
+    c, party, mem = client([33, 45, 73, 22], getter=None, offered=230)
+    mem[Addr.BATTLE_SCRIPT_PTR] = 0x081D8000                      # an ordinary battle: no prompt is running
+    _in_battle(c)
+    assert c._maybe_drive_learn() is None                         # battle start: 230 is left over from before
+    for getter in (0, 1, None):
+        c.reader.read_exp_getter = lambda g=getter: g
+        assert c._maybe_drive_learn() is None
+    party[0].level += 1                                           # a level-up that brings no move
+    for getter in (0, 1, None):
+        c.reader.read_exp_getter = lambda g=getter: g
+        assert c._maybe_drive_learn() is None, getter
+    assert c.drives == []
+    mem[Addr.MOVE_TO_LEARN], mem[Addr.BATTLE_SCRIPT_PTR] = QUICK_ATTACK, Addr.SCRIPT_LEARN_START
+    c.reader.read_exp_getter = lambda: 0
+    assert c._maybe_drive_learn() == "drove" and c.drives == [0]  # …and a real new one still is
+
+
 @pytest.mark.parametrize("base,slot,expect", [(0x02000010, 0, 0), (0x02000010, 5, 5), (0x02000010, 6, None), (0, 1, None), (0x08000000, 1, None)])
 def test_reading_the_exp_getter(base, slot, expect):
     r = LeafGreenReader.__new__(LeafGreenReader)

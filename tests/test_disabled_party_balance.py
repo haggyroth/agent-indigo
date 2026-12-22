@@ -83,7 +83,7 @@ def _client(fake):
     c._learn_in_battle = True
     c._offer_resolved = 0
     c._levels_seen = None
-    c._offered_move = lambda: 0
+    c._offered_move = c._move_to_learn = lambda: 0
     return c
 
 
@@ -184,7 +184,7 @@ def test_party_reorder_is_not_a_level_up():
     c._levels_seen = None
     c._offer_resolved = 0
     c._learn_in_battle = True
-    c._offered_move = lambda: 79
+    c._offered_move = c._move_to_learn = lambda: 79
     c._delete_box_live = lambda: False
     c._drive_pending_learn = lambda: "DROVE"
     box = {"party": [mon(25, 5), mon(2, 18)]}

@@ -41,6 +41,8 @@ def _client(level=15):
         c.drives += 1
         return "declined Sleep Powder"
     c._drive_pending_learn = _drive
+    c._move_to_learn = lambda: c._offered_move()       # the raw value the game holds
+    c._learn_prompt_running = lambda: False
     return c
 
 

@@ -42,6 +42,17 @@ class MoveLearnMixin:
         ids = mon.move_ids
         return ml if (len(ids) == 4 and all(1 <= i <= 559 for i in ids) and ml not in ids) else 0
 
+    def _move_to_learn(self) -> int:
+        """gMoveToLearn as the game holds it, whoever it was offered to: it LINGERS after the prompt, so this is what "already handled" is remembered by."""
+        from game.constants import Addr
+        ml = self.mgba.read16(Addr.MOVE_TO_LEARN)
+        return ml if 1 <= ml <= 559 else 0
+
+    def _learn_prompt_running(self) -> bool:
+        """The battle script is in the "is trying to learn X" texts or on the delete box: a real prompt, never a lingering value."""
+        from game.constants import Addr
+        return Addr.SCRIPT_LEARN_START <= self.mgba.read32(Addr.BATTLE_SCRIPT_PTR) <= Addr.SCRIPT_LEARN_DELETE
+
     def _delete_box_live(self) -> bool:
         """True iff a 'Delete a move to make room?' box is up and WAITING for input
         (learnMoveState == 1 during a battle, offering a genuinely new move). Because
@@ -74,6 +85,7 @@ class MoveLearnMixin:
         from knowledge.leafgreen_data import POKEMON_TYPES
         from game.constants import MOVE_NAMES
         idx, mon = self._learner()
+        self._offer_learner = idx
         if mon is None:
             return "the move-learn prompt has no learner — left alone"
         cur, who = list(mon.move_names), mon.nickname or mon.species_name or f"slot {idx + 1}"
@@ -227,23 +239,27 @@ class MoveLearnMixin:
         in_battle = self.reader.detect_context() == GameContext.IN_BATTLE
         if in_battle and not self._learn_in_battle:
             self._learn_in_battle = True
+            self._offer_learner = None
             if not self._learn_armed:
-                self._offer_learner, self._offer_resolved = self._offer()
+                self._offer_resolved = self._move_to_learn()
         elif not in_battle:
             self._learn_in_battle = False
-        learner, off = self._offer()
-        if off == 0:
+        if self._move_to_learn() == 0:
             self._offer_resolved = 0     # offer cleared → a future offer is fresh again
             return None
-        if (learner, off) == (self._offer_learner, self._offer_resolved):
-            return None      # this exact offer already declined/accepted; it's lingering
+        learner, off = self._offer()
+        if off == 0:
+            return None      # nobody is being given Exp, or this one can't be offered it: says nothing about the lingering offer, so remember it
+        if off == self._offer_resolved and (learner == self._offer_learner or not self._learn_prompt_running()):
+            return None      # already declined/accepted and lingering — unless the game is really asking it of another Pokémon
         if not self._learn_armed and not self._delete_box_live():
             return None      # not armed and no box on screen → ignore a lingering offer
+        self._offer_learner = learner
         note = self._drive_pending_learn()
         self._learn_armed = False
         # Remember whatever offer still lingers now, so we don't re-drive it next turn.
         # (Read AFTER driving: back-to-back same-level learns leave the LAST move's id.)
-        self._offer_learner, self._offer_resolved = self._offer()
+        self._offer_resolved = self._move_to_learn()
         return note
 
     def _drive_pending_learn(self) -> str | None:
