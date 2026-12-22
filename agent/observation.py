@@ -826,7 +826,7 @@ def _field(t: Tick) -> list[str]:
     if direction:
         passable = tm.passable_directions(state.player_x, state.player_y)
         if passable.get(direction):
-            out.append(f"Suggested: press {DIRECTION_BUTTON[direction]} ({direction} tile is floor, matches travel direction)")
+            out.append(f"Suggested: press {DIRECTION_BUTTON[direction]} ({direction} is open, matches travel direction)")
         else:
             alts = [f"{DIRECTION_BUTTON[d]}({d})" for d, ok in passable.items() if ok]
             out.append(f"Travel {direction} blocked — passable: {', '.join(alts) or 'none'} (find a detour)")

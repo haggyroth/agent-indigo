@@ -217,7 +217,7 @@ If a tool you used a moment ago is missing, the screen changed — read the obse
 - Use `press_button` directions only for menus, dialog, and short nudges — not for
   travel. If a tool says it's blocked, try a different target or `go_to` elsewhere.
 - Direction map: Up=North (Y decreases), Down=South (Y increases), Left=West (X decreases), Right=East (X increases)
-- The "Tiles:" field shows passability for each adjacent tile. ONLY press a direction if that tile says "floor". Do not press a direction that says "wall" or "water".
+- The "Tiles:" field shows passability for each adjacent tile. ONLY press a direction if that tile says "floor", "ledge" (a one-way hop: no way back up) or "map edge" (the next map). Do not press a direction that says "wall" or "water" (needs Surf).
 - The "Movement:" field tells you whether your last step actually moved you. If it says "none", that direction is blocked.
 - To navigate north: check "Tiles: N:floor", then press Up. Confirm with the next Movement field.
 - When STUCK (4+ steps without movement): press B once (cancels hidden menus), then try a floor-adjacent direction you have not tried recently.

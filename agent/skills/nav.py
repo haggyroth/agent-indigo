@@ -793,7 +793,7 @@ class NavMixin:
         name (exact/partial) or a waypoint (pokemon center / mart / gym, matched
         fuzzily), routing waypoints to the nearest such map from the current spot."""
         from knowledge.ferry import harbor_name
-        from knowledge.map_graph import nearest_of_kind, node_for
+        from knowledge.map_graph import MAP_KIND, nearest_of_kind, node_for
         # normalise: lowercase, strip, drop accents (é→e) so "Poké Mart" matches.
         dest = str(destination).strip().lower().replace("é", "e").replace("è", "e")
         if dest.startswith("map:"):                  # an exact map, "map:<bank>,<id>" — a Center the heal trip picked itself (Centers have no names)
@@ -824,12 +824,15 @@ class NavMixin:
             # to Viridian's gym (locked until 7 badges), instead of onward (#92).
             return self._resolve_next_gym()
         if kind:
-            deep = tuple(self.reader.read_current_map()) in ((1, 40), (1, 41)) and self._plateau_center_nearer()     # on Victory Road's far side the Plateau's Center is the near one: the reverse puzzle back out is the long way
-            skip = () if kind != "pokecenter" or self._plateau_side() or deep else (PLATEAU_CENTER,)         # the Plateau's Center is behind Victory Road's puzzles: not a Center to head for from the south
-            found = self._nearest_open_mart(cur) if kind == "mart" else nearest_of_kind(cur, self._healer_kinds() if kind == "pokecenter" else kind, exclude=skip)
-            if not found:
+            if kind == "pokecenter":
+                target_map = self._nearest_center(self._healer_kinds())
+            else:
+                found = self._nearest_open_mart(cur) if kind == "mart" else nearest_of_kind(cur, kind)
+                target_map = found[0] if found else None
+            if target_map is None:
                 return None, f"No {dest} reachable from here."
-            target_map = found[0]
+            if MAP_KIND.get(target_map) == "home":
+                return target_map, "your house in Pallet Town (Mom heals the party there; it has no Pokémon PC)"
             return target_map, MAP_NAMES.get(target_map, dest.title())
         from knowledge.shop_stock import SHOP_NAMES        # shop interiors (Dept. Store floors…): reachable by name too
         matches = [(k, v) for k, v in {**MAP_NAMES, **SHOP_NAMES}.items()
@@ -839,6 +842,17 @@ class NavMixin:
         exact = [(k, v) for k, v in matches if v.lower() == dest]
         target_map, target_name = (exact or matches)[0]
         return target_map, target_name
+
+    def _nearest_center(self, kinds):
+        """The nearest map of `kinds` (map_graph.HEAL_KINDS to heal, ("pokecenter",) when it must have a nurse or a PC), or None."""
+        from knowledge.map_graph import nearest_of_kind, node_for
+        here = tuple(self.reader.read_current_map())
+        # on Victory Road's far side the Plateau's Center is the near one: the reverse puzzle back out is the long way
+        deep = here in ((1, 40), (1, 41)) and self._plateau_center_nearer()
+        # the Plateau's Center is behind Victory Road's puzzles: not a Center to head for from the south
+        skip = () if self._plateau_side() or deep else (PLATEAU_CENTER,)
+        found = nearest_of_kind(node_for(*here, *self.reader.read_player_pos()), kinds, exclude=skip)
+        return found[0] if found else None
 
     def _closed_by_gate(self, target) -> str:
         """The hint of the story gate no way from here gets round on the way to map `target` (Saffron without the Tea, the sea without Surf), or ''. For picking a place to go:

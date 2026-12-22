@@ -272,7 +272,7 @@ def test_run_episode_stops_with_llm_error_instead_of_spending_the_error_budget(m
     state = GameState(context=GameContext.OVERWORLD, badges=0, badge_bits=0, party=[], party_count=0, map_bank=3, map_id=0,
                       player_x=1, player_y=1, screen_fading=False)
     saved = []
-    ltm = types.SimpleNamespace(data={"badges_earned": 0, "milestones": []}, save=lambda: saved.append(1), add_town=lambda n: False)
+    ltm = types.SimpleNamespace(data={"badges_earned": 0, "milestones": []}, save=lambda: saved.append(1), add_town=lambda n: False, adopt_proven_milestones=lambda check: [])
 
     def refuse(*a, **k):
         raise LLMFatalError("the account's quota / billing is exhausted — retrying cannot help")
@@ -339,7 +339,7 @@ def _episode_rt(monkeypatch, tmp_path, step):
     from memory.short_term import ShortTermMemory
     state = GameState(context=GameContext.OVERWORLD, badges=2, badge_bits=3, party=[], party_count=0, map_bank=3, map_id=0,
                       player_x=1, player_y=1, screen_fading=False)
-    ltm = types.SimpleNamespace(data={"badges_earned": 2, "milestones": []}, save=lambda: None, add_town=lambda n: False, path=tmp_path / "ltm.json")
+    ltm = types.SimpleNamespace(data={"badges_earned": 2, "milestones": []}, save=lambda: None, add_town=lambda n: False, adopt_proven_milestones=lambda check: [], path=tmp_path / "ltm.json")
     client = types.SimpleNamespace(
         _in_evolution_scene=lambda: False, llm_calls=3, total_tokens=10, total_prompt_tokens=8, total_completion_tokens=2,
         total_cached_tokens=0, run_log=None, _current_opponent="", step=step, set_system=lambda p: None,

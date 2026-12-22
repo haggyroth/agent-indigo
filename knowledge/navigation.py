@@ -1,5 +1,7 @@
 from __future__ import annotations
 from game.state import GameState
+from knowledge.map_dims import MAP_DIMS
+from knowledge.map_graph_data import MAP_KIND, MAP_WARPS
 
 MAP_NAMES: dict[tuple[int, int], str] = {
     # Group 3 — Towns and Routes
@@ -159,96 +161,141 @@ DIRECTION_BUTTON: dict[str, str] = {
     "N": "Up", "S": "Down", "E": "Right", "W": "Left"
 }
 
-# Each entry: (min_badges, objective, navigation_hint, travel_direction)
-# travel_direction is the primary compass bearing (N/S/E/W) for this story segment,
-# or None when the next step is local (inside a city/dungeon with no single bearing).
-# This is a rough guide — local detours through gates and buildings are expected.
-STORY_PATH: list[tuple[int, str, str, str | None]] = [
-    (0, "Choose your starter from Prof. Oak's lab in Pallet Town",
-     "Go north from Pallet Town → Route 1 → Viridian City → keep going north on Route 2 through Viridian Forest → Pewter City. Fight trainers to level up.",
-     "N"),
+# ── Where things are ─────────────────────────────────────────────────────────
+# Compass words and door tiles come from the map data, never from memory: the hand-written ones sent runs to the wrong corner of five towns.
+_COLS, _ROWS = ("west", "", "east"), ("north", "", "south")
 
-    (0, "Defeat Brock (Rock type) at Pewter City Gym — use Grass or Water moves",
-     "Pewter City Gym is in the north-west of Pewter City. Grass, Water and Fighting moves hit Rock and Ground for double.",
-     "N"),
 
-    (1, "Head to Cerulean City and defeat Misty (Water type) — use Grass or Electric moves",
-     "From Pewter, go east on Route 3, through Mt. Moon (two floors), exit onto Route 4, then north to Cerulean City.",
-     "E"),
+def _quarter(x: int, y: int, w: int, h: int) -> str:
+    row, col = _ROWS[min(2, y * 3 // h)], _COLS[min(2, x * 3 // w)]
+    return "-".join(p for p in (row, col) if p) or "centre"
 
-    (2, "Get HM01 Cut from the S.S. Anne in Vermilion City, then defeat Lt. Surge (Electric)",
-     "From Cerulean, go south on Route 5/6 to Vermilion City. Board S.S. Anne for Cut.",
-     "S"),
 
-    (3, "Reach Lavender Town via Rock Tunnel, then go to Celadon City for Gym 4",
-     "From Cerulean go east on Route 9/10 to Rock Tunnel (bring Repels — it is dark without Flash). After tunnel go south to Lavender Town, then west on Route 8/7 to Celadon City.",
-     "E"),
+def where_is(town: tuple[int, int], building: tuple[int, int]) -> str:
+    """'north-east, door at (36,10)': where `building`'s first door stands on `town`'s map."""
+    x, y = next((x, y) for x, y, dest in MAP_WARPS[town] if dest == building)
+    return f"{_quarter(x, y, *MAP_DIMS[town])}, door at ({x},{y})"
 
-    (3, "Defeat Erika (Grass type) at Celadon City Gym — use Fire, Ice, Flying, or Poison",
-     "Celadon Gym is in the west side of Celadon City. The Game Corner prize room sells TM13 Ice Beam, TM24 Thunderbolt, TM35 Flamethrower, TM30 Shadow Ball and TM23 Iron Tail for coins.",
-     "W"),
 
-    (4, "Clear the Rocket Hideout under the Game Corner in Celadon to get the Silph Scope",
-     "quest('rocket_hideout') does it: Game Corner (north of Celadon City) → beat the Grunt, press the poster switch → down the Hideout (spinner mazes, Lift Key, elevator) → Giovanni on B4F gives the Silph Scope.",
-     None),
+def _door(town: tuple[int, int], kind: str) -> str:
+    """where_is for the town's one building of `kind` (gym / pokecenter / mart)."""
+    return where_is(town, next(dest for _x, _y, dest in MAP_WARPS[town] if MAP_KIND.get(dest) == kind))
 
-    (4, "Go to Lavender Town and clear Pokemon Tower to rescue Mr. Fuji",
-     "Pokemon Tower is the tall building in Lavender Town. You need the Silph Scope to reveal Ghost-type enemies. Defeat Rocket Grunts on each floor. Mr. Fuji is on 7F.",
-     "E"),
 
-    (4, "Get the Poke Flute from Mr. Fuji in Lavender Town to wake the Snorlax",
-     "Mr. Fuji gives you the Poke Flute after rescue. Use it on the Snorlax blocking Route 12 (south of Lavender) or Route 16 (west of Celadon).",
-     None),
+def _warp_text(here: tuple[int, int], dest: tuple[int, int]) -> str:
+    """where_is for a doorway that is not a building's front door: a cave mouth, stairs."""
+    return where_is(here, dest).replace("door at", "at")
 
-    (4, "Go to Saffron City — clear Silph Co. and defeat Sabrina (Psychic type)",
-     "Saffron is east of Celadon. Clear Silph Co. (11 floors, find the teleporters to reach Giovanni on 11F) then challenge Sabrina's Gym. Use Bug moves (2×) or Dark-type attackers with high SpAtk.",
-     "E"),
 
-    (5, "Defeat Koga (Poison type) at Fuchsia City Gym",
-     "Fuchsia is south of Celadon via Cycling Road (Route 17) or south of Lavender via Routes 12-15. Bring Antidotes and Full Heals — Koga uses Toxic and Smokescreen. Ground/Psychic moves are effective.",
-     "S"),
-
-    (5, "Get HM03 Surf (Safari Zone Secret House) and HM04 Strength (Warden, Fuchsia)",
-     "Call quest('surf') and quest('strength'): they pay the ¥500 entry, walk Safari Zone Center → East → North → West (the areas only connect that way), take the Gold Teeth and HM03 from the Secret House, and return the teeth to the Warden in Fuchsia for HM04. Wild Pokémon inside are fought with safari('ball'|'bait'|'rock'|'run').",
-     None),
-
-    (6, "Surf to Cinnabar Island and defeat Blaine (Fire type)",
-     "Surf south from Fuchsia (Route 19/20) to reach Cinnabar Island. The Gym is in the south-east of the island. Use Water moves — any Surf user works fine. After the badge Bill may ask 'Come with me to One Island?' — answer NO (answer_prompt('no')): the Sevii Islands trip is not needed for the Elite Four.",
-     "S"),
-
-    (7, "Return to Viridian City and defeat Giovanni (Ground type) at Gym 8",
-     "Fly or walk north from Pallet Town to Viridian City. Giovanni's Gym is in the north-west; team_report shows his party and the types to hit it with.",
-     "N"),
-
-    (8, "Head to the Pokemon League via Route 23 and Victory Road",
-     "From Viridian City, go north on Route 22 then Route 23 (need all 8 badges for the checkpoints). Navigate Victory Road (3 floors, need Strength for boulders). Then train to level 50–55 before challenging the Elite Four.",
-     "N"),
-
-    (8, "Defeat the Elite Four: Lorelei (Ice), Bruno (Fighting), Agatha (Ghost), Lance (Dragon), then Champion Gary",
-     "Save before each trainer. team_report shows every opponent's real party, what their attacks are and what to hit them with.",
-     "N"),
-]
-
+PALLET, VIRIDIAN, PEWTER, CERULEAN, LAVENDER = (3, 0), (3, 1), (3, 2), (3, 3), (3, 4)
+VERMILION, CELADON, FUCHSIA, CINNABAR, SAFFRON = (3, 5), (3, 6), (3, 7), (3, 8), (3, 10)
 
 POST_GAME_PHASE = "post_game"
 POST_GAME_OBJECTIVE = ("Objective: the story is finished — the Elite Four and the Champion are beaten. There is no next gym and no set direction: pick from the observation's POST-GAME line "
                        "(quest('todo') lists everything still open) and go_to('<place>') there.")
 
+# phase -> (objective, how to get there, primary compass bearing N/S/E/W, or None when the step is local or has no single bearing). In story order. One entry per phase, so the
+# guide can never name a step the phase has passed (it used to take the last entry for the badge count: "clear Silph Co." to a run that still needed the Silph Scope).
+STORY_PATH: dict[str, tuple[str, str, str | None]] = {
+    "start_choose_starter": (
+        "Choose your starter from Prof. Oak's lab in Pallet Town",
+        "Walk north out of Pallet Town: Oak stops you and leads you to his lab. quest('new_game') does it.",
+        "N"),
+    "deliver_oaks_parcel": (
+        "Fetch Oak's Parcel from the Viridian City Mart and bring it to Prof. Oak in Pallet Town",
+        "Pallet Town → north on Route 1 → the Viridian Mart's clerk → back south to Oak's Lab. quest('new_game') does it.",
+        None),
+    "pre_brock": (
+        "Defeat Brock (Rock type) at Pewter City Gym — use Grass or Water moves",
+        f"Viridian City → north on Route 2 → Viridian Forest → Pewter City. The Gym is in the {_door(PEWTER, 'gym')}. Grass, Water and Fighting moves hit Rock and Ground for double.",
+        "N"),
+    "post_brock_heading_east": (
+        "Head to Cerulean City and defeat Misty (Water type) — use Grass or Electric moves",
+        f"From Pewter, go east on Route 3, through Mt. Moon, then east on Route 4 to Cerulean City. The Gym is in the {_door(CERULEAN, 'gym')}.",
+        "E"),
+    "post_misty_heading_south": (
+        "Get HM01 Cut from the S.S. Anne in Vermilion City, then defeat Lt. Surge (Electric)",
+        "The S.S. Ticket comes from Bill first (Route 24 and 25, north-east of Cerulean: quest('ss_ticket')). Then south on Route 5, the Underground Path and Route 6 to Vermilion City; quest('cut') gets "
+        "Cut from the Captain.",
+        "S"),
+    "post_surge_need_cut": (
+        "Get HM01 Cut from the S.S. Anne in Vermilion City",
+        "quest('cut') does it: the Captain gives it to you on the ship (you need Bill's S.S. Ticket: quest('ss_ticket')). The way east needs Cut.",
+        None),
+    "post_surge_heading_east": (
+        "Reach Lavender Town via Rock Tunnel, then go to Celadon City for Gym 4: Erika (Grass type) — use Fire, Ice, Flying, or Poison",
+        "From Cerulean go east on Route 9, south on Route 10 through Rock Tunnel (bring Repels — it is dark without Flash) to Lavender Town, then west on Route 8, the Underground Path and Route 7 to "
+        f"Celadon City. The Gym is in the {_door(CELADON, 'gym')}.",
+        "E"),
+    "post_erika_need_silph_scope": (
+        "Clear the Rocket Hideout under the Game Corner in Celadon to get the Silph Scope",
+        "quest('rocket_hideout') does it: Game Corner → beat the Grunt, press the poster switch → down the Hideout (spinner mazes, Lift Key, elevator) → Giovanni on B4F gives the Silph Scope.",
+        None),
+    "post_silph_scope_clear_tower": (
+        "Go to Lavender Town, clear Pokemon Tower to rescue Mr. Fuji and get the Poke Flute from him",
+        "quest('pokemon_tower'): the Silph Scope reveals the ghosts, and the Rocket Grunts hold Mr. Fuji on 7F. Then quest('poke_flute'): he gives it to you at his house in Lavender Town.",
+        "E"),
+    "post_flute_heading_south": (
+        "Defeat Koga (Poison type) at Fuchsia City Gym",
+        "The Poke Flute wakes the Snorlax on Route 12 (south of Lavender: quest('snorlax')); then Routes 12-15 to Fuchsia City. (The other one, on Route 16 west of Celadon, opens Cycling Road.) "
+        f"The Gym is in the {_door(FUCHSIA, 'gym')}. Bring Antidotes and Full Heals — Koga uses Toxic and Smokescreen. Ground/Psychic moves are effective.",
+        "S"),
+    "post_koga_need_surf": (
+        "Get HM03 Surf (Safari Zone Secret House) and HM04 Strength (Warden, Fuchsia)",
+        "Call quest('surf') and quest('strength'): they pay the ¥500 entry, walk Safari Zone Center → East → North → West (the areas only connect that way), take the Gold Teeth and HM03 from the Secret "
+        "House, and return the teeth to the Warden in Fuchsia for HM04. Wild Pokémon inside are fought with safari('ball'|'bait'|'rock'|'run').",
+        None),
+    "post_surf_to_saffron_or_cinnabar": (
+        "Go to Saffron City — clear Silph Co. and defeat Sabrina (Psychic type)",
+        "The gate guards want the Tea (quest('tea')). quest('silph_co') clears Silph Co. (11 floors, Giovanni on 11F); that unblocks Sabrina's Gym, in the "
+        f"{_door(SAFFRON, 'gym')}. Use Bug moves (2×) or Dark-type attackers with high SpAtk.",
+        None),
+    "post_sabrina_to_cinnabar": (
+        "Surf to Cinnabar Island and defeat Blaine (Fire type)",
+        "Surf south from Fuchsia (Route 19/20) or from Pallet Town (Route 21). The Gym is locked until you have the Secret Key: quest('pokemon_mansion'). It is in the "
+        f"{_door(CINNABAR, 'gym')}. Use Water moves — any Surf user works fine. After the badge Bill may ask 'Come with me to One Island?' — answer NO (answer_prompt('no')): the Sevii Islands trip is "
+        "not needed for the Elite Four.",
+        "S"),
+    "post_blaine_to_viridian": (
+        "Return to Viridian City and defeat Giovanni (Ground type) at Gym 8",
+        f"Fly, or surf north to Pallet Town and walk on to Viridian City. Giovanni's Gym is in the {_door(VIRIDIAN, 'gym')}; team_report shows his party and the types to hit it with.",
+        "N"),
+    "post_giovanni_to_league": (
+        "Defeat the Elite Four: Lorelei (Ice), Bruno (Fighting), Agatha (Ghost), Lance (Dragon), then Champion Gary",
+        "From Viridian City go west on Route 22, then north on Route 23 (all 8 badges) and through Victory Road (3 floors, needs Strength) to the Indigo Plateau: quest('victory_road'). Train to level "
+        "50–55 first and save before each trainer. team_report shows every opponent's real party, what their attacks are and what to hit them with.",
+        "N"),
+}
+
+# Where a phase's general bearing is wrong: {phase: {outdoor map: bearing}}.
+_WEST_OF_TUNNEL = {LAVENDER: "W", (3, 26): "W", (3, 25): "W", SAFFRON: "W", CELADON: None}
+_LOCAL_BEARING: dict[str, dict[tuple[int, int], str | None]] = {
+    "pre_brock": {PEWTER: None},
+    "post_brock_heading_east": {CERULEAN: None},
+    "post_misty_heading_south": {VERMILION: None},
+    "post_surge_heading_east": {VERMILION: "N", (3, 24): "N", (3, 23): "N", (3, 28): "S", **_WEST_OF_TUNNEL},
+    "post_silph_scope_clear_tower": {LAVENDER: None},
+    "post_flute_heading_south": {FUCHSIA: None, CELADON: None},
+    "post_sabrina_to_cinnabar": {CINNABAR: None},
+    "post_blaine_to_viridian": {VIRIDIAN: None},
+    "post_giovanni_to_league": {VIRIDIAN: "W"},
+}
+
 
 def get_travel_direction(state: GameState, milestones=()) -> str | None:
-    """Return the current compass bearing (N/S/E/W) or None if no clear direction (there is none once the game is cleared)."""
-    if derive_phase(state, milestones) == POST_GAME_PHASE:
+    """Return the current compass bearing (N/S/E/W) or None if no clear direction (none indoors, and none once the game is cleared)."""
+    phase = derive_phase(state, milestones)
+    if phase not in STORY_PATH or infer_building_type(state.map_bank, state.map_id) == "interior":
         return None
-    badges = state.badges
-    matching = [d for (m, _o, _h, d) in STORY_PATH if badges >= m]
-    return matching[-1] if matching else None
+    return _LOCAL_BEARING.get(phase, {}).get((state.map_bank, state.map_id), STORY_PATH[phase][2])
 
 
 # ── Phase derivation ─────────────────────────────────────────────────────────
 # A phase is a short string capturing the current story context.
-# Derived from (badges, milestones) each tick — never persisted.
+# Derived from (badges, milestones) each tick — never persisted. The milestones the cartridge can prove are recorded for the run (LongTermMemory.adopt_proven_milestones),
+# so a phase does not wait for the model to call record_milestone.
 
-def derive_phase(state: GameState, milestones: list[str]) -> str:
+def derive_phase(state: GameState, milestones) -> str:
     b = state.badges
     m = set(milestones)
     if "hall_of_fame" in m:
@@ -267,8 +314,9 @@ def derive_phase(state: GameState, milestones: list[str]) -> str:
         if "got_cut" not in m:
             return "post_surge_need_cut"
         return "post_surge_heading_east"
-    if b == 4:
-        if "got_silph_scope" not in m:
+    koga_left = b == 4 or (b in (5, 6) and "beat_koga" not in m and m & {"beat_sabrina", "beat_blaine"})       # the fifth badge need not be Koga's
+    if koga_left:
+        if "got_silph_scope" not in m and "got_poke_flute" not in m:
             return "post_erika_need_silph_scope"
         if "got_poke_flute" not in m:
             return "post_silph_scope_clear_tower"
@@ -278,6 +326,8 @@ def derive_phase(state: GameState, milestones: list[str]) -> str:
             return "post_koga_need_surf"
         return "post_surf_to_saffron_or_cinnabar"
     if b == 6:
+        if "beat_blaine" in m and "beat_sabrina" not in m:
+            return "post_surf_to_saffron_or_cinnabar"
         return "post_sabrina_to_cinnabar"
     if b == 7:
         return "post_blaine_to_viridian"
@@ -285,25 +335,25 @@ def derive_phase(state: GameState, milestones: list[str]) -> str:
 
 
 # ── Route guide ──────────────────────────────────────────────────────────────
-# Per-map, per-phase step-by-step guidance. Falls back to STORY_PATH hint
+# Per-map, per-phase step-by-step guidance. Falls back to the phase's STORY_PATH entry
 # when no entry exists. Phase-keyed so Pewter says different things before
 # vs. after Brock.
 
 ROUTE_GUIDE: dict[tuple[int, int], dict[str, str]] = {
-    (3, 0): {  # Pallet Town
+    PALLET: {
         "start_choose_starter": "You're home in Pallet. Walk NORTH into the tall grass — Prof. Oak stops you and leads you to his lab. Choose your starter from the three balls on the table (quest('new_game') does it). Your rival will battle you right after.",
         "deliver_oaks_parcel":  "Head NORTH to Route 1, through Viridian City Pokemart. Talk to the clerk to receive Oak's Parcel, then return SOUTH to Pallet and give it to Oak.",
     },
     (3, 19): {  # Route 1
-        "start_choose_starter":  "Go NORTH through grass to Viridian City. Fight wild Pokemon for levels.",
+        "start_choose_starter":  "Go SOUTH to Pallet Town: Prof. Oak has your starter.",
         "deliver_oaks_parcel":   "Continue NORTH to Viridian Pokemart, or SOUTH back to Pallet once you have the Parcel.",
         "pre_brock":             "Continue NORTH to Viridian, then Route 2.",
     },
-    (3, 1): {  # Viridian City
-        "deliver_oaks_parcel":  "Enter the Pokemart (blue roof, central). Talk to the clerk for Oak's Parcel, then head SOUTH to Pallet.",
+    VIRIDIAN: {
+        "deliver_oaks_parcel":  f"Enter the Pokemart (blue roof), in the {_door(VIRIDIAN, 'mart')}. Talk to the clerk for Oak's Parcel, then head SOUTH to Pallet.",
         "pre_brock":            "Heal at the Pokemon Center (red roof). Head NORTH onto Route 2 → Viridian Forest → Pewter City. The Gym here is LOCKED until you have 7 badges.",
-        "post_blaine_to_viridian": "The Gym here is NOW open. It's in the NW — Giovanni uses Ground types, bring Water/Grass/Ice.",
-        "post_giovanni_to_league": "Head NORTH on Route 22 → Route 23 → Victory Road → Indigo Plateau.",
+        "post_blaine_to_viridian": f"The Gym here is NOW open. It's in the {_door(VIRIDIAN, 'gym')} — Giovanni uses Ground types, bring Water/Grass/Ice.",
+        "post_giovanni_to_league": "Head WEST onto Route 22 → NORTH on Route 23 → Victory Road → Indigo Plateau. quest('victory_road') does it.",
     },
     (3, 20): {  # Route 2
         "pre_brock": "Go NORTH. The Viridian Forest entrance is on the west side — enter and navigate north through the maze to reach Pewter City.",
@@ -311,63 +361,63 @@ ROUTE_GUIDE: dict[tuple[int, int], dict[str, str]] = {
     (1, 0): {  # Viridian Forest
         "pre_brock": "Navigate NORTH through the maze. Fight bug trainers for easy XP. Exit at the north gate onto Route 2 north → Pewter.",
     },
-    (3, 2): {  # Pewter City
-        "pre_brock":             "Gym is NORTH-WEST (gray building with spikes). Brock uses Geodude L12 and Onix L14 — Grass, Water and Fighting moves hit both for double. Heal at the Pokemon Center (SE) and stock Potions at the Mart before entering. NOTE: the EAST exit to Route 3 is BLOCKED by a guard until you beat Brock — don't try to leave east yet; beat Brock first.",
-        "post_brock_heading_east": "Exit Pewter EAST through the gate onto Route 3. Mt. Moon is at the east end of Route 3.",
+    PEWTER: {
+        "pre_brock":             f"The Gym (gray building with spikes) is in the {_door(PEWTER, 'gym')}. Brock uses Geodude L12 and Onix L14 — Grass, Water and Fighting moves hit both for double. Heal at the Pokemon Center in the {_door(PEWTER, 'pokecenter')} and stock Potions at the Mart before entering. NOTE: the EAST exit to Route 3 is BLOCKED by a guard until you beat Brock — don't try to leave east yet; beat Brock first.",
+        "post_brock_heading_east": "Exit Pewter EAST onto Route 3. Mt. Moon is past its east end, on Route 4.",
     },
     (3, 21): {  # Route 3
-        "post_brock_heading_east": "Travel EAST. Fight trainers (lots of easy XP here). Pokemon Center at the east end before Mt. Moon. A salesman sells a Magikarp (optional: quest('magikarp')).",
+        "post_brock_heading_east": "Travel EAST (lots of easy XP from the trainers here); the road turns NORTH onto Route 4 at the end, where a Pokemon Center stands beside Mt. Moon.",
     },
     (1, 1): {  # Mt. Moon 1F
-        "post_brock_heading_east": "Navigate through the cave. Staircase down to B1F is in the NW. On B1F/B2F fight Rocket grunts and exit on the far side. Grab Moon Stones if you see them. Exit leads to Route 4 near Cerulean.",
+        "post_brock_heading_east": "go_to('Cerulean City') walks the cave: ladders down to B1F and B2F, past the Rocket grunts, and out onto Route 4's east side. Grab Moon Stones if you see them.",
     },
     (3, 22): {  # Route 4
-        "post_brock_heading_east": "Short route. Go EAST into Cerulean City. Pokemon Center is right at the entrance.",
+        "post_brock_heading_east": f"West side: heal at the Pokemon Center in the {where_is((3, 22), (16, 0))} (a salesman inside sells a Magikarp, optional: quest('magikarp')), then enter Mt. Moon in the {_warp_text((3, 22), (1, 1))}. Out of the cave on the east side: go EAST into Cerulean City.",
     },
-    (3, 3): {  # Cerulean City
-        "post_brock_heading_east": "Gym is in the CENTER (blue roof). Misty's Starmie L21 is dangerous — Grass and Electric moves hit it for double. Heal and stock Super Potions first. There's also a Rocket near the house NW with a TM — talk to the kid afterward for Dig TM.",
-        "post_misty_heading_south": "Exit SOUTH onto Route 5 toward Vermilion City. Underground Path links to Route 6.",
+    CERULEAN: {
+        "post_brock_heading_east": f"The Gym is in the {_door(CERULEAN, 'gym')}. Misty's Starmie L21 is dangerous — Grass and Electric moves hit it for double. Heal and stock Super Potions first. The Pokemon Center is in the {_door(CERULEAN, 'pokecenter')}.",
+        "post_misty_heading_south": "First the S.S. Ticket from Bill, NORTH over Nugget Bridge (quest('ss_ticket')), if you don't have it. Then SOUTH onto Route 5 toward Vermilion City (go_to finds the way through the robbed house; the Rocket behind it has TM28 Dig: quest('dig')).",
     },
     (3, 23): {  # Route 5
-        "post_misty_heading_south": "Go SOUTH. A Day Care is here (optional). Continue SOUTH through the gate to Route 6.",
+        "post_misty_heading_south": f"Saffron's gate is shut for now: take the Underground Path, in the {_warp_text((3, 23), (1, 30))}, to Route 6. A Day Care is here (optional).",
     },
     (3, 24): {  # Route 6
         "post_misty_heading_south": "Continue SOUTH into Vermilion City.",
     },
-    (3, 5): {  # Vermilion City
-        "post_misty_heading_south": "Board the S.S. Anne (dock in SE) — fight through trainers to reach the Captain's cabin, he gives you HM01 Cut. Then challenge Lt. Surge's Gym (center-north). Surge uses Electric (Ground-type Pokémon are immune to it). Solve the trash-can switch puzzle to reach him.",
-        "post_surge_need_cut":     "If you didn't get Cut from S.S. Anne, the ship has left — you're stuck. Cut is needed to progress east via Route 9.",
+    VERMILION: {
+        "post_misty_heading_south": f"Board the S.S. Anne at the dock in the {_warp_text(VERMILION, (1, 4))} with Bill's S.S. Ticket — fight through trainers to the Captain's cabin, he gives you HM01 Cut (quest('cut') does it). Then Lt. Surge's Gym in the {_door(VERMILION, 'gym')}, behind a tree you Cut. Surge uses Electric (Ground-type Pokémon are immune to it). Solve the trash-can switch puzzle to reach him.",
+        "post_surge_need_cut":     f"You still need HM01 Cut: the S.S. Anne waits at the dock in the {_warp_text(VERMILION, (1, 4))} until you have it — quest('cut'). Cut opens Route 9, the way east.",
         "post_surge_heading_east": "Exit NORTH back to Cerulean, then head EAST via Route 9 (a tree blocks the path — use Cut).",
     },
-    (3, 4): {  # Lavender Town
-        "post_surge_heading_east":      "Small town. Pokemon Tower is here but you need the Silph Scope (from Celadon Rocket Hideout) to clear it. Continue WEST on Route 8 → Route 7 → Celadon City for Gym 4.",
-        "post_silph_scope_clear_tower": "Go to the Pokemon Tower (tall building, center). Climb floors fighting ghost Rockets. Mr. Fuji is rescued on 7F — he gives you the Poke Flute.",
+    LAVENDER: {
+        "post_surge_heading_east":      "Small town. Pokemon Tower is here but you need the Silph Scope (from Celadon Rocket Hideout) to clear it. Continue WEST on Route 8 → Underground Path → Route 7 → Celadon City for Gym 4.",
+        "post_silph_scope_clear_tower": f"Go to the Pokemon Tower, in the {where_is(LAVENDER, (1, 88))}. quest('pokemon_tower') climbs it and rescues Mr. Fuji on 7F; then quest('poke_flute') at his house in the {where_is(LAVENDER, (8, 2))}.",
         "post_flute_heading_south":     "Exit SOUTH onto Route 12. A Snorlax blocks the path — use the Poke Flute. Continue SOUTH to Fuchsia via Routes 12-15.",
     },
-    (3, 6): {  # Celadon City
-        "post_surge_heading_east":      "Gym is in the WEST (gray building). Erika uses Grass — Flying/Fire/Ice moves win. Before the Gym, visit Game Corner (north center) to find the Rocket Hideout entrance (talk to the poster-Rocket, press the switch). Clear Rocket Hideout B1F-B4F to get Silph Scope from Giovanni.",
+    CELADON: {
+        "post_surge_heading_east":      f"The Gym is in the {_door(CELADON, 'gym')}, behind a tree you Cut. Erika uses Grass — Flying/Fire/Ice moves win. The Game Corner is in the {where_is(CELADON, (10, 14))}: the Rocket Hideout under it is the next step after the badge.",
         "post_erika_need_silph_scope":  "quest('rocket_hideout') does it: the Game Corner Grunt + poster switch, the hideout's four floors (spinner mazes, Lift Key, elevator) and Giovanni on B4F, who drops the Silph Scope.",
-        "post_silph_scope_clear_tower": "Head EAST via Route 7 → Route 8 → Lavender Town. Use the Silph Scope in Pokemon Tower.",
+        "post_silph_scope_clear_tower": "Head EAST via Route 7 → Underground Path → Route 8 → Lavender Town. Use the Silph Scope in Pokemon Tower.",
     },
-    (3, 10): {  # Saffron City
-        "post_flute_heading_south":        "The city is occupied by Rockets — most buildings are blocked. You need to clear Silph Co. to unlock Sabrina's Gym. But first head to Fuchsia for Surf.",
-        "post_surf_to_saffron_or_cinnabar": "Enter Silph Co. (tall building, center-west). 11 floors, teleporter maze. Fight Gary on 7F, Giovanni on 11F. You get Lapras (free gift). Then challenge Sabrina's Gym (east).",
+    SAFFRON: {
+        "post_flute_heading_south":        "The city is occupied by Rockets — most buildings are blocked. You need to clear Silph Co. to unlock Sabrina's Gym. But first head to Fuchsia for Koga and Surf.",
+        "post_surf_to_saffron_or_cinnabar": f"Enter Silph Co., in the {where_is(SAFFRON, (1, 47))}: quest('silph_co') clears it (11 floors of teleporters, your rival on 7F, then a free Lapras, and Giovanni on 11F). Then challenge Sabrina's Gym in the {_door(SAFFRON, 'gym')}.",
     },
-    (3, 7): {  # Fuchsia City
-        "post_flute_heading_south":        "Gym is in the CENTER-SOUTH (Koga — Poison). Before the Gym, visit the Safari Zone (north entrance) — HM03 Surf is in the Secret House at the far end of the Safari Zone; find the Gold Teeth for the Warden (Fuchsia) to get HM04 Strength.",
-        "post_koga_need_surf":             "quest('surf') (Safari Zone Secret House) and quest('strength') (Gold Teeth → the Warden in Fuchsia). Then Surf south to Cinnabar Island.",
-        "post_surf_to_saffron_or_cinnabar": "Exit SOUTH and SURF down Route 19-20 to Cinnabar Island. Or fly to Saffron and clear Silph Co.",
+    FUCHSIA: {
+        "post_flute_heading_south":        f"The Gym is in the {_door(FUCHSIA, 'gym')} (Koga — Poison). The Safari Zone is in the {where_is(FUCHSIA, (11, 0))}: HM03 Surf is in the Secret House at its far end, and its Gold Teeth get you HM04 Strength from the Warden.",
+        "post_koga_need_surf":             "quest('surf') (Safari Zone Secret House) and quest('strength') (Gold Teeth → the Warden in Fuchsia).",
+        "post_surf_to_saffron_or_cinnabar": "Next is Saffron City: fly or walk there and clear Silph Co. (quest('silph_co')). Cinnabar Island (exit SOUTH and SURF down Route 19-20) can also come first.",
     },
-    (3, 8): {  # Cinnabar Island
-        "post_surf_to_saffron_or_cinnabar": "Gym is in the SE. Blaine uses Fire — bring any Water user (your Surf Pokemon works). You'll need Key from Pokemon Mansion (west building) to enter the Gym — navigate the Mansion to find it.",
-        "post_sabrina_to_cinnabar":         "Same as above: Key from Pokemon Mansion (west), then Gym in SE. Surf users destroy Blaine.",
+    CINNABAR: {
+        "post_surf_to_saffron_or_cinnabar": f"The Gym is in the {_door(CINNABAR, 'gym')}. Blaine uses Fire — bring any Water user (your Surf Pokemon works). It is locked: the Secret Key is in the Pokemon Mansion, in the {where_is(CINNABAR, (1, 59))} — quest('pokemon_mansion').",
+        "post_sabrina_to_cinnabar":         f"The Secret Key from the Pokemon Mansion, in the {where_is(CINNABAR, (1, 59))}, opens the Gym in the {_door(CINNABAR, 'gym')}. quest('pokemon_mansion') gets the Key. Surf users destroy Blaine.",
     },
 }
 
 
 def get_route_guidance(state: GameState, milestones: list[str]) -> str:
     """Return 2-5 line guidance for the current (map, phase). Falls back to
-    STORY_PATH badge-gated hint when no specific entry exists."""
+    the phase's STORY_PATH entry when no specific entry exists."""
     map_key = (state.map_bank, state.map_id)
     phase    = derive_phase(state, milestones)
 
@@ -385,11 +435,9 @@ def get_route_guidance(state: GameState, milestones: list[str]) -> str:
         if phase == POST_GAME_PHASE:
             lines.append(f"Once outside: {POST_GAME_OBJECTIVE}")
             return "\n".join(lines)
-        matching = [(o, h, d) for (m, o, h, d) in STORY_PATH if state.badges >= m]
-        if matching:
-            obj, hint, _d = matching[-1]
-            lines.append(f"Once outside, your objective: {obj}")
-            lines.append(f"Route: {hint}")
+        obj, hint, _d = STORY_PATH[phase]
+        lines.append(f"Once outside, your objective: {obj}")
+        lines.append(f"Route: {hint}")
         return "\n".join(lines)
 
     location = MAP_NAMES.get(map_key, f"unknown area (bank={state.map_bank}, id={state.map_id})")
@@ -401,17 +449,16 @@ def get_route_guidance(state: GameState, milestones: list[str]) -> str:
     if specific:
         lines.append(specific)
     else:
-        badges = state.badges
-        matching = [(o, h, d) for (m, o, h, d) in STORY_PATH if badges >= m]
-        ahead    = [o           for (m, o, _h, _d) in STORY_PATH if m > badges]
-        if matching:
-            obj, hint, direction = matching[-1]
-            lines.append(f"Objective: {obj}")
-            lines.append(f"Route: {hint}")
-            if direction:
-                lines.append(f"Travel direction: {direction} — generally press {DIRECTION_BUTTON[direction]}")
+        obj, hint, _d = STORY_PATH[phase]
+        lines.append(f"Objective: {obj}")
+        lines.append(f"Route: {hint}")
+        direction = get_travel_direction(state, milestones)
+        if direction:
+            lines.append(f"Travel direction: {direction} — generally press {DIRECTION_BUTTON[direction]}")
+        phases = list(STORY_PATH)
+        ahead = phases[phases.index(phase) + 1:]
         if ahead:
-            lines.append(f"After that: {ahead[0]}")
+            lines.append(f"After that: {STORY_PATH[ahead[0]][0]}")
 
     return "\n".join(lines)
 
@@ -429,11 +476,11 @@ BUILDING_TYPE_GUIDE: dict[str, str] = {
 
 # Story-critical interior overrides. Keyed on (map_bank, map_id).
 BUILDING_DETAIL: dict[tuple[int, int], str] = {
-    (1, 47): "Silph Co. 1F: Receptionist at the desk. Take the ELEVATOR or STAIRS up — you need to reach higher floors via teleporter pads. Gary battle is on 7F, Giovanni on 11F. Exit is SOUTH.",
-    (1, 42): "Rocket Hideout B1F: Navigate the rotating-floor puzzle. Stairs down are to the WEST. Goal is B4F where Giovanni drops the Silph Scope.",
-    (1, 45): "Rocket Hideout B4F: Giovanni is here. Defeat him for Silph Scope. Lift key is required — get it on B2F from a grunt.",
-    (1, 88): "Pokemon Tower 1F: Stairs up in NE corner. Need Silph Scope to see ghost enemies. Climb to 7F for Mr. Fuji.",
-    (1, 94): "Pokemon Tower 7F: Defeat the Rocket grunts holding Mr. Fuji. He gives you the Poke Flute after rescue.",
+    (1, 47): f"Silph Co. 1F: the stairs up are in the {_warp_text((1, 47), (1, 48))}, the elevator in the {_warp_text((1, 47), (1, 58))}. quest('silph_co') does the building: the Card Key, your rival on 7F, Giovanni on 11F. Exit is SOUTH.",
+    (1, 42): "Rocket Hideout B1F: quest('rocket_hideout') goes through the spinner floors to the Lift Key, then the elevator to Giovanni on B4F, who drops the Silph Scope.",
+    (1, 45): "Rocket Hideout B4F: Giovanni is here. Defeat him for the Silph Scope. His side is only reached by the elevator, which needs the Lift Key from the Grunt on this floor's west side.",
+    (1, 88): f"Pokemon Tower 1F: the stairs up are in the {_warp_text((1, 88), (1, 89))}. You need the Silph Scope to see the ghosts. Climb to 7F for Mr. Fuji.",
+    (1, 94): "Pokemon Tower 7F: Defeat the Rocket grunts holding Mr. Fuji. He gives you the Poke Flute at his house after the rescue.",
 }
 
 

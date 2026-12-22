@@ -130,7 +130,7 @@ def _episode(monkeypatch, tmp_path, ticks):
         s = seq[min(reads["i"], len(seq) - 1)]
         reads["i"] += 1
         return s
-    ltm = types.SimpleNamespace(data={"badges_earned": 0, "milestones": []}, save=lambda: None, add_town=lambda n: False)
+    ltm = types.SimpleNamespace(data={"badges_earned": 0, "milestones": []}, save=lambda: None, add_town=lambda n: False, adopt_proven_milestones=lambda check: [])
     reader = types.SimpleNamespace(read_state=read_state, diff=lambda a, b: None, read_enemy_lead=lambda: None, read_current_map=lambda: (3, 0), read_party=lambda: [])
     rt = main.AgentRuntime(mgba=types.SimpleNamespace(tick=lambda *a: None, read32=lambda a: 0), reader=reader, client=client, ltm=ltm, stm=ShortTermMemory(),
                            journal=types.SimpleNamespace(), tilemap=types.SimpleNamespace(refresh=lambda: None))

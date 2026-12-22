@@ -135,17 +135,27 @@ class LongTermMemory:
         return {"adopted": adopted, "dropped": dropped}
 
     def add_milestone(self, name: str, note: str = "", source: str = "derived") -> bool:
-        """Record a milestone. `source="model"` marks one the model asserted by hand (record_milestone) so startup can re-check it against the cartridge."""
+        """Record a milestone. `source="model"` marks one the model asserted by hand (record_milestone), `source="game"` one a game flag proved (adopt_proven_milestones), so startup can re-check it against the cartridge."""
         if name in self.data["milestones"]:
             return False
         self.data["milestones"].append(name)
-        if source == "model":
+        if source in ("model", "game"):
             self.data.setdefault("model_milestones", []).append(name)
         self.save()
         return True
 
+    def adopt_proven_milestones(self, check) -> list[str]:
+        """Record every milestone the live game proves (knowledge/milestone_evidence.py) and the journal lacks, so the story phase does not wait for the model to call
+        record_milestone: a run that had Cut but never recorded it was told in Vermilion that it was stuck. Badges are left to the main loop, which celebrates each one."""
+        from knowledge.milestone_evidence import EVIDENCE
+        added = [ms for ms, specs in EVIDENCE.items()
+                 if ms not in self.data["milestones"] and specs[0][0] != "badge" and any(check(s) for s in specs)]
+        for ms in added:
+            self.add_milestone(ms, "from the game", source="game")
+        return added
+
     def reconcile_model_milestones(self, check) -> list[str]:
-        """Drop the milestones the model recorded by hand that the loaded cartridge contradicts (an older save, a wrong claim). `check(spec) -> bool` is the
+        """Drop the milestones recorded by hand or from the live game that the loaded cartridge contradicts (an older save, a wrong claim). `check(spec) -> bool` is the
         story chain's done-check; milestones with no RAM evidence are kept. Returns what was dropped."""
         from knowledge.milestone_evidence import verify
         dropped = []

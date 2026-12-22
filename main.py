@@ -419,7 +419,7 @@ def build_runtime(*, start_save: str = START_FROM_SAVE,
     from agent.story import make_done_check
     _contradicted = ltm.reconcile_model_milestones(make_done_check(reader, ltm))
     if _contradicted:
-        say(f"[yellow]Dropped milestones recorded by hand that this save does not confirm: {', '.join(_contradicted)}[/]")
+        say(f"[yellow]Dropped milestones that this save does not confirm: {', '.join(_contradicted)}[/]")
     if _sync["adopted"]:
         say(f"[yellow]Adopted from the save into LTM: {', '.join(_sync['adopted'])}[/]")
 
@@ -895,6 +895,8 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
                 continue
 
             # ── LLM decision step ────────────────────────────────────────────
+            from agent.story import make_done_check
+            ltm.adopt_proven_milestones(make_done_check(reader, ltm))       # before the prompt: its story phase reads them
             client.set_system(build_system_prompt(ltm, journal, state,
                                                    current_enemy=run.current_enemy,
                                                    nuzlocke=rules_text(nz.options) if nz else "",
