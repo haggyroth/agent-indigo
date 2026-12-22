@@ -15,7 +15,7 @@ def client(ptr, lms=1, cb2=None, offered=141):
     c = AgentClient.__new__(AgentClient)
     mem = {Addr.LEARN_MOVE_STATE: lms, Addr.GMAIN_CALLBACK2: Addr.CB2_BATTLE if cb2 is None else cb2, Addr.BATTLE_SCRIPT_PTR: ptr, Addr.MOVE_TO_LEARN: offered}
     c.mgba = NS(read8=lambda a: mem[a], read16=lambda a: mem[a], read32=lambda a: mem[a], tap=lambda b: None, tick=lambda n=1: None, hold=lambda b, n: None)
-    c.reader = NS(read_party=lambda: [NS(species_id=48, level=24, move_ids=[193, 48, 93, 77], move_names=["Foresight", "Supersonic", "Confusion", "Poison Powder"])])
+    c.reader = NS(read_exp_getter=lambda: 0, read_party=lambda: [NS(species_id=48, level=24, move_ids=[193, 48, 93, 77], move_names=["Foresight", "Supersonic", "Confusion", "Poison Powder"])])
     c._wait_idle = lambda: None
     return c, mem
 

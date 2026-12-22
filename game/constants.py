@@ -97,12 +97,17 @@ class Addr:
     B_OUTCOME_MON_FLED = 6   # the wild Pokémon ran away
     B_OUTCOME_CAUGHT   = 7
     B_OUTCOME_MON_TELEPORTED = 8
-    # gMoveToLearn (u16) — the move the game is offering the lead on a level-up, set
+    # gMoveToLearn (u16) — the move the game is offering on a level-up (to the party member in EXP_GETTER, not always the lead), set
     # while the "Delete a move to make room?" prompt is up. Derived + verified live
     # (=77 Poison Powder at Bulbasaur's L15 prompt). Stale between prompts (holds the
     # last learned move), so treat it as a real prompt only when it's a valid move id
-    # the lead does NOT already know. 0 handling is caller-side.
+    # that Pokémon does NOT already know. 0 handling is caller-side.
     MOVE_TO_LEARN      = 0x02024022
+    # gBattleStruct (pointer; NULL outside a battle) → expGetterMonId (u8): the gPlayerParty index of the Pokémon being given Exp, so the one that levelled and is
+    # offered MOVE_TO_LEARN. 0 at battle start, walks the party after each KO, PARTY_SIZE (6) once everyone has had theirs. Verified live: 1 for the whole prompt of a
+    # switched-in slot-2 Pikachu, then 6.
+    BATTLE_STRUCT_PTR  = 0x02023FE8
+    EXP_GETTER_OFFSET  = 0x10
     # gBattleScripting.learnMoveState (u8) — the level-up move-learn state machine.
     # Derived + verified live: 0 in a normal battle; 1 ("Delete a move?" box, waiting
     # for input) → 2 (YES chosen, opening summary) → 3 (forget summary) → 4 (exit).

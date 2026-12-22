@@ -20,6 +20,7 @@ class _Lead:
 class _Reader:
     def __init__(self, level=15): self._level = level
     def read_party(self): return [_Lead(self._level)]
+    def read_exp_getter(self): return 0
     def detect_context(self):
         from game.state import GameContext
         return GameContext.IN_BATTLE
@@ -40,6 +41,8 @@ def _client(level=15):
         c.drives += 1
         return "declined Sleep Powder"
     c._drive_pending_learn = _drive
+    c._move_to_learn = lambda: c._offered_move()       # the raw value the game holds
+    c._learn_prompt_running = lambda: False
     return c
 
 

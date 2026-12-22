@@ -1,6 +1,8 @@
 """Regressions found in watched runs, replayed on the real ROM (see tests/live/README.md)."""
 import json
 
+import pytest
+
 from game.constants import Addr
 from game.state import GameContext
 
@@ -339,6 +341,71 @@ def test_level_up_prompt_can_forget_any_slot(live):
         live.m.tick(10)
         assert live.c._accept_forget_slot(slot)
         assert live.r.read_party()[0].move_names == expect
+
+
+def _pikachu_about_to_level(live, slot, **kw):
+    """Stage: a L10 Pikachu one Exp short of L11, where it is offered Quick Attack (98); the policy puts it over Growl, never over Thunderbolt."""
+    from knowledge.growth import exp_for_level
+    from knowledge.growth_data import GROWTH_RATE
+    live.patch_mon(slot, moves=[85, 45, 39, 86], pps=[15, 20, 20, 20], level=10, exp=exp_for_level(GROWTH_RATE.get(25, 0), 11) - 1, species=25, **kw)
+
+
+def _knock_out_the_wild_one(live, move):
+    out = ""
+    for _ in range(6):                       # a move can miss
+        if live.r.detect_context() != GameContext.IN_BATTLE:
+            break
+        live.set_foe_hp(1)
+        out += live.c._use_move(move)
+    live.c._advance_to_control(tries=30)
+    return out
+
+
+@pytest.mark.parametrize("lead_moves", [[33, 22, 75, 45], [45, 22, 75, 33], [33, 45, 0, 0]], ids=["lead_weakest_last", "lead_weakest_first", "lead_has_two_moves"])
+def test_a_switched_in_pokemons_new_move_is_judged_by_its_own_moves(live, lead_moves):
+    """The driver read the LEAD's moves for every prompt: with [Growl, …] in front, a switched-in Pikachu lost Thunderbolt (its slot 1) for Quick Attack; with a two-move lead the
+    prompt was not seen at all and the A presses meant for text answered it."""
+    live.load("threemon")
+    live.patch_mon(0, moves=lead_moves, pps=[20 if mv else 0 for mv in lead_moves])
+    _pikachu_about_to_level(live, 1)
+    live.boost_party(hp=120, stat=60)
+    lead = live.r.read_party()[0].move_names
+    assert live.wild_battle()
+    live.c._advance_dialog()
+    live.c._switch_pokemon("2")
+    live.c._advance_dialog()
+    out = _knock_out_the_wild_one(live, "Thunderbolt")
+    party = live.r.read_party()
+    assert party[1].level == 11 and party[1].move_names == ["Thunderbolt", "Quick Attack", "Tail Whip", "Thunder Wave"], (out, party[1].move_names)
+    assert "learned Quick Attack (forgot Growl)" in out and party[0].move_names == lead, out
+
+
+def test_an_exp_share_holder_on_the_bench_learns_by_its_own_moves(live):
+    live.load("threemon")
+    live.patch_mon(0, moves=[45, 22, 75, 33], pps=[20] * 4)
+    _pikachu_about_to_level(live, 1, item=182)                  # Exp. Share: it levels without ever being sent out
+    live.boost_party(hp=120, stat=60)
+    assert live.wild_battle()
+    live.c._advance_dialog()
+    out = _knock_out_the_wild_one(live, "Vine Whip")
+    party = live.r.read_party()
+    assert party[1].level == 11 and party[1].move_names == ["Thunderbolt", "Quick Attack", "Tail Whip", "Thunder Wave"], (out, party[1].move_names)
+    assert party[0].move_names == ["Growl", "Vine Whip", "Razor Leaf", "Tackle"], out
+
+
+def test_two_pokemon_offered_the_same_move_after_one_ko_each_get_their_own_answer(live):
+    """Same move id twice in a row: the second offer must not be taken for the first one lingering."""
+    live.load("threemon")
+    _pikachu_about_to_level(live, 0)
+    _pikachu_about_to_level(live, 1, item=182)
+    live.patch_mon(1, moves=[85, 86, 45, 39], pps=[15, 20, 20, 20])                                    # its Growl is in another slot
+    live.boost_party(hp=120, stat=60)
+    assert live.wild_battle()
+    live.c._advance_dialog()
+    out = _knock_out_the_wild_one(live, "Thunderbolt")
+    party = live.r.read_party()
+    assert party[0].move_names == ["Thunderbolt", "Quick Attack", "Tail Whip", "Thunder Wave"], (out, party[0].move_names)
+    assert party[1].move_names == ["Thunderbolt", "Thunder Wave", "Quick Attack", "Tail Whip"], (out, party[1].move_names)
 
 
 def test_balance_training_keeps_the_ace_from_stealing_xp(live, monkeypatch):
