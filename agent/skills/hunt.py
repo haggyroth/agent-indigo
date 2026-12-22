@@ -146,7 +146,9 @@ class HuntMixin:
         elif foe and self._completion_run() and self.reader.read_dex_owned(foe.species_id) is False:
             lead = f"A wild {found} (L{level}) appeared — not {name}, but it is not in your Pokédex: catch() it or flee_battle()."
         if lead is None:
-            self._flee_battle()
+            fled = self._flee_battle()
+            if fled.startswith(self.FLEE_FAINTED):
+                return f"Tried to run from a wild {found} (L{level}). {fled} When the battle is over, call {call} again."
             if self.reader.detect_context() != GameContext.IN_BATTLE:
                 self._hunt_fled += 1
                 return None

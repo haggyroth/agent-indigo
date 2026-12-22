@@ -257,3 +257,39 @@ def test_flee_runs_from_the_later_turn_action_menu():
     c, f = _menu_client(Addr.CTRL_CHOOSE_ACTION_ALT)
     assert "Got away" in c._flee_battle()
     assert ("write", Addr.ACTION_CURSOR, Addr.ACTION_RUN) in f.acts
+
+
+# ── "not on the battle screen" is not the same as "got away" ─────────────────────────────────
+def _left_client(monkeypatch, forced=False, outcome=0, ctx=GameContext.IN_MENU):
+    import game.menu
+    monkeypatch.setattr(game.menu, "forced_party_screen", lambda m, r: forced)
+    monkeypatch.setattr(game.menu, "_healthy_roster", lambda r: "Pikachu (slot 2)")
+    c, f = _menu_client(Addr.CTRL_CHOOSE_ACTION)
+    f.ctx = ctx
+    f.read8 = lambda a: outcome
+    c._advance_to_control = lambda tries=0: None
+    return c
+
+
+def test_a_faint_during_the_escape_is_not_an_escape(monkeypatch):
+    out = _left_client(monkeypatch, forced=True)._left_battle_screen()
+    assert "Got away" not in out and "did NOT escape" in out and "switch_pokemon" in out and "Pikachu" in out
+
+
+def test_a_blackout_during_the_escape_is_not_an_escape(monkeypatch):
+    out = _left_client(monkeypatch, outcome=Addr.B_OUTCOME_LOST)._left_battle_screen()
+    assert "Got away" not in out and "blacked out" in out
+
+
+def test_a_fade_says_nothing_yet_and_a_run_outcome_is_an_escape(monkeypatch):
+    assert _left_client(monkeypatch)._left_battle_screen() == ""
+    assert "Got away" in _left_client(monkeypatch, outcome=Addr.B_OUTCOME_RAN)._left_battle_screen()
+
+
+def test_travel_hands_the_forced_replacement_back_instead_of_walking_on(monkeypatch):
+    c = _wild_client()
+    c._flee_battle = lambda: f"{AgentClient.FLEE_FAINTED} — the game is forcing a replacement. Call switch_pokemon('<name or slot>')."
+    c._auto_fight = lambda: pytest.fail("the replacement is the model's choice")
+    c.reader.ctx = GameContext.IN_BATTLE
+    msg = c._handle_travel_battle("Pokemon Center", mode="flee")
+    assert msg and "switch_pokemon" in msg and "go_to('Pokemon Center')" in msg

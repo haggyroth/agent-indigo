@@ -15,6 +15,7 @@ from agent.skills.base import log_once
 from agent.skills.newgame import env_chosen, env_defaults
 from config import IV_PEEK_BEFORE_CATCH
 from game.constants import Addr  # noqa: F401  (kept for callers that patch it)
+from game.memory_reader import active_slot
 from game.menu import MenuDriver
 from game.pathfinding import door_centers
 from game.state import GameContext
@@ -121,8 +122,8 @@ def _lead_line(t: Tick) -> list[str]:
     lead = t.state.party[0]
     word = "Lead"
     if t.in_battle:       # after a switch party[0] is NOT the one fighting: name the ACTIVE battler (a fainted lead read as "healthy")
-        active = _safe("active", t.reader.read_active_battle_species, 0)
-        lead, word = next((p for p in t.state.party if p.species_id == active), lead), "Active"
+        at = _safe("active", lambda: active_slot(t.reader, t.state.party), None)
+        lead, word = t.state.party[at] if at is not None else lead, "Active"
     state = "FAINTED" if lead.current_hp <= 0 else lead.status
     out = [f"{word}: {lead.species_name or '?'} L{lead.level} HP={lead.current_hp}/{lead.max_hp} ({state})"]
     if not t.in_battle and lead.max_hp and lead.hp_percent < 0.40 and t.overworld:       # proactive heal nudge
@@ -490,7 +491,7 @@ def _forced_switch(t: Tick) -> list[str]:
            f"pressing A does nothing useful — call switch_pokemon('<name or slot>') NOW. Healthy: {_healthy_roster(r)}."]
     enemy = _safe("forced_enemy", r.read_enemy_lead, None)
     if enemy and enemy.max_hp:
-        line = roster(t.state.party, r.read_active_battle_species(), foe=_foe_info(t, enemy))
+        line = roster(t.state.party, r.read_active_battle_species(), active_i=active_slot(r, t.state.party), foe=_foe_info(t, enemy))
         if line:
             out.append(line)
     return out
@@ -504,7 +505,8 @@ def _battle(t: Tick) -> list[str]:
         return _safari_battle(t)
     out = []
     active = r.read_active_battle_species()
-    me = next((p for p in party if p.species_id == active), party[0])      # the ACTIVE battler, not necessarily slot 1
+    at = active_slot(r, party)
+    me = party[at or 0]      # the ACTIVE battler, not necessarily slot 1
     _ids, a_names, a_pp, d_slot, d_turns = r.read_active_battle_usable_pp()
     if any(a_names):
         move_names, pp_view = list(a_names), a_pp
@@ -515,7 +517,7 @@ def _battle(t: Tick) -> list[str]:
     if enemy and enemy.max_hp and not enemy.current_hp:
         return _foe_down(t, enemy, active)      # no best move, matchup or catch advice against a Pokémon that is already out
     backups = [f"{p.species_name} (slot {i + 1})" for i, p in enumerate(party)
-               if p.species_id != active and healthy_enough(p, 0.3) and can_attack(p)]
+               if i != at and healthy_enough(p, 0.3) and can_attack(p)]
     vol = _safe("volatiles", lambda: r.read_battle_volatiles(0), {})
     trapped = bool(vol.get("wrapped") or vol.get("escape_prevention"))      # the game refuses switch AND run: advice to do either only makes the model try (a watched run failed 6 switches)
     hint = ("Teammates that can still attack: " + ", ".join(backups) + " — switch_pokemon to one.") if backups and not trapped else ""
@@ -529,8 +531,8 @@ def _battle(t: Tick) -> list[str]:
     if enemy and enemy.max_hp:           # who is down, who is up, and who matches up well against THIS foe
         foe = _foe_info(t, enemy)
         heals = _safe("heals", lambda: [HEAL_HP[i] for i, q in r.read_items_pocket() if q and i in HEAL_HP], [])
-        for line in (roster(party, active, foe=foe), "" if trapped else better_matchup(party, active, foe=foe),
-                     low_hp_advice(party, active, foe, heals, wild=not run.battle_is_trainer, trapped=trapped)):
+        for line in (roster(party, active, foe=foe, active_i=at), "" if trapped else better_matchup(party, active, foe=foe, active_i=at),
+                     low_hp_advice(party, active, foe, heals, wild=not run.battle_is_trainer, trapped=trapped, active_i=at)):
             if line:
                 out.append(line)
     cure = _safe("status_cure", lambda: cure_hint(me.nickname or me.species_name or "Your lead", me.status, dict(r.read_items_pocket()), me.hp_percent), "")
@@ -545,7 +547,7 @@ def _battle(t: Tick) -> list[str]:
             out.append(f"Foe IVs (peek enabled): {q.summary()}")
     session = t.grind or {}
     ace_goal = int(session.get("target") or 0) if session and not session.get("balance") else 0        # grind(<level>) trains the best Pokémon: never also nudge the laggard
-    xp = _safe("xp_share", lambda: xp_share_hint(party, active, enemy.level if enemy and enemy.max_hp else 0, ace_goal), "")
+    xp = _safe("xp_share", lambda: xp_share_hint(party, active, enemy.level if enemy and enemy.max_hp else 0, ace_goal, active_i=at), "")
     if xp:
         out.append(xp)
     out.extend(_volatiles(vol))
@@ -595,7 +597,7 @@ def _foe_down(t: Tick, enemy, active: int) -> list[str]:
         foe = Foe(nxt.species_name or "", nxt.level or 0, types)
     out.append("Call advance_dialog() to go on to the next Pokémon or the end of the battle (if the game is offering a change of Pokémon, "
                "switch_pokemon('<name>') takes it for free).")
-    line = _safe("foe_down_roster", lambda: roster(party, active, foe=foe), "") if foe else ""
+    line = _safe("foe_down_roster", lambda: roster(party, active, foe=foe, active_i=active_slot(t.reader, party)), "") if foe else ""
     if line:
         out.append(line)
     return out

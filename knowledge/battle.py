@@ -280,7 +280,7 @@ def battle_idle_nudge(action_history: list[str], best_move: str | None, limit: i
             f"switch_pokemon). Do not press A or wait_frames.")
 
 
-def xp_share_hint(party, active_species: int, foe_level: int = 0, grind_target: int = 0) -> str:
+def xp_share_hint(party, active_species: int, foe_level: int = 0, grind_target: int = 0, active_i: int | None = None) -> str:
     """One line for model-driven battles: how to get XP into a lagging teammate. Gen III splits a kill's XP
     between every Pokémon that was on the field while the foe was out, so a weak mon that STARTS the fight and is
     switched out on turn one still shares the XP — without taking a hit. '' when the team is balanced.
@@ -294,7 +294,7 @@ def xp_share_hint(party, active_species: int, foe_level: int = 0, grind_target: 
         if ace is None or party[ace].level >= grind_target:
             return ""
         best = party[ace]
-        if best.species_id == active_species:
+        if (ace == active_i if active_i is not None else best.species_id == active_species):
             return (f"GRIND: grind({grind_target}) is raising {best.species_name} (L{best.level}, your best) — keep it fighting; "
                     "a weaker lead takes the XP away from the goal.")
         return (f"GRIND: grind({grind_target}) is raising {best.species_name} (L{best.level}, your best) — switch_pokemon('{best.species_name}') "
@@ -303,7 +303,7 @@ def xp_share_hint(party, active_species: int, foe_level: int = 0, grind_target: 
     if not lag:
         return ""
     top = max(p.level for p in party)
-    idx = next((i for i, p in enumerate(party) if p.species_id == active_species), None)
+    idx = active_i if active_i is not None else next((i for i, p in enumerate(party) if p.species_id == active_species), None)
     if idx is not None and any(i == idx for i, _ in lag):
         fin = pick_finisher(party, idx, foe_level)
         if fin is None:
@@ -329,10 +329,11 @@ def _next_foe_note(party, me, next_foe) -> str:
     types = "/".join(_type_label(t) for t in foe.types)
     knows = f"; knows {', '.join(foe.moves)}" if foe.moves else ""
     out = f" NEXT FOE: the trainer has already chosen {foe.name.title()} (L{foe.level}{f', {types}' if types else ''}{knows})."
-    line = roster(party, me.species_id, foe=foe)
+    at = next((i for i, p in enumerate(party) if p is me), None)
+    line = roster(party, me.species_id, foe=foe, active_i=at)
     if line:
         out += " " + line + "."
-    better = better_matchup(party, me.species_id, foe=foe)
+    better = better_matchup(party, me.species_id, foe=foe, active_i=at)
     return out + (" " + better if better else "")
 
 

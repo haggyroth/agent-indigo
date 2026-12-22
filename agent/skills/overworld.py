@@ -4,6 +4,7 @@ battles, and pick up item balls. See agent.lm_studio_client.AgentClient
 
 from agent.skills.base import log_once
 from agent.skills.nav import FLAG_SYS_ON_CYCLING_ROAD
+from game.memory_reader import active_slot
 from game.state import GameContext
 from knowledge import sweeps
 from knowledge.game_corner_data import COIN_CASE
@@ -1238,12 +1239,12 @@ class OverworldMixin:
             party = self.reader.read_party()
             t = find(party, trainee_sig)
             foe = self.reader.read_enemy_lead()
-            active = self.reader.read_active_battle_species()
+            active = active_slot(self.reader, party)
             tm = party[t] if t is not None else None
             if tm is not None and tm.current_hp > 0 and tm.max_hp and not plan["tagged"]:
                 foe_lv = foe.level if foe and foe.max_hp and foe.level else tm.level
                 frac = tm.current_hp / tm.max_hp
-                if active != tm.species_id:                       # the trainee is on the bench
+                if active != t:                       # the trainee is on the bench
                     if not plan["tried_in"]:
                         plan["tried_in"] = True
                         if frac >= 0.7 and foe_lv <= tm.level + 10:
@@ -1299,7 +1300,9 @@ class OverworldMixin:
                 if self._protected_wild():
                     return f"A wild Pokémon appeared while healing ({why}). {self.nuzlocke.line(self.reader.read_party(), True)}. Decide (catch or flee_battle), then call heal() / grind() again."
                 if not (self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER):
-                    self._flee_battle()
+                    fled = self._flee_battle()
+                    if fled.startswith(self.FLEE_FAINTED):
+                        return f"A wild battle was met while healing ({why}). {fled} When it is over, call heal() / grind() again."
                 if self.reader.detect_context() == GameContext.IN_BATTLE:
                     self._auto_fight()
                     if why_back := self._hand_back_reason():
@@ -1556,8 +1559,8 @@ class OverworldMixin:
             pass
         lead = party[0] if party else None
         try:
-            active_id = self.reader.read_active_battle_species()
-            lead = next((p for p in party if p.species_id == active_id), lead)
+            at = active_slot(self.reader, party)
+            lead = party[at] if at is not None else lead
         except Exception:
             log_once("overworld._grind_yield.active", "overworld._grind_yield: tolerated failure (continuing with a default)")
         lead_name = (lead.nickname or lead.species_name) if lead else "your lead"
@@ -1808,8 +1811,7 @@ class OverworldMixin:
             foe = self.reader.read_enemy_lead()
             if not foe or not foe.species_id or not foe.max_hp or (foe.species_name or "").startswith("#"):
                 return False
-            active = self.reader.read_active_battle_species()
-            mine = next((p for p in party if p.species_id == active), party[0])
+            mine = party[active_slot(self.reader, party) or 0]
             if foe.level > mine.level + self._GRIND_AUTO_MARGIN or getattr(foe, "is_shiny", False):       # a shiny is never autopiloted: it is caught, not beaten
                 return False
             if run["catch"] and self._ball_count() > 0:

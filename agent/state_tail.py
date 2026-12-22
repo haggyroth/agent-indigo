@@ -22,8 +22,9 @@ def _signature_and_text(reader) -> tuple[tuple, str]:
     lead = party[0] if party else None
     foe = None
     if ctx == "IN_BATTLE":
-        active = reader.read_active_battle_species()
-        lead = next((p for p in party if p.species_id == active), lead)       # after a switch party[0] is not the one fighting
+        from game.memory_reader import active_slot
+        at = active_slot(reader, party)
+        lead = party[at] if at is not None else lead       # after a switch party[0] is not the one fighting
         foe = reader.read_enemy_lead()
     parts = [ctx, f"{where} ({s.player_x},{s.player_y})"]
     sig: tuple = (ctx, s.map_bank, s.map_id, s.player_x, s.player_y)

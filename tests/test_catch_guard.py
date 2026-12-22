@@ -77,7 +77,7 @@ def _battle(hp=15, owned=False, balls=10, flags=0, thrown=0, species=145):
     c.mgba = SimpleNamespace(read32=lambda a: flags if a == Addr.BATTLE_TYPE_FLAGS else 0)
     c.reader = SimpleNamespace(read_enemy_lead=lambda: lead, read_current_map=lambda: (1, 95), read_dex_owned=lambda s: owned,
                                read_bag=lambda: {2: balls} if balls else {}, read_party=lambda: [], detect_context=lambda: GameContext.IN_BATTLE,
-                               read_battler=lambda i: dict(theirs if i else mine))
+                               read_battler=lambda i: dict(theirs if i else mine), read_active_battle_species=lambda: 40)
     c._wild_shiny = lambda: None
     c._battle_types = lambda: (("NOR",), ("ELE", "FLY"))
     c._battle_trapped = lambda: False

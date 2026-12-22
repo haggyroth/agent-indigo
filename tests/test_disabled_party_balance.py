@@ -149,7 +149,7 @@ def _display_client(party, order, active):
         def read16(self, a): return active if a == Addr.BATTLE_MON0_SPECIES else 0
     c = AgentClient.__new__(AgentClient)
     c.mgba = _M()
-    c.reader = SimpleNamespace(read_party=lambda: party)
+    c.reader = SimpleNamespace(read_party=lambda: party, read_active_battle_species=lambda: active)
     return c
 
 
