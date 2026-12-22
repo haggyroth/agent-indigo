@@ -940,8 +940,8 @@ class OverworldMixin:
             log_once("overworld._warp_tiles", "overworld._warp_tiles: tolerated failure (continuing with a default)")
             return set()
 
-    def _reachable_tiles(self) -> set | None:
-        """Tiles the player can walk to from here on this map (flood fill over the passable grid; a Cut tree counts as
+    def _reachable_tiles(self, seeds=None) -> set | None:
+        """Tiles the player can walk to from here (or from the `seeds` tiles) on this map (flood fill over the passable grid; a Cut tree counts as
         open only when the party can Cut — walk_to then cuts it). None when the grid is unavailable."""
         self.tilemap.refresh()
         grid, w, h = self.tilemap.passable_grid(surf=self._surfing())
@@ -949,8 +949,8 @@ class OverworldMixin:
             return None
         trees = self._cut_tree_tiles(w, h)
         shut = set() if self._can_use_cut() else trees        # NPCs move and can be engaged: only an uncuttable tree seals grass
-        start = tuple(self.reader.read_player_pos())
-        seen, todo = {start}, [start]
+        seen = set(seeds) if seeds is not None else {tuple(self.reader.read_player_pos())}
+        todo = list(seen)
         while todo:
             x, y = todo.pop()
             for name, dx, dy in (("Right", 1, 0), ("Left", -1, 0), ("Down", 0, 1), ("Up", 0, -1)):
@@ -1005,6 +1005,41 @@ class OverworldMixin:
         px, py = self.reader.read_player_pos()
         return min(tiles, key=lambda t: abs(t[0] - px) + abs(t[1] - py))
 
+    def _reach_grass_part(self) -> bool:
+        """When none of this route's grass can be walked to from here but another PART of it leads there, travel to that part. Route 5's grass is a fenced strip hopped down into from the
+        north: coming out of the Underground Path onto the side lane, "arrived at Route 5" left grind with nothing in reach — the way in is up through Cerulean City and back.
+        True = grass is in reach now."""
+        from knowledge.map_graph import GRASS_MAPS, node_for, region_at, route_to
+        from knowledge.map_regions import REGION_GRIDS
+        here = tuple(self.reader.read_current_map())
+        rows = REGION_GRIDS.get(here)
+        if rows is None or here not in GRASS_MAPS or self._failed_grass.get(here, 0) >= 2:
+            return False
+        if self._nearest_grass() is not None:
+            return False
+        grass = set(self._grind_tiles())
+        px, py = self.reader.read_player_pos()
+        mine = region_at(here, px, py)
+        ways = []
+        for tag in sorted({c for row in rows for c in row if c != "#"} - {mine}):
+            seeds = [(x, y) for y, row in enumerate(rows) for x, c in enumerate(row) if c == tag]
+            if not grass & (self._reachable_tiles(seeds) or set()):
+                continue
+            route = route_to(node_for(*here, px, py), (*here, tag))
+            if route and not self._grass_route_gated(here, (*here, tag)):
+                ways.append((len(route), tag))
+        if not ways:
+            return False
+        dest = f"map:{here[0]},{here[1]},{min(ways)[1]}"
+        for _ in range(3):                            # go_to stops early for a battle or a text box: call it again
+            out = self._go_to(dest, mode="flee")
+            if tuple(self.reader.read_current_map()) == here and self._nearest_grass() is not None:
+                return True
+            if out.startswith(("Blocked", "Arrived")) or "gated" in out or "Lost " in out:
+                break
+        self._failed_grass[here] = self._failed_grass.get(here, 0) + 1
+        return False
+
     def _grind_objective(self):
         """The map of the next goal the grind should stay near — the city of the next gym still owed — or None once all eight are won."""
         from knowledge.leafgreen_data import GYMS
@@ -1037,8 +1072,8 @@ class OverworldMixin:
                     self._fly_to("Viridian")
             except Exception:
                 log_once("overworld._relocate_to_grass.fly", "overworld._relocate_to_grass: fly-out failed (walking instead)")
-        bank, mid = self.reader.read_current_map()
         self._gate_why = ""                                 # only the reasons from THIS search may be told to the model
+        bank, mid = self.reader.read_current_map()
         # Routes whose way in already beat us twice are off the list for the whole session.
         losses = self._trainer_losses
         best = max((p.level for p in self.reader.read_party()), default=0)
@@ -1056,7 +1091,7 @@ class OverworldMixin:
                 avoid.add(found[0])
                 found = None
             if found is None:
-                return False
+                return self._reach_grass_part()             # nowhere else to go: this route may still have grass by another way in
             goal_map = found[0]
             if goal_map == (bank, mid):
                 return self._nearest_grass() is not None
@@ -1087,11 +1122,12 @@ class OverworldMixin:
                 avoid.add(goal_map)
                 bank, mid = self.reader.read_current_map()
                 continue
-            if self.reader.read_current_map() == goal_map and self._nearest_grass() is not None:
+            failures = self._failed_grass.get(goal_map, 0)
+            if self.reader.read_current_map() == goal_map and (self._nearest_grass() is not None or self._reach_grass_part()):
                 return True
-            self._failed_grass[goal_map] = self._failed_grass.get(goal_map, 0) + 1     # a watched run spent 100 min x 14 grind() calls walking toward Route 21 (open water)
+            self._failed_grass[goal_map] = failures + 1     # a watched run spent 100 min x 14 grind() calls walking toward Route 21 (open water)
             avoid.add(goal_map)
-        return False
+        return self._reach_grass_part()
 
     def _add_gate_why(self, why: str) -> None:
         """Remember one more reason a grass route was skipped (up to three, each once) for _why_no_grass."""
