@@ -309,3 +309,13 @@ def test_route_21_is_gated_behind_surf():
     from knowledge.map_graph import route_to
     unmet = unmet_gates(route_to((3, 0), (3, 39)), lambda req: False)
     assert unmet and unmet[0][1].value == "Surf"
+
+
+def test_grind_hands_back_an_automatic_fight_that_stopped_short():
+    world = FakeWorld([mon(10, 1), mon(30, 2)], ctx=GameContext.IN_BATTLE)
+    c = grind_client(world)
+    c._hand_back_reason = lambda: "Automatic fighting stopped: accuracy is badly lowered."
+    c._battle_settle = lambda tries=0: ""
+    c._auto_fight = c._train_fight = lambda *a: pytest.fail("fought on")
+    out = c._grind(0, True, 5)
+    assert out.startswith("Automatic fighting stopped") and "when it is over call grind()" in out, out

@@ -15,6 +15,10 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 - **`go_to` uses a Repel for long walks.** When the walk left after any flight is long and crosses routes whose wild Pokémon are all below the lead's level, the best Repel in the Bag is used (a completionist run keeps the grass open while something on the way is uncaught). Only the model's own trips do this; `grind`, `quest('hunt …')` and `quest('roamer')` walk a running Repel off before they look for encounters.
 - **`shop()` stocks Max Repels and more Ultra Balls.** Max Repels (up to 10) come from what the rest of the list leaves over. Ultra Balls get a higher par where they are sold, much higher once the League is beaten, and the late Hyper Potion trip goes to Cinnabar when it can Fly there, because Saffron sells no Ultra Balls.
 
+### Changed
+
+- **Automatic fighting hands a battle back when accuracy is badly lowered** (three stages or more: Sand Attack, Smokescreen, Flash). It used to carry on missing: `grind` kept a 4 HP Jigglypuff at accuracy −6 using Rollout until the watchdog stopped it. The model now gets the battle, to switch (which restores accuracy) or flee.
+
 ### Fixed
 
 - **Travel no longer gets stuck behind a smashed rock or cut tree.** The region tables left a pocket with no door of its own unlabelled, so from inside one the router took every ladder of the floor to be in reach and aimed for one it could not walk to (Cerulean Cave 2F at (9,14): "No walkable path to (13,4)", on every retry). `tools/gen_regions.py` now gives such a pocket the region it opens into; eleven maps gain labels.
