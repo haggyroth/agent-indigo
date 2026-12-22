@@ -1016,9 +1016,8 @@ class NavMixin:
                         f"revive any fainted mon), then go_to({target_name!r}) again.")
             if self.reader.detect_context() == GameContext.IN_BATTLE:
                 # Still fighting after a full auto pass — take over for the hard call.
-                return (f"A tough trainer battle en route to {target_name} isn't resolving "
-                        f"on autopilot — take over with use_move / switch_pokemon / "
-                        f"use_item, then go_to({target_name!r}) again.")
+                why = self._hand_back_reason() or (f"A tough trainer battle en route to {target_name} isn't resolving on autopilot.")
+                return f"{why} Take over with use_move / switch_pokemon / use_item, then go_to({target_name!r}) again."
             if low_hp_stop and party and party[0].max_hp and party[0].hp_percent < self._TRAVEL_HP_FLOOR:
                 return (f"Beat a trainer en route to {target_name}, but your lead's HP is "
                         f"low ({party[0].hp_percent:.0%}) — call heal(), then "
@@ -1030,7 +1029,8 @@ class NavMixin:
             if self.reader.detect_context() != GameContext.IN_BATTLE:
                 return None
         if "Got away" not in flee:
-            return (f"A wild battle started en route to {target_name} and the escape "
+            back = self._hand_back_reason()
+            return ((f"{back} " if back else "") + f"A wild battle started en route to {target_name} and the escape "
                     f"failed — fight it with use_move, then go_to({target_name!r}) again.")
         party = self.reader.read_party()
         if low_hp_stop and party and party[0].max_hp and party[0].hp_percent < self._TRAVEL_HP_FLOOR:

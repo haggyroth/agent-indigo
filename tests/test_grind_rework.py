@@ -311,6 +311,16 @@ def test_route_21_is_gated_behind_surf():
     assert unmet and unmet[0][1].value == "Surf"
 
 
+def test_grind_hands_back_an_automatic_fight_that_stopped_short():
+    world = FakeWorld([mon(10, 1), mon(30, 2)], ctx=GameContext.IN_BATTLE)
+    c = grind_client(world)
+    c._hand_back_reason = lambda: "Automatic fighting stopped: accuracy is badly lowered."
+    c._battle_settle = lambda tries=0: ""
+    c._auto_fight = c._train_fight = lambda *a: pytest.fail("fought on")
+    out = c._grind(0, True, 5)
+    assert out.startswith("Automatic fighting stopped") and "when it is over call grind()" in out, out
+
+
 def test_the_nearest_grass_is_never_a_tile_somebody_stands_on():
     # Route 6: a Picnicker and a Camper stand in the tall grass at (13,32) and (13,33). Their tiles were the closest, so grind walked up to them and stopped, call after call.
     pytest.importorskip("openai")

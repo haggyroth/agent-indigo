@@ -1197,6 +1197,8 @@ class OverworldMixin:
                 break
             if self._maybe_drive_learn():
                 continue
+            if self._hand_back_reason():
+                break
             party = self.reader.read_party()
             t = find(party, trainee_sig)
             foe = self.reader.read_enemy_lead()
@@ -1264,6 +1266,8 @@ class OverworldMixin:
                     self._flee_battle()
                 if self.reader.detect_context() == GameContext.IN_BATTLE:
                     self._auto_fight()
+                    if why_back := self._hand_back_reason():
+                        return f"{why_back} It is a battle met while healing ({why}) — finish it, then call heal() / grind() again."
                 continue
             out = self._heal()
             if not self._party_needs_heal():
@@ -1662,9 +1666,10 @@ class OverworldMixin:
                         f"battle, then call {again} to continue.")
             if ctx == GameContext.IN_BATTLE:
                 trainer = bool(self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER)
-                if not self._grind_auto_ok(run, trainer, party):
-                    run["battles"] += 1
-                    return self._grind_yield(run, again, trainer, party)
+                back = self._hand_back_reason()                # an automatic fight that stopped short: already counted
+                if back or not self._grind_auto_ok(run, trainer, party):
+                    run["battles"] += 0 if back else 1
+                    return (f"{back} " if back else "") + self._grind_yield(run, again, trainer, party)
                 run["auto_left"] -= 1
                 run["battles"] += 1
                 ok = [p for _, p in lag if healthy_enough(p, self._GRIND_HP_FLOOR)]

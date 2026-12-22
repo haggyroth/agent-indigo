@@ -2193,10 +2193,14 @@ def test_new_game_lets_the_model_choose_its_names_starter_and_the_starters_nickn
     out = c._execute("quest", json.dumps({"name": "new_game"}))
     assert "yours to make" in out and "name=<YOU>" in out, out
     assert m.read8(Addr.MAP_BANK) == 0 and not r.read_party()             # still at the title: nothing was pressed
-    named = ""
+    named, handed_back = "", 0
     for _ in range(60):
         if r.detect_context().name == "IN_BATTLE":
-            c._auto_fight()
+            if c._hand_back_reason():                                    # a wild Pidgey's Sand Attacks: automatic fighting stops, and the turn is the model's
+                handed_back += 1
+                c._use_move("Tackle")
+            else:
+                c._auto_fight()
             continue
         out = c._execute("quest", json.dumps({"name": "new_game squirtle name=ash rival=gary"}))
         if "give a nickname" in out:

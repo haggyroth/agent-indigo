@@ -1633,8 +1633,28 @@ class BattleMixin:
     def _nuzlocke_dead(self, mon) -> bool:
         return bool(self.nuzlocke) and self.nuzlocke.is_dead(mon)
 
+    _AUTO_ACCURACY_FLOOR = -3        # three stages down (a Sand Attack each): moves land half as often, or less
+
+    def _hand_back_reason(self) -> str:
+        """Why automatic fighting stops here and leaves the battle to the model ('' = carry on): our battler's accuracy is badly lowered. A watched run's autopilot kept a 4 HP
+        Jigglypuff at accuracy -6 missing with Rollout until the watchdog stopped grind; switching out restores it, and that is the model's call."""
+        from game.constants import Addr
+        from game.state import GameContext
+        try:
+            if self.reader.detect_context() != GameContext.IN_BATTLE or self.mgba.read32(Addr.BATTLE_MAIN_FUNC) != Addr.BATTLE_MAIN_ACTION_SELECT:
+                return ""                # only at a turn: until ours is sent out, the stages are still the last battle's
+            if self.reader.read_stat_stages(0).get("accuracy", 0) > self._AUTO_ACCURACY_FLOOR:
+                return ""
+            wild = not self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER
+            who = self._on_field_label(self.reader.read_party())
+        except Exception:
+            log_once("battle._hand_back_reason", "battle._hand_back_reason: tolerated failure (automatic fighting carries on)")
+            return ""
+        return (f"Automatic fighting stopped: accuracy is badly lowered for {who}, so its moves keep missing. switch_pokemon restores it"
+                + (", or flee_battle()." if wild else "."))
+
     def _auto_fight(self) -> None:
-        """Fight the current battle to the end with the best damaging move each turn."""
+        """Fight the current battle with the best damaging move each turn — to the end, unless it has to be handed back (_hand_back_reason)."""
         from game.constants import Addr
         from game.state import GameContext
         from knowledge.one_shot import is_one_shot
@@ -1655,7 +1675,7 @@ class BattleMixin:
                 continue
             if self._maybe_drive_learn():      # a KO offered a level-up move
                 continue
-            if self.reader.detect_context() != GameContext.IN_BATTLE:
+            if self.reader.detect_context() != GameContext.IN_BATTLE or self._hand_back_reason():
                 break
             # Pick from the ACTIVE battler's moves (gBattleMons[0]), not the lead — the
             # mon fighting may be a switched-in / sent-out teammate with a different set.
