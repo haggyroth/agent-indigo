@@ -200,7 +200,7 @@ class HuntMixin:
             if (msg := self._hunt_stop(name, spot, call)):
                 return "done", msg
             self.tilemap.refresh()
-            tiles, warps = set(tiles_of()), self._warp_tiles()
+            tiles, warps = set(tiles_of()) - self._npc_tiles(), self._warp_tiles()         # a trainer standing in the grass is not somewhere to walk
             if tuple(self.reader.read_player_pos()) in tiles and self._hunt_step(tiles, warps):
                 stuck = 0
                 continue

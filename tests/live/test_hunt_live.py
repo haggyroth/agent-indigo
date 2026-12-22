@@ -105,6 +105,15 @@ def test_travel_leaves_the_pocket_behind_a_smashed_rock(live):
     assert tuple(live.r.read_current_map()) == (1, 72), out
 
 
+def test_grass_that_somebody_stands_in_is_not_walked_at(live):
+    """Route 6's Picnicker and Camper stand in the tall grass. Their tiles were the nearest "grass" from the path beside them, so grind stopped one short of them for good."""
+    _stage(live, ((3, 24), 12, 33))
+    live.repel()
+    assert {(13, 32), (13, 33)} <= live.c._npc_tiles(), "the two trainers are not where this test expects them"
+    live.c._walk_to(*live.c._nearest_grass())
+    assert live.c._on_grind_tile(*live.r.read_player_pos()), live.r.read_player_pos()
+
+
 def test_a_rock_smash_hunt_never_attacks_what_it_meets(live):
     """The rock's "use Rock Smash?" helper used to press A on into the encounter it started: FIGHT, then a move. The target was knocked out and reported as waiting to be
     caught, and other Pokemon fainted while counted as run from."""
