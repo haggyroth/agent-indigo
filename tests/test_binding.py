@@ -92,5 +92,5 @@ def test_the_link_module_exports_the_lockstep_host_functions():
         from game import _mgba_link as mod
     except Exception as e:                                   # not built, or libmgba's own dependencies (ffmpeg) do not load on this machine
         pytest.skip(f"link module unavailable: {e}")
-    for name in ("link_create", "link_attach", "link_run", "link_frame_counter", "link_destroy"):
+    for name in ("link_create", "link_attach", "link_align", "link_run", "link_frame_counter", "link_restore_state", "link_destroy"):
         assert hasattr(mod.lib, name), name

@@ -5,7 +5,8 @@ exclusives, the other starter and fossil lines, the other Hitmon, an Eevee, Mew)
 
 A second emulator core — the partner, restored from `saves/partner/partner_counter.ss1` — is linked to the running game through libmgba's SIO lockstep (game/link.py), and the game's own Cable
 Club runs between them: the Pokémon goes to the partner for a throwaway Rattata, evolves on the partner's side (a trade evolution happens on the RECEIVER), and comes back for the Rattata. Only
-buttons are pressed; the link, the trades and the evolution scene are the game's. Nothing but the partner's own save is touched; the partner core is destroyed afterwards.
+buttons are pressed; the link, the trades and the evolution scene are the game's. Nothing but the partner's own save is touched; the partner core is destroyed afterwards. A link that fails is
+undone: the game goes back to the counter as it was before the link-up (_linked), because the game's own "Communication error" screen can only be left with a reset.
 
 Where: a Pokémon Center's 2F (every Center has the Cable Club upstairs: the stairs at (1,6) on 1F, the Direct Corner attendant across the counter from (10,4))."""
 import os
@@ -70,21 +71,14 @@ class LinkPartnerMixin:
             return "The Cable Club opens once Oak has given you the Pokédex."
         state = Path(os.environ.get("PARTNER_STATE", PARTNER_STATE))
         if not link.available():
-            return "The two-core link module is not built: python -m game._mgba_link_build."
+            return "The two-core link module is not built (or is an old build): python -m game._mgba_link_build."
         if not state.exists():
             return f"The partner's save {state} is missing: python tools/make_live_fixtures.py --only partner_counter --out {state.parent} (needs work.sav)."
         if (err := self._reach_cable_counter("trade_evolve")):
             return err
         rom = os.path.expanduser(os.environ.get("ROM_PATH", "~/mgba-http/Pokemon_LeafGreen.gba"))
-        pair = None
-        try:
-            pair = link.TwoCoreLink.with_partner(self.mgba, rom, str(state))
-            link.trade_evolve(pair, give0=slot, give1=1)
-        except link.LinkError as e:
-            return f"The link-up failed: {e}. The game may be in the Trade Center: close_menus / advance_dialog, then try again."
-        finally:
-            if pair is not None:
-                pair.close()
+        if (err := self._linked("trade_evolve", rom, state, lambda pair: link.trade_evolve(pair, give0=slot, give1=1))):
+            return err
         after = self.reader.read_party()[slot]
         if after.species_id != evo:
             return f"The trade ran but {who} is {after.species_name} now, not {name(evo)}."
@@ -110,7 +104,7 @@ class LinkPartnerMixin:
         if not self.reader.read_flag(FLAG_POKEDEX):
             return "The Cable Club opens once Oak has given you the Pokédex."
         if not link.available():
-            return "The two-core link module is not built: python -m game._mgba_link_build."
+            return "The two-core link module is not built (or is an old build): python -m game._mgba_link_build."
         rom = Path(os.path.expanduser(os.environ.get("FIRERED_ROM_PATH", FIRERED_ROM)))
         group, pslot = partner_slot(wanted)
         state = Path(os.environ.get("PARTNER_FIRERED_DIR", PARTNER_FIRERED_DIR)) / f"partner_firered_{group}.ss1"
@@ -120,15 +114,8 @@ class LinkPartnerMixin:
             return f"The FireRed partner's save {state} is missing: python tools/make_live_fixtures.py --only partner_firered_{group} --out {state.parent} (needs a FireRed counter state, FIRERED_STATE)."
         if (err := self._reach_cable_counter("link_trade")):
             return err
-        pair = None
-        try:
-            pair = link.TwoCoreLink.with_partner(self.mgba, str(rom), str(state))
-            link.cable_club_trade(pair, give0=slot, give1=pslot)
-        except link.LinkError as e:
-            return f"The link-up failed: {e}. The game may be in the Trade Center: close_menus / advance_dialog, then try again."
-        finally:
-            if pair is not None:
-                pair.close()
+        if (err := self._linked("link_trade", str(rom), state, lambda pair: link.cable_club_trade(pair, give0=slot, give1=pslot))):
+            return err
         got = self.reader.read_party()[slot]
         if got.species_id != wanted:
             return f"The trade ran but slot {slot + 1} holds {got.species_name} now, not {SPECIES_NAMES[wanted].title()}."
@@ -137,6 +124,37 @@ class LinkPartnerMixin:
             brought.append(wanted)
             self.ltm.save()
         return f"Traded {who} to the FireRed partner for {got.species_name} L{got.level} — {why(wanted)}. {who} stays with the partner."
+
+    def _linked(self, tool: str, rom: str, state, trade) -> str:
+        """Link a partner core and run `trade(pair)`. "" when it went through. When it did not (or the frame budget cut it off) the game is put back to just before the link-up, party and cartridge
+        save alike, and the message says so."""
+        from game import link
+        pair = undo = None
+        try:
+            try:
+                undo = link.UndoPoint(self.mgba)
+                pair = link.TwoCoreLink.with_partner(self.mgba, rom, str(state))
+                trade(pair)
+                return ""
+            except BaseException as e:                       # SkillBudgetExceeded is a BaseException: a link it cuts off leaves the game just as stuck
+                if pair is not None:
+                    pair.close()
+                    pair = None
+                restored = undo is not None and undo.restore()
+                if not isinstance(e, link.LinkError):
+                    raise
+                if undo is None:
+                    return f"The link-up failed before it started: {e}. Nothing was traded."
+                if not restored:
+                    return f"The link-up failed: {e}. The game could NOT be put back to before it: load_state your last save before doing anything else."
+                self.mgba.tick(30)
+                return (f"The link-up failed: {e}. The game was put back to just before it: you are at the Cable Club counter, nothing was traded and your party is unchanged. "
+                        f"Call {tool} again to retry; if it fails again, carry on without it.")
+        finally:
+            if pair is not None:
+                pair.close()
+            if undo is not None:
+                undo.discard()
 
     def _reach_cable_counter(self, tool: str) -> str:
         """Walk to the Direct Corner counter on the nearest Pokémon Center's 2F, facing the attendant. "" on success, else what went wrong."""
