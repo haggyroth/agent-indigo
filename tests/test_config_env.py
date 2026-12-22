@@ -100,3 +100,21 @@ def test_redact_endpoint_scrubs_other_urls_and_leaves_a_placeholder_key_alone():
     assert "pw@" not in out and "zzz" not in out and "a=1" in out
     assert config.redact_endpoint("no lm-studio secrets here? yes, lm-studio", "", "lm-studio") == "no lm-studio secrets here? yes, lm-studio"
     assert config.redact_endpoint("", "", "") == ""
+
+
+# ── OPENAI_API_KEY only ever goes to OpenAI ───────────────────────────────────
+
+@pytest.mark.parametrize("url,ours", [
+    ("https://api.openai.com/v1", True), ("https://API.OpenAI.com/v1", True), ("https://eu.api.openai.com/v1", True), ("https://api.openai.com:443/v1", True),
+    ("https://api.openai.com.evil.example/v1", False), ("https://proxy.example/api.openai.com/v1", False), ("https://api.openai.com@evil.example/v1", False),
+    ("https://evilapi.openai.com.example/v1", False), ("https://notapi.openai.com/v1", False), ("https://x.example/v1?host=api.openai.com", False),
+    ("http://api.openai.com/v1", False),                                # in the clear
+    ("https://openrouter.ai/api/v1", False), ("http://localhost:1234/v1", False)])
+def test_the_openai_key_is_a_fallback_for_openais_own_host_only(reload_config, monkeypatch, capsys, url, ours):
+    import dotenv
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: False)    # the maintainer's .env must not decide this test
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    c = reload_config(LLM_BASE_URL=url, OPENAI_API_KEY="sk-placeholder")
+    assert c.is_openai_url(url) is ours
+    assert c.LLM_API_KEY == ("sk-placeholder" if ours else "lm-studio")
+    assert ("refusing to send that key" in capsys.readouterr().err) is not ours

@@ -90,6 +90,39 @@ def test_malformed_json_args_do_not_crash_action_logging(monkeypatch):
     assert actions == ["press:?"]
 
 
+@pytest.mark.parametrize("sent,replayed", [
+    ('{"button": "A"', "{}"),                                  # cut off by MAX_TOKENS
+    ("", "{}"), ('{"button": NaN}', "{}"),
+    ('"A"', '{"button": "A"}'),                                # a bare value is repaired for the tool, so the history shows the repaired call
+    ('{ "button":"A" }', '{ "button":"A" }'),                  # fine as it is: not touched
+])
+def test_the_history_only_ever_carries_arguments_that_are_a_json_object(monkeypatch, sent, replayed):
+    """Some servers parse the arguments of earlier calls: one broken call made every later request a 400."""
+    client = _make_client([[_tool_call("c", "press_button", sent)], None])
+    monkeypatch.setattr(client, "_execute", lambda *a, **k: "ok")
+    client.step("obs")
+    call = next(m for m in client.messages if m.get("tool_calls"))["tool_calls"][0]
+    assert call["function"] == {"name": "press_button", "arguments": replayed} and call["id"] == "c"
+
+
+def test_the_model_is_told_what_was_wrong_with_a_broken_call():
+    client = _make_client([[_tool_call("c", "walk_to", '{"x": 5, "y"')], None])
+    client._refused_by_rules = lambda name: ""
+    client._execute = client._execute_inner
+    client.step("obs")
+    said = next(m for m in client.messages if m["role"] == "tool")["content"]
+    assert "not valid JSON" in said and "nothing was done" in said and '{"x": 5, "y"' in said
+
+
+def test_a_bare_value_does_not_leave_the_next_call_unanswered(monkeypatch):
+    calls = [_tool_call("a", "press_button", '"A"'), _tool_call("b", "press_button", '{"button": "B"}')]
+    client = _make_client([calls, None])
+    monkeypatch.setattr(client, "_execute", lambda *a, **k: "ok")
+    _, actions = client.step("obs")                              # raised AttributeError after the first answer
+    assert [m["tool_call_id"] for m in client.messages if m["role"] == "tool"] == ["a", "b"]
+    assert actions == ["press:A", "press:B"]
+
+
 def test_every_tool_call_gets_a_response(monkeypatch):
     # Two tool calls in one round, the first raises — BOTH must get a response so
     # the tool_calls group is complete.
