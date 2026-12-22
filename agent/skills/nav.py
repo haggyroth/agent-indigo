@@ -258,8 +258,9 @@ class NavMixin:
     def _engage_blocking_npc(self, start, goal, grid, w, h, npcs, blocked) -> bool:
         """The route to `goal` exists only THROUGH an NPC. Walk to the tile in front of
         the first NPC on that route, face it and press A (a trainer fights, a plain NPC
-        talks / steps aside), then clear the resulting battle/dialogue. Returns True if
-        it acted (caller replans), False if there's no such NPC-only route."""
+        talks / steps aside), then press through the dialogue. A battle is left on screen: it is the
+        model's to play (it used to be fought on autopilot here, without a word to the model). Returns True
+        if it acted (caller replans, or hands the battle back), False if there's no such NPC-only route."""
         from game.pathfinding import find_path
         from game.state import GameContext
         # Which single NPC is the real chokepoint? Clear each in turn and keep the ones whose
@@ -298,10 +299,17 @@ class NavMixin:
             self.mgba.tap("A"); self.mgba.tick(20)
             if self.reader.detect_context() in (GameContext.IN_BATTLE, GameContext.DIALOG_OPEN):
                 break
-        if self.reader.detect_context() == GameContext.IN_BATTLE:
-            self._auto_fight()
-        self._advance_to_control(tries=30)
+        self._advance_to_control(tries=30)       # stops at a battle
         return True
+
+    def _blocker_battle(self, tx: int, ty: int) -> str:
+        """walk_to's answer when dealing with whoever stood in the only way to (tx, ty) started a battle."""
+        from game.constants import Addr
+        at = tuple(self.reader.read_player_pos())
+        if self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER:
+            return (f"A TRAINER battle started at {at}: they stand in the only way to ({tx},{ty}) (you can't flee it). Win it with use_move / switch_pokemon / use_item, "
+                    "then continue where you were going.")
+        return f"A wild battle started while walking (at {at})."
 
     def _has_water(self, grid, surf_grid, w: int, h: int) -> bool:
         """Does the Surf grid differ from the walking grid by REAL water (not just elevation-1 floor — Victory Road's pits and ledges read that way)? Without it a boulder-cut-off target in a cave
@@ -521,10 +529,13 @@ class NavMixin:
                         (px, py), (tx, ty), grid, w, h, npcs, blocked):
                     puzzle_tries += 1
                     continue
-                if npcs and not npc_tried and self._engage_blocking_npc(
-                        (px, py), (tx, ty), grid, w, h, npcs, blocked):
-                    npc_tried = True
-                    continue
+                if npcs and not npc_tried:
+                    acted = self._engage_blocking_npc((px, py), (tx, ty), grid, w, h, npcs, blocked)
+                    if self.reader.detect_context() == GameContext.IN_BATTLE:      # with the blocker, or met on the way to them
+                        return self._blocker_battle(tx, ty)
+                    if acted:
+                        npc_tried = True
+                        continue
                 if push_tries < 12 and not self._in_puzzle and self._strength_step((px, py), (tx, ty), grid, w, h, npcs, warps):
                     push_tries += 1
                     continue
