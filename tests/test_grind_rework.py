@@ -319,3 +319,19 @@ def test_grind_hands_back_an_automatic_fight_that_stopped_short():
     c._auto_fight = c._train_fight = lambda *a: pytest.fail("fought on")
     out = c._grind(0, True, 5)
     assert out.startswith("Automatic fighting stopped") and "when it is over call grind()" in out, out
+
+
+def test_the_nearest_grass_is_never_a_tile_somebody_stands_on():
+    # Route 6: a Picnicker and a Camper stand in the tall grass at (13,32) and (13,33). Their tiles were the closest, so grind walked up to them and stopped, call after call.
+    pytest.importorskip("openai")
+    from agent.lm_studio_client import AgentClient
+    c = AgentClient.__new__(AgentClient)
+    c.reader = NS(read_current_map=lambda: (3, 24), read_player_pos=lambda: (12, 33))
+    grass = [(13, 32), (13, 33), (14, 33)]
+    c.tilemap = NS(refresh=lambda: None, grass_tiles=lambda: list(grass))
+    c._sealed_grass = set()
+    c._reachable_tiles = lambda: set(grass)
+    c._npc_tiles = lambda: {(13, 32), (13, 33)}
+    assert c._nearest_grass() == (14, 33)
+    c._npc_tiles = lambda: set(grass)
+    assert c._nearest_grass() is None and not c._sealed_grass          # they are in the way for now; the map's grass is not walled off

@@ -21,6 +21,8 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **`grind` no longer gives up with "Couldn't reach tall grass" beside a trainer standing in it.** The nearest grass tile was chosen without looking at who stood on it: Route 6's Picnicker and Camper stand in the grass, so their tiles won and walking there stopped one short, call after call. Occupied tiles are skipped, by `grind` and by `quest('hunt …')`.
+
 - **Travel no longer gets stuck behind a smashed rock or cut tree.** The region tables left a pocket with no door of its own unlabelled, so from inside one the router took every ladder of the floor to be in reach and aimed for one it could not walk to (Cerulean Cave 2F at (9,14): "No walkable path to (13,4)", on every retry). `tools/gen_regions.py` now gives such a pocket the region it opens into; eleven maps gain labels.
 
 - **A hunt no longer knocks out the Pokémon it is looking for.** When smashing a rock started an encounter, the "use Rock Smash?" helper kept pressing A inside the new battle, which opened FIGHT and attacked. The target could faint and still be reported as waiting to be caught, and others fainted while counted as run from. The helper now stops as soon as a battle is up; the waterfall climb has the same guard.

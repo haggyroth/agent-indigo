@@ -986,9 +986,11 @@ class OverworldMixin:
         """Closest REACHABLE tall-grass tile to the player on the current map (Manhattan), or None if the map has no grass — or
         only grass walled off behind Cut trees we cannot cut (Route 8's fenced pocket: heading for it by distance alone sent the
         run ping-ponging between the two trees and off to Route 10 and back). Uses the metatile-behavior reader so grind can
-        route the player onto a real patch instead of guessing from encounters."""
+        route the player onto a real patch instead of guessing from encounters. A tile somebody is standing on is no target: Route 6's Picnicker and Camper stand in the
+        grass, their tiles were the closest, and walking "there" stopped one short of them on every try."""
         self.tilemap.refresh()
-        tiles = self._grind_tiles()
+        taken = _safe_call(getattr(self, "_npc_tiles", set)) or set()
+        tiles = [t for t in self._grind_tiles() if t not in taken]
         if not tiles:
             return None
         here = self.reader.read_current_map()
