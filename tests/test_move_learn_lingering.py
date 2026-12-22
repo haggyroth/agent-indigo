@@ -20,6 +20,7 @@ class _Lead:
 class _Reader:
     def __init__(self, level=15): self._level = level
     def read_party(self): return [_Lead(self._level)]
+    def read_exp_getter(self): return 0
     def detect_context(self):
         from game.state import GameContext
         return GameContext.IN_BATTLE

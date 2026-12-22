@@ -102,9 +102,10 @@ class SkillState:
     _current_opponent = ""       # main.py hands the foe name to the client here (and clears it); battle reads it as a fallback
 
     # ── move learning (level-up move offers) ─────────────────────────────────────────────────────
-    _learn_armed = False         # armed on a lead level-up edge, disarmed after driving (never re-engage on a stale value)
+    _learn_armed = False         # armed on a level-up edge, disarmed after driving (never re-engage on a stale value)
     _levels_seen = None          # {species_id: summed levels}: a level-up is a rise for the SAME species
     _offer_resolved = 0          # last move-offer id already declined/accepted (gMoveToLearn LINGERS after a decline)
+    _offer_learner = None        # …and the party slot it was offered to (another Pokémon can be offered the same move)
     _learn_in_battle = False     # this battle's lingering-offer baseline has been taken
 
     # ── quests / menus ──────────────────────────────────────────────────────────────────────────

@@ -188,7 +188,7 @@ def test_party_reorder_is_not_a_level_up():
     c._delete_box_live = lambda: False
     c._drive_pending_learn = lambda: "DROVE"
     box = {"party": [mon(25, 5), mon(2, 18)]}
-    c.reader = SimpleNamespace(read_party=lambda: box["party"],
+    c.reader = SimpleNamespace(read_party=lambda: box["party"], read_exp_getter=lambda: 0,
                                detect_context=lambda: GameContext.IN_BATTLE)
     assert c._maybe_drive_learn() is None
     box["party"] = [mon(2, 18), mon(25, 5)]      # same mons, swapped order

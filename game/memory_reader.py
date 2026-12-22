@@ -391,6 +391,15 @@ class LeafGreenReader:
         labels = ("Attack", "Defense", "Speed", "Sp. Atk", "Sp. Def", "accuracy", "evasion")
         return {label: b - 6 for label, b in zip(labels, raw) if b != 6}
 
+    def read_exp_getter(self) -> int | None:
+        """The party index (0-5) of the Pokémon the battle is giving Exp to right now: the one a level-up's move is offered to. None outside a battle and once
+        everybody has had their share. (0 before the first KO of a battle, when nobody is being given any.)"""
+        base = self.client.read32(Addr.BATTLE_STRUCT_PTR)
+        if not 0x02000000 <= base < 0x02040000:
+            return None
+        slot = self.client.read8(base + Addr.EXP_GETTER_OFFSET)
+        return slot if slot < 6 else None
+
     def read_active_battle_species(self) -> int:
         """Species of the active player battler (gBattleMons[0].species)."""
         return self.client.read16(Addr.BATTLE_MON0_SPECIES)

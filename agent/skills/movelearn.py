@@ -5,7 +5,7 @@ See agent.lm_studio_client.AgentClient (which inherits MoveLearnMixin)."""
 class MoveLearnMixin:
     # Arming (see _maybe_drive_learn): a move-learn prompt only follows a level-up,
     # but gMoveToLearn LINGERS after one (a declined move stays "offered" forever).
-    # We arm on a lead level-up edge and disarm after driving, so the driver never
+    # We arm on a level-up edge (anyone's) and disarm after driving, so the driver never
     # re-engages on the stale value mid-battle (which starved use_move of a clean
     # move menu during Brock's Onix and forfeited the gym).
     # The last move-offer id we already resolved (declined/accepted). gMoveToLearn
@@ -17,18 +17,29 @@ class MoveLearnMixin:
 
 
     # ── Level-up move learning (frame-stepped driver: never cripple the moveset) ──
+    def _learner(self):
+        """(party slot, PokemonStatus) of the Pokémon being given Exp right now — the one a level-up's move is offered to — or (None, None). NOT simply the lead: a
+        switched-in Pokémon or an Exp. Share holder levels up from any slot, and judging its offer by the lead's moves deleted Pikachu's Thunderbolt for Quick Attack."""
+        slot = self.reader.read_exp_getter()
+        party = self.reader.read_party() if slot is not None else []
+        return (slot, party[slot]) if slot is not None and slot < len(party) else (None, None)
+
+    def _offer(self) -> tuple:
+        """(learner's party slot, offered move id): changes when the game moves on to another move OR another Pokémon."""
+        return self._learner()[0], self._offered_move()
+
     def _offered_move(self) -> int:
-        """The move id a level-up is offering the lead right now, or 0. gMoveToLearn
-        is only meaningful while a delete box is genuinely live — a valid id the lead
+        """The move id a level-up is offering the learner right now, or 0. gMoveToLearn
+        is only meaningful while a delete box is genuinely live — a valid id the learner
         does not already know (it goes stale between prompts, holding the last one)."""
         from game.constants import Addr
         ml = self.mgba.read16(Addr.MOVE_TO_LEARN)
         if not (1 <= ml <= 559):
             return 0
-        party = self.reader.read_party()
-        if not party:
+        _slot, mon = self._learner()
+        if mon is None:
             return 0
-        ids = party[0].move_ids
+        ids = mon.move_ids
         return ml if (len(ids) == 4 and all(1 <= i <= 559 for i in ids) and ml not in ids) else 0
 
     def _delete_box_live(self) -> bool:
@@ -47,33 +58,35 @@ class MoveLearnMixin:
         from knowledge.movelearn import choose_move_to_forget
         from knowledge.leafgreen_data import POKEMON_TYPES
         from game.constants import MOVE_NAMES
-        party = self.reader.read_party()
-        cur = party[0].move_names if party else []
+        _slot, mon = self._learner()
+        cur = mon.move_names if mon else []
         if len(cur) != 4:
             return False
-        own = POKEMON_TYPES.get((party[0].species_name or "").upper().strip(), ())
+        own = POKEMON_TYPES.get((mon.species_name or "").upper().strip(), ())
         return choose_move_to_forget(cur, MOVE_NAMES.get(self._offered_move(), ""), own) is not None
 
     def _resolve_move_learn(self) -> str | None:
         """At a LIVE delete box, apply the value-based forget policy (knowledge.movelearn): learn the new move
         when it clearly beats the cheapest move we may forget, navigating the KNOWN MOVES summary to ANY slot
         (it used to accept only slot 0 and decline everything else — why SolarBeam / Razor Leaf kept being
-        refused). Otherwise decline. Returns a short note."""
+        refused). Otherwise decline. Returns a short note, which names the Pokémon and is read back from its moves."""
         from knowledge.movelearn import choose_move_to_forget
         from knowledge.leafgreen_data import POKEMON_TYPES
         from game.constants import MOVE_NAMES
-        party = self.reader.read_party()
-        cur = party[0].move_names if party else []
+        idx, mon = self._learner()
+        if mon is None:
+            return "the move-learn prompt has no learner — left alone"
+        cur, who = list(mon.move_names), mon.nickname or mon.species_name or f"slot {idx + 1}"
         ml = self._offered_move()
         new_name = MOVE_NAMES.get(ml, f"move {ml}")
-        own = POKEMON_TYPES.get((party[0].species_name or "").upper().strip(), ()) if party else ()
+        own = POKEMON_TYPES.get((mon.species_name or "").upper().strip(), ())
         slot = choose_move_to_forget(cur, new_name, own) if len(cur) == 4 else None
-        if slot is not None:
-            if self._accept_forget_slot(slot):
-                return f"learned {new_name} (forgot {cur[slot]})"
-            return f"couldn't steer the move list to {cur[slot]} — kept current moves instead of learning {new_name}"
-        self._decline_at_box()
-        return f"declined {new_name} (not better than what {cur[0] if cur else 'it'} already knows)"
+        if slot is None:
+            self._decline_at_box()
+            return f"{who} declined {new_name} (not better than what it already knows)"
+        if self._accept_forget_slot(slot):
+            return f"{who} learned {new_name} (forgot {cur[slot]})"
+        return f"{who} didn't learn {new_name}: couldn't put it over {cur[slot]}"
 
     def _decline_at_box(self) -> None:
         """Decline the learn from a live delete box, per the decomp flow (verified
@@ -90,7 +103,7 @@ class MoveLearnMixin:
         from game.constants import Addr
         from game.state import GameContext
         LMS = Addr.LEARN_MOVE_STATE
-        off0 = self._offered_move()
+        off0 = self._offer()
         # Phase 1 — reach and decline the REAL delete box by mashing B until lms==4.
         # This is the robust part: B advances text and, at the delete box, declines it
         # (→ lms 4); on a lingering lms==1 (left over from a previous move's give-up box,
@@ -100,7 +113,7 @@ class MoveLearnMixin:
         for _ in range(50):
             if self.mgba.read8(LMS) == 4:
                 break
-            if self._offered_move() != off0 or self.reader.detect_context() == GameContext.OVERWORLD:
+            if self._offer() != off0 or self.reader.detect_context() == GameContext.OVERWORLD:
                 return
             self._wait_idle()
             self.mgba.tap("B")
@@ -108,26 +121,27 @@ class MoveLearnMixin:
         # Phase 2 — confirm the give-up. From lms==4 the script prints "Stop learning
         # X?" then shows the give-up box (cursor default YES) where A declines. A also
         # just advances the surrounding text, and confirming the give-up does NOT change
-        # lms (it advances the script pointer), so we gate on the OFFERED move changing
-        # (next level-up move) / battle end — and stop the instant it does, so A never
+        # lms (it advances the script pointer), so we gate on the OFFER changing
+        # (next level-up move, or the next Pokémon's turn for Exp) / battle end — and stop the instant it does, so A never
         # bleeds into the next move's delete box (which would accept it).
         for _ in range(20):
-            if self._offered_move() != off0 or self.reader.detect_context() == GameContext.OVERWORLD:
+            if self._offer() != off0 or self.reader.detect_context() == GameContext.OVERWORLD:
                 return
             self._wait_idle()
             self.mgba.tap("A")
             for _ in range(8):
                 self.mgba.tick(1)
-                if self._offered_move() != off0 or self.reader.detect_context() == GameContext.OVERWORLD:
+                if self._offer() != off0 or self.reader.detect_context() == GameContext.OVERWORLD:
                     return
 
     def _accept_forget_slot(self, slot: int) -> bool:
         """Accept the learn and forget move `slot` (0-3): A at the delete box → the KNOWN MOVES summary opens with
         the cursor on move 1 → steer the cursor to `slot` (read back from SUMMARY_MOVE_CURSOR: the first press
-        after the fade-in is often swallowed, so it is verified, never counted) → A. Returns False (after
-        backing out with B + 'stop learning?' YES) if the cursor can't be placed."""
+        after the fade-in is often swallowed, so it is verified, never counted) → A. True once the learner's moves
+        hold the new one; False if they don't, or (after backing out with B + 'stop learning?' YES) if the cursor
+        can't be placed."""
         from game.constants import Addr
-        offered = self._offered_move()
+        learner, offered = self._offer()              # read now: both move on once the prompt is answered
         for _ in range(8):                            # accept the delete box → lms 2 (A only while the script is really waiting on it)
             self._wait_idle()
             if self.mgba.read8(Addr.LEARN_MOVE_STATE) != 1 or self.mgba.read32(Addr.BATTLE_SCRIPT_PTR) != Addr.SCRIPT_LEARN_DELETE:
@@ -165,15 +179,15 @@ class MoveLearnMixin:
         # actually in the moveset (the party struct updates only when that text finishes).
         for _ in range(30):
             party = self.reader.read_party()
-            if offered and party and offered in party[0].move_ids:
-                break
+            if offered and learner is not None and learner < len(party) and offered in party[learner].move_ids:
+                return True
             self._wait_idle()
             self.mgba.tap("A")
             self.mgba.tick(8)
-        return True
+        return False
 
     def _maybe_drive_learn(self) -> str | None:
-        """If a level-up is offering the lead a new move, take over and drive the whole
+        """If a level-up is offering a party member a new move, take over and drive the whole
         move-learn flow carefully per policy. Returns a note if it did, else None. Cheap
         no-op on a normal turn. This is the single entry point; it's called wherever a
         battle would otherwise press A into the box.
@@ -183,14 +197,14 @@ class MoveLearnMixin:
         stays "offered" for the rest of the battle. Detecting on that alone made the
         driver re-engage every turn of Brock's Onix and starve use_move of a move menu
         (it forfeited the gym at 0 badges). Since a move-learn only ever follows a
-        level-up, we ARM on a lead level-up edge and DISARM once we've driven the offer,
+        level-up, we ARM on a level-up edge and DISARM once we've driven the offer,
         so a stale gMoveToLearn can't re-trigger mid-battle. As a safety net we also
         engage when a delete box is live RIGHT NOW (learnMoveState == 1). BUT that state
         ALSO lingers after a decline (the 'give up learning?' confirm advances the script
         without resetting it), so _delete_box_live() reads a phantom box every subsequent
         turn — which looped use_move on 'declined X' instead of attacking for a whole
-        trainer gauntlet. Guard: never re-drive an offer id we've already resolved until
-        it clears (a genuinely new move has a different gMoveToLearn id)."""
+        trainer gauntlet. Guard: never re-drive an offer we've already resolved until
+        it clears (a genuinely new one has a different gMoveToLearn id, or another learner)."""
         from game.state import GameContext
         party = self.reader.read_party()
         # Level-up edge, tracked per SPECIES rather than "party[0]": a switch (or the party
@@ -214,14 +228,14 @@ class MoveLearnMixin:
         if in_battle and not self._learn_in_battle:
             self._learn_in_battle = True
             if not self._learn_armed:
-                self._offer_resolved = self._offered_move()
+                self._offer_learner, self._offer_resolved = self._offer()
         elif not in_battle:
             self._learn_in_battle = False
-        off = self._offered_move()
+        learner, off = self._offer()
         if off == 0:
             self._offer_resolved = 0     # offer cleared → a future offer is fresh again
             return None
-        if off == self._offer_resolved:
+        if (learner, off) == (self._offer_learner, self._offer_resolved):
             return None      # this exact offer already declined/accepted; it's lingering
         if not self._learn_armed and not self._delete_box_live():
             return None      # not armed and no box on screen → ignore a lingering offer
@@ -229,12 +243,12 @@ class MoveLearnMixin:
         self._learn_armed = False
         # Remember whatever offer still lingers now, so we don't re-drive it next turn.
         # (Read AFTER driving: back-to-back same-level learns leave the LAST move's id.)
-        self._offer_resolved = self._offered_move()
+        self._offer_learner, self._offer_resolved = self._offer()
         return note
 
     def _drive_pending_learn(self) -> str | None:
         """Frame-step the level-up move-learn flow to completion, resolving each delete
-        box per policy (decline, or accept only when the chosen slot is 0). Entered only
+        box per policy, for whichever Pokémon it belongs to. Entered only
         with a move genuinely pending. Advances in SMALL steps so a box halts us at the
         ~2-frame interactive window (lms==1) instead of being mashed; handles back-to-
         back same-level learns (Bulbasaur L15). Terminates on the battle's own state —
@@ -262,6 +276,8 @@ class MoveLearnMixin:
             if self.reader.detect_context() == GameContext.OVERWORLD:
                 return note   # battle ended (a box lives in CB2_BATTLE, so only the
                               # overworld — not the stale controller func — ends the flow)
+            if self._learner()[0] is None:
+                return note   # everybody has had their Exp: no box can follow, and an A now would land in the next menu
             idle += 1
             if idle > 24:
                 return note   # no further box appeared — the learn flow is done and the
