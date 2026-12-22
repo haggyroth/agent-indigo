@@ -44,21 +44,12 @@ def _call(live, tool: str, **args) -> str:
     return live.c._execute(tool, json.dumps(args))
 
 
-def _hunt(live, species: str, sid: int, restart, calls: int = 40) -> str:
+def _hunt(live, species: str, sid: int, calls: int = 40) -> str:
     """Call the hunt, running from every other battle, until the target is in front of us."""
-    out, stuck_at, restarts = "", None, 0
+    out = ""
     for _ in range(calls):
         live.heal_hp()
         out = _call(live, "quest", name=f"hunt {species}")
-        here = (tuple(live.r.read_current_map()), tuple(live.r.read_player_pos()))
-        if "Didn't reach" in out and here == stuck_at:
-            # Known navigation trap, not what this test is about: from Cerulean Cave 2F (9,14) the hunt's travel never moves. Which path a run takes
-            # depends on the random rolls, so start over from the fixture with different ones.
-            restarts += 1
-            restart(37 * restarts)
-            stuck_at = None
-            continue
-        stuck_at = here if "Didn't reach" in out else None
         if live.r.detect_context() != GameContext.IN_BATTLE:
             assert f"call quest('hunt {species}')" in out, out
             continue
@@ -85,14 +76,10 @@ HUNTS = [
 
 @pytest.mark.parametrize("species,sid,start,extra", HUNTS)
 def test_a_hunt_finds_its_species_and_it_can_be_caught(live, species, sid, start, extra):
-    def restart(frames: int = 0) -> None:
-        _stage(live, start)
-        if extra:
-            extra(live)
-        live.m.tick(frames)
-
-    restart()
-    out = _hunt(live, species, sid, restart)
+    _stage(live, start)
+    if extra:
+        extra(live)
+    out = _hunt(live, species, sid)
     assert "★" in out and species.title() in out, out
     for _ in range(4):
         _call(live, "catch", ball="Master Ball")
@@ -101,6 +88,21 @@ def test_a_hunt_finds_its_species_and_it_can_be_caught(live, species, sid, start
     _call(live, "advance_dialog")
     _call(live, "close_menus")
     assert live.r.read_dex_owned(sid), (out, live.r.detect_context())
+
+
+def test_travel_leaves_the_pocket_behind_a_smashed_rock(live):
+    """Cerulean Cave 2F: below the smashed rock at (9,13) the only way down is the ladder at (7,14). Travel aimed for ladders in other parts of the floor and never moved."""
+    _stage(live, ((1, 73), 9, 12))
+    live.repel()
+    assert live.c._smash_rock((9, 13)) == 1
+    live.c._walk_to(9, 15)
+    assert tuple(live.r.read_player_pos()) == (9, 15), "not in the pocket below the rock"
+    out = ""
+    for _ in range(4):
+        out = _call(live, "go_to", destination="map:1,72")
+        if tuple(live.r.read_current_map()) == (1, 72):
+            break
+    assert tuple(live.r.read_current_map()) == (1, 72), out
 
 
 def test_a_rock_smash_hunt_never_attacks_what_it_meets(live):
