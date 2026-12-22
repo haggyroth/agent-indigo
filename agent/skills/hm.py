@@ -63,8 +63,11 @@ class HMMixin:
             return False
 
     def _answer_field_yes(self) -> bool:
-        """Answer the field Yes/No ('Would you like to use X?') with YES, then clear the text."""
+        """Answer the field Yes/No ('Would you like to use X?') with YES, then clear the text. True once the prompt is behind us, including when a battle is up: smashing a rock
+        can start an encounter, and an A pressed there opens FIGHT and attacks (a hunt knocked out the Pokémon it was looking for)."""
         for _ in range(8):
+            if self.reader.detect_context() == GameContext.IN_BATTLE:
+                return True
             if self._menus.choice_live():
                 self._menus.answer_prompt("yes")
                 self._advance_to_control(tries=30)
@@ -122,7 +125,7 @@ class HMMixin:
         self.mgba.tick(40)
         # The Yes/No opens on YES and the climb plays itself: A turns the text over, takes the YES and is ignored during the climb
         for _ in range(60):
-            if self.reader.detect_context() == GameContext.OVERWORLD:
+            if self.reader.detect_context() in (GameContext.OVERWORLD, GameContext.IN_BATTLE):
                 break
             self.mgba.tap("A")
             self.mgba.tick(30)

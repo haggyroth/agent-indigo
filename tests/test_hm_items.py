@@ -69,3 +69,17 @@ def test_hm_needs_a_party_member_who_knows_it():
 def test_conn_ranges_are_generated_for_overworld_edges():
     lo, hi = CONN_RANGES[((3, 0), "North", (3, 19))]       # Pallet -> Route 1
     assert 0 <= lo <= hi
+
+
+@pytest.mark.parametrize("battle_after", [0, 3])
+def test_the_field_prompt_helper_presses_nothing_once_a_battle_is_up(battle_after):
+    """Smashing a rock can start an encounter: an A pressed there opens FIGHT and attacks."""
+    from types import SimpleNamespace as NS
+    from game.state import GameContext
+    taps = []
+    c = AgentClient.__new__(AgentClient)
+    c.mgba = NS(tap=taps.append, tick=lambda n: None)
+    c.reader = NS(detect_context=lambda: GameContext.IN_BATTLE if len(taps) >= battle_after else GameContext.DIALOG_OPEN)
+    c._menu_driver = NS(choice_live=lambda: False)
+    assert c._answer_field_yes() is True
+    assert taps == ["A"] * battle_after
