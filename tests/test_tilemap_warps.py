@@ -20,6 +20,21 @@ def test_read_warps_parses_warp_events():
     assert TilemapReader(fc).read_warps() == [(4, 8), (5, 8), (3, 8)]
 
 
+def test_every_warp_of_the_map_with_the_most_is_read():
+    """Saffron Gym has 33: capped at 16, the other teleport pads read as plain floor and walk_to walked onto them."""
+    from knowledge.map_graph_data import MAP_WARPS
+    most = max(len(w) for w in MAP_WARPS.values())
+    assert most == 33 and most <= TilemapReader._MAX_WARPS
+    fc = FakeClient()
+    fc.set32(Addr.MAP_HEADER + 0x04, 0x02036000)
+    fc.set8(0x02036001, most)
+    fc.set32(0x02036008, 0x08370000)
+    for i in range(most):
+        fc.set16(0x08370000 + i * 8, i)
+        fc.set16(0x08370000 + i * 8 + 2, 7)
+    assert TilemapReader(fc).read_warps() == [(i, 7) for i in range(most)]
+
+
 def test_read_warps_returns_empty_on_bad_events_ptr():
     fc = FakeClient()
     fc.set32(Addr.MAP_HEADER + 0x04, 0)  # null/invalid events pointer

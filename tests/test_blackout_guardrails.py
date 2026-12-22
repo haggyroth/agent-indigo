@@ -47,7 +47,7 @@ def _runtime(world, monkeypatch, tmp_path):
         total_cached_tokens=0, run_log=None, _current_opponent="", step=step, set_system=lambda p: None,
         capture_screenshot=lambda: None, _maintain_exp_share=lambda: None)
     mgba = types.SimpleNamespace(tick=lambda *a: None, read32=lambda a: 0, tap=lambda b: setattr(world, "taps", world.taps + 1))
-    ltm = types.SimpleNamespace(data={"badges_earned": 0, "milestones": []}, save=lambda: None, add_town=lambda n: False)
+    ltm = types.SimpleNamespace(data={"badges_earned": 0, "milestones": []}, save=lambda: None, add_town=lambda n: False, adopt_proven_milestones=lambda check: [])
     monkeypatch.setattr(main, "ERRORS_LOG", tmp_path / "errors.log")
     monkeypatch.setattr(main, "apply_battle_style", lambda *a: False)
     monkeypatch.setattr(main.events, "observe", lambda *a, **k: None)

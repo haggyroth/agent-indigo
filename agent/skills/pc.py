@@ -137,7 +137,10 @@ class PCMixin:
         if self.reader.detect_context() != GameContext.OVERWORLD:
             return "Open the PC from the overworld inside a Pokémon Center."
         if MAP_KIND.get(self.reader.read_current_map()) != "pokecenter":
-            res = self._go_to("Pokemon Center")
+            center = self._nearest_center(("pokecenter",))              # not "Pokemon Center": from Pallet that is Mom's house, which heals but has no PC
+            if center is None:
+                return "No Pokémon Center is reachable from here."
+            res = self._go_to(f"map:{center[0]},{center[1]}")
             if MAP_KIND.get(self.reader.read_current_map()) != "pokecenter":
                 return f"Not at a Pokémon Center yet: {res}"
         pc = self._pc_tile()

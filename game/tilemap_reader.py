@@ -95,7 +95,7 @@ class TileInfo:
     metatile_id: int
     elevation:   int
     collision:   int   # bits 10-11, supplementary hint
-    passable:    bool  # True = agent can walk here freely
+    passable:    bool  # True = ordinary ground floor (whether a STEP is possible depends on both tiles: step_kind)
     is_water:    bool  # True = water tile (needs Surf)
 
 
@@ -339,12 +339,14 @@ class TilemapReader:
                 metatile_id = tile & 0x3FF,
                 elevation   = elev,
                 collision   = (tile >> 10) & 0x3,
-                passable    = elev == ELEV_FLOOR,
+                passable    = elev == ELEV_FLOOR and not (tile >> 10) & 0x3,
                 is_water    = elev == ELEV_WATER,
             )
         except Exception:
             logger.warning("tile read failed at (%d, %d)", x, y, exc_info=True)
             return None
+
+    _MAX_WARPS = 64          # a sanity cap on a misread count. The most any map has is 33 (Saffron Gym's teleport pads): at 16 half of them read as plain floor
 
     def read_warps(self) -> list[tuple[int, int]]:
         """Warp (door/stairs/exit) tile coordinates on the current map.
@@ -354,7 +356,7 @@ class TilemapReader:
           gMapHeader (Addr.MAP_HEADER): +0x00 mapLayout, +0x04 mapEvents.
           MapEvents: +0x01 warpCount(u8), +0x08 warps ptr.
           WarpEvent (8 bytes): x(s16 @0), y(s16 @2), elevation, warpId, mapNum, mapGroup.
-        Indoor maps have 1-3 warps (the exit); returns [] on any read error.
+        Most indoor maps have 1-3 warps (the exit); returns [] on any read error.
         """
         try:
             events = self.client.read32(Addr.MAP_HEADER + 0x04)
@@ -363,7 +365,7 @@ class TilemapReader:
             count     = self.client.read8(events + 0x01)
             warps_ptr = self.client.read32(events + 0x08)
             out = []
-            for i in range(min(count, 16)):
+            for i in range(min(count, self._MAX_WARPS)):
                 base = warps_ptr + i * 8
                 out.append((self.client.read16(base), self.client.read16(base + 2)))
             return out
@@ -472,29 +474,44 @@ class TilemapReader:
             logger.warning("map connections read failed", exc_info=True)
             return []
 
+    _UNDEFINED = 0x3FF                       # MAPGRID_UNDEFINED: the padding round a map where no neighbour is connected
+    _STEP = {"N": (0, -1, "Up"), "S": (0, 1, "Down"), "W": (-1, 0, "Left"), "E": (1, 0, "Right")}
+    _OPEN = ("floor", "ledge", "map edge")
+
+    def step_kind(self, x: int, y: int, side: str) -> str:
+        """What a step from (x, y) towards `side` (N/S/E/W) meets, by the game's own rule (GetCollisionAtCoords): "floor", "ledge" (a one-way hop), "map edge" (the next map),
+        "water" (needs Surf), "wall" or "oob". Raised ground is floor to someone standing on it and a wall from below; a stair (elevation 0) joins the two. NPCs are not looked at."""
+        dx, dy, button = self._STEP[side]
+        tx, ty = x + dx, y + dy
+        if not self.ready or not (0 <= x < self._width and 0 <= y < self._height):
+            return "oob"
+        inside = 0 <= tx < self._width and 0 <= ty < self._height
+        if not inside and self._live_ptr is None:
+            return "oob"
+        try:
+            here, there = self._entry(x, y), self._entry(tx, ty)
+        except Exception:
+            logger.warning("step read failed at (%d, %d)", x, y, exc_info=True)
+            return "oob"
+        if not inside and there & 0x3FF == self._UNDEFINED:
+            return "oob"
+        if inside and self.ledge_dir(tx, ty) == button:
+            return "ledge"
+        if (there >> 10) & 0x3 or (inside and not self.side_ok((x, y), (tx, ty))):
+            return "wall"
+        a, b = (here >> 12) & 0xF, (there >> 12) & 0xF
+        level = a == b or a in (ELEV_WALL, ELEV_ANY) or b in (ELEV_WALL, ELEV_ANY) or (a, b) == (ELEV_WATER, ELEV_FLOOR)
+        if not level:
+            return "water" if b == ELEV_WATER else "wall"
+        return "floor" if inside else "map edge"
+
     def passable_directions(self, x: int, y: int) -> dict[str, bool]:
         """Return {N/S/E/W: can_walk} for each cardinal direction from (x, y)."""
-        result = {}
-        for label, dx, dy in (("N", 0, -1), ("S", 0, 1), ("W", -1, 0), ("E", 1, 0)):
-            info = self.read_tile(x + dx, y + dy)
-            result[label] = info.passable if info is not None else False
-        return result
+        return {side: self.step_kind(x, y, side) in self._OPEN for side in self._STEP}
 
     def surroundings_str(self, x: int, y: int) -> str:
         """
         Compact one-line summary for the agent observation.
-        Example: "N:floor S:wall E:floor W:water"
+        Example: "N:floor S:wall W:water E:floor"
         """
-        labels = []
-        for label, dx, dy in (("N", 0, -1), ("S", 0, 1), ("W", -1, 0), ("E", 1, 0)):
-            info = self.read_tile(x + dx, y + dy)
-            if info is None:
-                kind = "oob"
-            elif info.passable:
-                kind = "floor"
-            elif info.is_water:
-                kind = "water"
-            else:
-                kind = "wall"
-            labels.append(f"{label}:{kind}")
-        return " ".join(labels)
+        return " ".join(f"{side}:{self.step_kind(x, y, side)}" for side in self._STEP)
