@@ -137,7 +137,10 @@ def item_label(item_id: int) -> str:
     if item_id in TMHM:
         label, move, _ = TMHM[item_id]
         return f"{label} {move}"
-    return ITEM_LABELS.get(item_id) or ITEM_NAMES.get(item_id, f"item #{item_id}")
+    if name := ITEM_LABELS.get(item_id) or ITEM_NAMES.get(item_id):
+        return name
+    from knowledge.selling import TREASURE                                  # Nugget, Pearl …: only ever sold, so no shop list names them
+    return TREASURE[item_id][0] if item_id in TREASURE else f"item #{item_id}"
 
 
 def resolve_item(text: str) -> tuple[int | None, list[str]]:

@@ -17,6 +17,10 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **A battle handed back by a travel tool no longer shows the previous battle's Pokémon.** `quest`, `go_to` and friends return as soon as the battle screen is up, before the send-out, while `gBattleMons` still holds the last fight. A gym trainer was met with another Pokémon's moves ("Water Pulse has no PP left") and a full-HP lead reported as fainted. A battle that begins during a tool call is now advanced to its first menu before the model reads it.
+- **The Bag no longer reads as a transition.** Moving the Bag's cursor clears the menu byte, so the context became `TRANSITIONING` and `advance_dialog` pressed A 40 times inside the Bag. A known full-screen menu's callback now reads `IN_MENU` whatever the byte says.
+- **`go_to("Diglett's Cave")` works**, and the Nugget and other treasure are named in Bag listings instead of shown as `#110`.
+
 - **A faint no longer splits one battle into two.** When the active Pokémon faints the game hands over to the party screen's own callback, and the event observer read that as the battle ending, then logged the same fight again as a new one. About 7% of `battles.jsonl` rows were these `ended` phantoms, and run stats counted the battles twice. The observer now keeps a battle open while the party screen is up and the outcome byte is still 0.
 - **A script's text box no longer traps `close_menus`.** A scripted message on the field (the Running Shoes hand-over in Pewter) reads as `IN_MENU`, ignores B, and `close_menus` pressed B 14 times with nothing happening. `MenuDriver.script_text_up()` now recognises it (script running, no Start-menu task); `close_menus` presses A through it (a real Yes/No still gets B), the menu hint and `go_to`'s interruption message point at `advance_dialog()`.
 

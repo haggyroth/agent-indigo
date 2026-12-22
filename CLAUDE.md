@@ -190,7 +190,7 @@ elif cb2 == CB2_OVERWORLD:                # 0x080565B5   (field callback)
     elif read8(SCRIPT_RAM) != 0:          # byte[0]      -> DIALOG_OPEN  (NPC/sign/script)
     else:                                 #              -> OVERWORLD  (stale MENU_OPEN lands here)
 else:                                     # full-screen menu has its own callback
-    if menu:                              #              -> IN_MENU  (Pokédex/Party/Bag/Option/…)
+    if menu or cb2 in FULLSCREEN_MENU_CB2: #             -> IN_MENU  (Pokédex/Party/Bag/Option/…; the Bag zeroes `menu` when its cursor moves)
     else:                                 #              -> TRANSITIONING  (warps, load screens)
 ```
 

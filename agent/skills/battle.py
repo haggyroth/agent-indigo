@@ -1352,7 +1352,7 @@ class BattleMixin:
         Using an item spends your turn. (Overworld item use isn't handled here.)"""
         from game.constants import Addr
         from game.state import GameContext
-        from knowledge.shopping import ITEM_NAMES
+        from knowledge.shopping import ITEM_NAMES, item_label
         REVIVES = (24, 25)                              # Revive, Max Revive
         HEAL_ONLY_ITEMS = (13, 19, 20, 21, 22)          # Potion, Full Restore, Max / Hyper / Super Potion (Full Restore also cures: handled by status)
         if self.reader.detect_context() != GameContext.IN_BATTLE:
@@ -1370,7 +1370,7 @@ class BattleMixin:
         pocket = self.reader.read_items_pocket()
         order = [i for i, _ in pocket]
         if iid not in order:
-            have = ", ".join(ITEM_NAMES.get(i, f"#{i}") for i in order) or "nothing usable"
+            have = ", ".join(item_label(i) for i in order) or "nothing usable"
             return f"No {ITEM_NAMES.get(iid, item)} in your Items pocket (you have: {have})."
         target_index = order.index(iid)
         before_qty = dict(pocket).get(iid, 0)

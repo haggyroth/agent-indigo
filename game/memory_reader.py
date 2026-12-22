@@ -188,8 +188,10 @@ class LeafGreenReader:
 
         # Non-field, non-battle callback: a full-screen menu has its own callback
         # (Pokédex/Party/Bag/Option/…) AND sets MENU_OPEN; everything else here is
-        # a warp/load/intro screen.
-        if menu_flag:
+        # a warp/load/intro screen. The byte is not reliable INSIDE a screen: the Bag
+        # zeroes it as soon as its cursor moves (advance_dialog then pressed A 40× in
+        # the Bag), so a known full-screen menu's callback is enough on its own.
+        if menu_flag or cb2 in Addr.FULLSCREEN_MENU_CB2:
             return GameContext.IN_MENU
         return GameContext.TRANSITIONING
 
