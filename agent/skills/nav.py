@@ -1566,6 +1566,7 @@ class NavMixin:
                 return out                       # the nested trip already recorded its reason
 
         cleared = False
+        missed: set = set()                     # (from, to) crossings of this trip that landed in the wrong part of a split map
         for _hop in range(self._HOP_BUDGET):   # higher budget: auto-fled battles each cost a hop
             # A trainer spotting us, post-battle text, or a stray menu leaves the
             # game non-walkable (often misreads as IN_MENU). Advance it to overworld
@@ -1637,7 +1638,11 @@ class NavMixin:
             before = cur
             before_pos = (px, py)
             if kind_step == "connection":
-                res = self._go_to_map(arg, dest=next_map[:2])
+                # Crossing at the nearest tile can land in another part of the far map than the plan needs; once it has, cross where the edge lands in that part.
+                res = self._go_to_map(arg, dest=next_map[:2], **({"region": next_map[2]} if (cur_node, next_map) in missed else {}))
+                now = tuple(self.reader.read_current_map())
+                if len(next_map) == 3 and now == tuple(next_map[:2]) and node_for(*now, *self.reader.read_player_pos()) != next_map:
+                    missed.add((cur_node, next_map))
             elif kind_step in ("cut", "surf", "snorlax"):   # a Cut tree / rock, or a stretch of water, between two regions of this map: walk to the tile beyond it (walk_to cuts / surfs on the way)
                 res = self._walk_to(*arg)
             else:   # warp: walk onto the door/stairs tile (walk_to steps through)

@@ -21,6 +21,7 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **`grind` gets into Route 5's grass when travel lands it on the side lane.** The grass is a fenced strip that can only be entered from the north, so arriving out of the Underground Path counted as reaching Route 5 with nothing to walk on. `grind` now goes round (up to Cerulean City and back in). A `go_to` that crosses a map edge into the wrong part of a split map now crosses at the right tiles on its next try; it could bounce between the two maps until it gave up.
 - **`grind` no longer gives up with "Couldn't reach tall grass" beside a trainer standing in it.** The nearest grass tile was chosen without looking at who stood on it: Route 6's Picnicker and Camper stand in the grass, so their tiles won and walking there stopped one short, call after call. Occupied tiles are skipped, by `grind` and by `quest('hunt …')`.
 
 - **Travel no longer gets stuck behind a smashed rock or cut tree.** The region tables left a pocket with no door of its own unlabelled, so from inside one the router took every ladder of the floor to be in reach and aimed for one it could not walk to (Cerulean Cave 2F at (9,14): "No walkable path to (13,4)", on every retry). `tools/gen_regions.py` now gives such a pocket the region it opens into; eleven maps gain labels.
