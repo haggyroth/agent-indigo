@@ -22,6 +22,7 @@ LOW_HP = 0.34                  # at or under this share of its HP the active mon
 KO_WATCH = 0.6                 # …and up to this share when the foe's best hit would KO it (a full-HP one-shot is not worth a line)
 FINISH_FRAC = 0.25             # a foe at/below this share of its HP may be worth finishing instead of retreating
 from knowledge.move_semantics import ABILITY_IMMUNITY    # abilities that make a whole attacking type do nothing (id -> (name, type)); ids are Gen III
+from game.state import can_battle
 
 
 @dataclass(frozen=True)
@@ -144,7 +145,7 @@ def _fighting(i: int, p, active_species: int, active_i: int | None) -> bool:
 def switch_options(party, active_species: int = 0, active_i: int | None = None) -> str:
     """'Can switch to: 3:Kakuna (16/25), 4:Pidgey (7/22)' — the living, not-already-fighting teammates (for refusals)."""
     opts = [f"{i + 1}:{label(p)} ({p.current_hp}/{p.max_hp})" for i, p in enumerate(party)
-            if p.current_hp > 0 and not _fighting(i, p, active_species, active_i)]
+            if can_battle(p) and not _fighting(i, p, active_species, active_i)]
     return ("Can switch to: " + ", ".join(opts)) if opts else "Nobody else is able to fight."
 
 
@@ -165,6 +166,9 @@ def roster(party, active_species: int, foe_name: str = "", foe_level: int = 0, f
     bits = []
     for i, p in enumerate(party):
         tag = f"{i + 1} {label(p)}"
+        if getattr(p, "is_egg", False):
+            bits.append(f"{i + 1} EGG (cannot battle)")
+            continue
         if p.current_hp <= 0:
             bits.append(f"{tag} FAINTED")
             continue
@@ -194,7 +198,7 @@ def better_matchup(party, active_species: int, foe_name: str = "", foe_level: in
         return ""
     best = None
     for i, p in enumerate(party):
-        if i == me_i or p.current_hp <= 0 or not p.max_hp or p.current_hp / p.max_hp < SWITCH_HP_FLOOR:
+        if i == me_i or not can_battle(p) or not p.max_hp or p.current_hp / p.max_hp < SWITCH_HP_FLOOR:
             continue
         move, mult = best_attack(p, foe.types, foe.level, foe.ability)
         take = foe_pressure(foe.types, p, foe.moves)

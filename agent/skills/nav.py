@@ -11,6 +11,7 @@ from agent.skills.base import log_once
 from knowledge.distance import PLATEAU_CENTER
 from knowledge.navigation import MAP_NAMES, nearest_mart
 from knowledge.travel_rules import PC_TOWNS, no_walk_reason
+from game.state import can_battle, wiped_out
 
 FLAG_B_DASH = 0x82F                      # FLAG_SYS_B_DASH: the Running Shoes (Oak's Aide, Pewter City)
 FLAG_SYS_ON_CYCLING_ROAD = 0x830        # SYS_FLAGS (0x800) + 0x30: set on Route 16's lower road and Routes 17-18; the game keeps you on the Bicycle there
@@ -805,6 +806,7 @@ class NavMixin:
         fuzzily), routing waypoints to the nearest such map from the current spot."""
         from knowledge.ferry import harbor_name
         from knowledge.map_graph import MAP_KIND, nearest_of_kind, node_for
+        from knowledge.navigation import place_name
         # normalise: lowercase, strip, drop accents (é→e) so "Poké Mart" matches.
         dest = str(destination).strip().lower().replace("é", "e").replace("è", "e")
         if dest.startswith("map:"):                  # an exact map, "map:<bank>,<id>" — a Center the heal trip picked itself (Centers have no names)
@@ -818,7 +820,7 @@ class NavMixin:
                 region = parts[2].strip().upper() if parts[2].strip().isalpha() else parts[2].strip()
                 return (*goal, region), (MAP_NAMES.get(goal) or f"map {goal[0]},{goal[1]}") + f" ({region} part)"
             if len(goal) == 2:
-                return goal, MAP_NAMES.get(goal) or harbor_name(goal) or f"the Pokémon Center ({goal[0]}, {goal[1]})"
+                return goal, MAP_NAMES.get(goal) or harbor_name(goal) or place_name(goal)
             return None, f"Unknown destination '{destination}'."
         # Region-qualify the start so routing off a split map (Route 2) is correct.
         bank, mid = self.reader.read_current_map()
@@ -1016,7 +1018,7 @@ class NavMixin:
             # or a scraped-through win that left the lead low. Trainers pay 1.5× XP, so when a teammate is
             # lagging it starts the fight and is tagged out for a finisher (see _train_fight).
             fought_at = self.reader.read_current_map()       # a blackout moves us to a Center: remember where the trainer stood
-            lag = [(i, p) for i, p in self._lagging_mons() if p.current_hp > 0 and p.max_hp
+            lag = [(i, p) for i, p in self._lagging_mons() if can_battle(p) and p.max_hp
                    and p.current_hp / p.max_hp >= 0.7]
             if lag and not self._has_must_need():
                 self._train_fight((lag[0][1].species_id, lag[0][1].max_hp))
@@ -1025,7 +1027,7 @@ class NavMixin:
             outcome = self.mgba.read8(Addr.BATTLE_OUTCOME)
             party = self.reader.read_party()
             if outcome in (Addr.B_OUTCOME_LOST, Addr.B_OUTCOME_DREW) or (
-                    party and all(p.current_hp == 0 for p in party)):
+                    wiped_out(party)):
                 # Remember WHERE we lost: a mandatory trainer on the way (the rival at Cerulean's north exit,
                 # Route 22) beats an under-levelled team every time, and a retry loop of
                 # lose → Pokémon Center → walk back → lose again helps nobody.
@@ -1443,7 +1445,7 @@ class NavMixin:
             if not route:
                 return ""
             party = self.reader.read_party()
-            lead = next((p for p in party if p.current_hp > 0), None)
+            lead = next((p for p in party if can_battle(p)), None)
             if lead is None:
                 return ""
             uncaught = (lambda sid: self.reader.read_dex_owned(sid) is False) if self._completion_run() else None

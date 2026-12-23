@@ -166,7 +166,7 @@ def build_system_prompt(ltm: LongTermMemory, journal: BattleJournal,
 You run in an AUTONOMOUS LOOP. There is no human giving you tasks and nothing to
 answer in words. Each message you receive is a fresh live snapshot of the game
 (it starts with `Context: …`) — that snapshot IS your instruction. On EVERY turn
-you MUST take action by calling a tool (almost always `press_button`). Never
+you MUST take action by calling a tool (a high-level one whenever it fits; `press_button` is the fallback). Never
 reply with text only, and never conclude "there is no task" — there always is:
 read the snapshot, decide the single best next action toward the Goal, and call
 the tool to perform it. To make progress you must keep moving toward the next
@@ -316,7 +316,7 @@ You can never deposit your last battle-ready Pokémon.
    at. They never work in a town building, and they abandon the trip or quest you are on.
 9. {loss_rule}
 10. In DIALOG_OPEN: press A to advance. In IN_MENU: navigate with the D-pad + A, or press B to close it — do not press movement to "walk".
-11. In TRANSITIONING: call wait_frames(30) and re-read; do not act until the context changes.
+11. In TRANSITIONING: call advance_dialog(); do not act until the context changes.
 
 {nuzlocke}{completionist}{gym_prep}## Keep the whole team level
 Nobody should trail your highest level by more than 7 (top L40 → nobody under L33).

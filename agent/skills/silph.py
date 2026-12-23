@@ -8,7 +8,7 @@ Eleven floors joined by stairs and teleport pads, with card-key doors. knowledge
   3. Giovanni — stepping on 11F (5,15) or (6,15) starts the scene and the battle (FLAG_HIDE_SAFFRON_ROCKETS 0x3E is set when it ends);
   4. the President at 11F (9,9) gives the Master Ball (FLAG_GOT_MASTER_BALL_FROM_SILPH 0x250)."""
 from agent.skills.newgame import nickname_by_model
-from game.state import GameContext
+from game.state import GameContext, can_battle
 from knowledge import silph_route as route
 from knowledge.silph_data import FLOORS
 
@@ -135,7 +135,7 @@ class SilphMixin:
             if stage is None:
                 break
             if train and stage == "the floor trainers":
-                lead = next((p for p in self.reader.read_party() if p.current_hp > 0), None)
+                lead = next((p for p in self.reader.read_party() if can_battle(p)), None)
                 if lead is None or (lead.max_hp and lead.current_hp / lead.max_hp < TRAIN_LOW_HP):
                     return (f"{(lead.nickname or lead.species_name) if lead else 'The team'} is worn down — heal() (the Saffron Pokémon Center; the woman on Silph Co. 9F heals too), "
                             f"then {call} again to fight the next floor's trainers.")

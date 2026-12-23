@@ -20,6 +20,17 @@ def shiny_value(personality: int, ot_id: int) -> int:
     return (ot_id >> 16) ^ (ot_id & 0xFFFF) ^ (personality >> 16) ^ (personality & 0xFFFF)
 
 
+def can_battle(mon) -> bool:
+    """Is this party member able to fight: some HP left, and not an Egg (an Egg has full HP, but the game never lets it out and a party of Eggs and
+    fainted Pokémon is a whiteout)."""
+    return mon.current_hp > 0 and not getattr(mon, "is_egg", False)
+
+
+def wiped_out(party) -> bool:
+    """Nobody in a (readable, non-empty) party can battle: the game's own whiteout condition."""
+    return bool(party) and not any(can_battle(p) for p in party)
+
+
 @dataclass
 class PokemonStatus:
     slot: int
@@ -42,7 +53,7 @@ class PokemonStatus:
     held_item: int = 0    # item id the Pokémon is holding (0 = none)
     stats: tuple = ()     # the game's own computed (maxHP, Atk, Def, Spe, SpA, SpD) — party Pokémon only
     valid: bool = True    # the struct passed the game's own integrity check (Gen III checksum, not a Bad Egg); False = decoded garbage (a mid-write frame)
-    is_egg: bool = False  # the Egg flag (Gen III FRLG has no eggs to obtain; set by the game's own bitfield)
+    is_egg: bool = False  # the Egg flag, from the game's own bitfield (the Togepi egg, the Day Care's): it has HP but cannot battle — see can_battle
     stale: bool = False   # this slot's data is the previous good read, served because the current one was invalid (see LeafGreenReader.read_party)
 
     @property

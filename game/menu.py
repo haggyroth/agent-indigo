@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from game.constants import Addr
 from game.memory_reader import active_task_funcs
-from game.state import GameContext
+from game.state import GameContext, can_battle
 
 # sStartMenuOrder action ids (pokefirered start_menu.c STARTMENU_*)
 START_MENU_NAMES = {
@@ -61,7 +61,7 @@ def forced_party_screen(mgba, reader) -> bool:
 def _healthy_roster(reader) -> str:
     party = reader.read_party()
     alive = [f"{i + 1}:{p.species_name} (HP {p.current_hp}/{p.max_hp})"
-             for i, p in enumerate(party) if p.current_hp > 0 and p.species_name]
+             for i, p in enumerate(party) if can_battle(p) and p.species_name]
     return ", ".join(alive) or "none"
 
 

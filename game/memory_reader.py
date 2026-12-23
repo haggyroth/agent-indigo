@@ -140,6 +140,7 @@ class LeafGreenReader:
         from the OLD timeline must never answer for the new one. Also counts as a map change (a loaded state is a reloaded floor)."""
         self._last_badges, self._last_pos, self._last_map = (0, 0), (0, 0), (0, 0)
         self._last_good_party = None
+        self.__dict__.pop("_slot_good", None)               # the per-slot fallback of read_party: a slot unreadable just after the load showed the old timeline's Pokémon
         self.__dict__.pop("_cache_store", None)
         self.map_epoch += 1
 

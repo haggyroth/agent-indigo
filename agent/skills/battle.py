@@ -3,6 +3,7 @@ best-move auto-fight driver. See agent.lm_studio_client.AgentClient
 (which inherits BattleMixin)."""
 from agent.skills.base import log_once
 from game.memory_reader import active_slot
+from game.state import can_battle
 import re
 
 
@@ -535,7 +536,7 @@ class BattleMixin:
             party = party if party is not None else self.reader.read_party()
             hit = active_slot(self.reader, party)
             if hit is None:
-                hit = next((i for i, p in enumerate(party) if p.current_hp > 0), None)
+                hit = next((i for i, p in enumerate(party) if can_battle(p)), None)
             return (hit, party[hit]) if hit is not None else (None, None)
         except Exception:
             log_once("battle._lead_mon", "battle._lead_mon: tolerated failure (no lead named)")
@@ -553,7 +554,7 @@ class BattleMixin:
         from knowledge.matchup import label
         try:
             me_i, _me = self._lead_mon(party)
-            owners = [(i, p) for i, p in enumerate(party) if i != me_i and p.current_hp > 0 and key in [m.lower() for m in p.move_names if m]]
+            owners = [(i, p) for i, p in enumerate(party) if i != me_i and can_battle(p) and key in [m.lower() for m in p.move_names if m]]
         except Exception:
             return ""
         if not owners:
@@ -656,6 +657,8 @@ class BattleMixin:
             if forced_party_screen(self.mgba, self.reader):
                 return ("Your Pokémon fainted — the game is forcing a replacement. Call "
                         f"switch_pokemon('<name or slot>'). Healthy: {_healthy_roster(self.reader)}.")
+            if self.mgba.read32(Addr.GMAIN_CALLBACK2) == Addr.NAMING_CB2:
+                return "Naming screen open — call enter_name('<name>') (letters/digits)."
             if self.reader.detect_context() != GameContext.IN_BATTLE:
                 if self._battle_truly_over():
                     self._settle_evolution()
@@ -664,6 +667,8 @@ class BattleMixin:
                 self._battle_advance()           # transient (send-out / fade)
                 continue
             self._wait_idle()
+            if self._nickname_box_live():        # A would answer YES and then type AAAA on the keyboard
+                return "The game asks 'Give a nickname to the Pokémon you caught?' — answer_prompt('yes'), then enter_name('<name>'); or answer_prompt('no')."
             learn = self._maybe_drive_learn()
             if learn:
                 return learn
@@ -702,6 +707,53 @@ class BattleMixin:
         self.mgba.tap("Up"); self.mgba.tick(24)
         r2 = self.mgba.read8(cur)
         return r1 != r0 or r2 != r1
+
+    def _nickname_box_live(self) -> bool:
+        """The post-catch 'Give a nickname?' box is taking input — read from the battle script, so no button is pressed to find out."""
+        from game.constants import Addr
+        return (self.mgba.read32(Addr.BATTLE_SCRIPT_PTR) == Addr.SCRIPT_CAUGHT_NICKNAME and self.mgba.read8(Addr.BATTLE_COMM_STATE) == 1
+                and self.mgba.read32(Addr.GMAIN_CALLBACK2) == Addr.CB2_BATTLE)
+
+    def _answer_battle_prompt(self, answer: str) -> str:
+        """answer_prompt() in a battle. Its Yes/No boxes keep their own cursor, so the field driver never saw one: the free switch, a move to learn, and the
+        nickname after a catch. Nothing is pressed when none of them is up."""
+        yes = str(answer).strip().lower() in ("yes", "y", "true", "1", "ok", "confirm")
+        if self._shift_prompt_live():
+            if yes:
+                return "To take the free switch, name who comes in: switch_pokemon('<name or slot>') answers the box for you."
+            self._decline_shift_prompt()
+            return "Answered NO — your Pokémon stays in. Call advance_dialog() until it's your turn."
+        if self._delete_box_live():
+            idx, mon = self._learner()
+            if yes:
+                note = self._resolve_move_learn()
+            else:
+                self._offer_learner = idx
+                self._decline_at_box()
+                note = f"{(mon.nickname or mon.species_name) if mon else 'Your Pokémon'} kept its moves"
+            self._learn_armed, self._offer_resolved = False, self._move_to_learn()
+            return f"{note}. Call advance_dialog() until it's your turn."
+        if self._nickname_box_live():
+            return self._answer_nickname_box(yes)
+        return "No Yes/No box is open in this battle. Call advance_dialog() to move the text on, or use_move / switch_pokemon / catch if it's your turn."
+
+    def _answer_nickname_box(self, yes: bool) -> str:
+        from game.constants import Addr
+        if not yes:
+            self.mgba.tap("B")
+            self.mgba.tick(24)
+            return "Answered NO — it keeps its species name. Call advance_dialog() to finish."
+        for _ in range(3):                           # cursor to YES (0), then A
+            if self.mgba.read8(Addr.BATTLE_YESNO_CURSOR) == 0:
+                break
+            self.mgba.tap("Up")
+            self.mgba.tick(8)
+        self.mgba.tap("A")
+        for _ in range(40):                          # the keyboard fades in over about a second
+            self.mgba.tick(10)
+            if self.mgba.read32(Addr.GMAIN_CALLBACK2) == Addr.NAMING_CB2:
+                return "Answered YES. The naming screen is open — call enter_name('<name>')."
+        return "Pressed YES but the naming screen did not open — call advance_dialog() to see where the game is."
 
     def _give_nickname(self, nickname: str, species: str = "", taken=()) -> str:
         """At the 'Give a nickname?' Yes/No: choose YES, wait for the keyboard, type, confirm. Never strands the battle: if the box never opens the
@@ -875,7 +927,7 @@ class BattleMixin:
             self._ball_thrown_at = foe_pid
         # A ball was thrown. Resolve using gBattleOutcome — the ONLY reliable verdict:
         # a transient action-menu handler flickers through even a successful catch, and
-        # the party count lags. == B_OUTCOME_CAUGHT the instant the catch succeeds.
+        # the party count lags. It turns B_OUTCOME_CAUGHT once the nickname box is answered.
         # Advance with B only — it advances capture/broke-free/Pokédex text, declines
         # the "give a nickname?" prompt, and is a harmless no-op at the action menu
         # (unlike A, which would attack). If the outcome stays 0 through the loop, the
@@ -1155,7 +1207,7 @@ class BattleMixin:
         if not forced_party_screen(self.mgba, self.reader):
             return None
         party = self.reader.read_party()
-        alive = [(i, p) for i, p in enumerate(party) if p.current_hp > 0]
+        alive = [(i, p) for i, p in enumerate(party) if can_battle(p)]
         if not alive:
             return None
         alive = [(i, p) for i, p in alive if not self._nuzlocke_dead(p)] or alive      # (only dead ones left standing: the game insists on a choice)
@@ -1307,6 +1359,9 @@ class BattleMixin:
         if slot is None:
             return err
         mon = party[slot]
+        if getattr(mon, "is_egg", False):
+            return ("That is an Egg — it cannot battle. "
+                    f"{switch_options(party, self.mgba.read16(Addr.BATTLE_MON0_SPECIES), active_slot(self.reader, party))}")
         if mon.current_hp == 0:
             return (f"{mon.species_name} has fainted — it cannot be sent out. "
                     f"{switch_options(party, self.mgba.read16(Addr.BATTLE_MON0_SPECIES), active_slot(self.reader, party))}")
@@ -1445,7 +1500,7 @@ class BattleMixin:
                 return f"{party0[tslot].species_name} has not fainted — a Revive only works on a fainted Pokémon."
             if iid in HEAL_ONLY_ITEMS and party0[tslot].current_hp == 0:
                 return f"{party0[tslot].species_name} has fainted — a {ITEM_NAMES.get(iid, item)} cannot heal it; a Revive brings it back."
-            if iid in HEAL_ONLY_ITEMS and party0[tslot].current_hp >= party0[tslot].max_hp:
+            if iid in HEAL_ONLY_ITEMS and party0[tslot].current_hp >= party0[tslot].max_hp and not (iid == 19 and party0[tslot].status not in ("healthy", "", None)):
                 return f"{party0[tslot].species_name} is already at full HP — the {ITEM_NAMES.get(iid, item)} would do nothing."
         tmon = party0[tslot] if tslot is not None else None
         if tmon is not None and tslot == active_slot(self.reader, party0):
@@ -1472,7 +1527,7 @@ class BattleMixin:
         if self.mgba.read16(SD + Addr.BAG_POCKET_OFF) != Addr.BAG_POCKET_ITEMS:
             self._exit_battle_menus()
             return "Couldn't reach the Items pocket — try use_item again."
-        for _ in range(16):                      # walk the list cursor to the item
+        for _ in range(len(order) + 16):         # walk the list cursor to the item (one row a press, the pocket holds 42; the spare presses are for ones the game drops)
             cur = self.mgba.read8(Addr.BAG_LIST_CURSOR) + self.mgba.read8(Addr.BAG_LIST_SCROLL)
             if cur == target_index:
                 break

@@ -10,7 +10,7 @@ party panel = slot).
 import re
 
 from game.constants import Addr
-from game.state import GameContext
+from game.state import GameContext, can_battle
 
 STORAGE_CB2 = Addr.STORAGE_CB2           # gMain.callback2 while the storage screen is up
 AREA_ADDR, POS_ADDR = Addr.STORAGE_CURSOR_AREA, Addr.STORAGE_CURSOR_POS
@@ -284,7 +284,7 @@ class PCMixin:
         name = mon.nickname or mon.species_name
         if len(party) < 2:
             return "That's your only Pokémon — the PC won't take your last one."
-        if not any(j != i and p.current_hp > 0 for j, p in enumerate(party)):
+        if not any(j != i and can_battle(p) for j, p in enumerate(party)):
             return f"{name} is your only Pokémon able to battle — the PC refuses to take it. Heal the others first."
         if not force:
             others = {m for j, p in enumerate(party) if j != i for m in (p.move_names or [])}

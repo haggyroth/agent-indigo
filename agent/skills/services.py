@@ -8,7 +8,7 @@ the naming keyboard) — never by counting presses — stopping the moment the p
 * Day Care (Route5_PokemonDayCare, data/scripts/day_care.inc): with nobody inside, "raise a Pokémon?" YES → party screen → he keeps it (the party needs a second Pokémon that can
   still fight). Collecting: he says how many levels it grew, the fee is ¥100 + ¥100 per level gained, "pay?" YES → it is back as the last party member. It gains 1 exp per step you walk."""
 from game.constants import Addr
-from game.state import GameContext
+from game.state import GameContext, can_battle
 
 NAME_RATER_MAP, NAME_RATER_STAND = (8, 4), (4, 5)            # he stands at (4,4)
 DAYCARE_MAP, DAYCARE_STAND = (17, 0), (4, 5)                 # the Day Care man stands at (4,4)
@@ -114,7 +114,7 @@ class ServicesMixin:
             slot, err = self._pick_party(pokemon, party)
             if slot is None:
                 return err
-            alive = [p for i, p in enumerate(party) if i != slot and p.current_hp > 0]
+            alive = [p for i, p in enumerate(party) if i != slot and can_battle(p)]
             if len(party) < 2 or not alive:
                 return "He only takes a Pokémon if another one in your party can still battle."
             if party[slot].current_hp <= 0:

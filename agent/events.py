@@ -18,6 +18,7 @@ import time
 from collections import Counter, deque
 
 from agent.skills.base import log_once
+from game.state import can_battle, wiped_out
 
 LEVELS = {"quiet": 0, "events": 1, "debug": 2}
 
@@ -232,7 +233,7 @@ def _observe_party(reader) -> None:
     party = list(reader.read_party())
     if not party or not all(_plausible(p) for p in party):       # a battle-load / transition frame can read as garbage
         return
-    if any(p.current_hp > 0 for p in party):
+    if any(can_battle(p) for p in party):
         _S["blackout"] = False                                   # somebody is standing: the next wipe is a new whiteout
     new = {p.personality: p for p in party if getattr(p, "personality", 0)}
     old = _S["party"]
@@ -341,7 +342,7 @@ def _observe_battle(reader) -> None:
     if cur is not None:
         _S["battle"] = None
         party = reader.read_party()
-        wiped = bool(party) and all(p.current_hp == 0 for p in party)
+        wiped = wiped_out(party)
         outcome = battle_outcome_label(reader.client.read8(Addr.BATTLE_OUTCOME), wiped)
         kind = "trainer" if cur["trainer"] else "wild"
         OUTCOMES[outcome] += 1

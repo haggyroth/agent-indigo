@@ -18,7 +18,7 @@ from game.constants import Addr  # noqa: F401  (kept for callers that patch it)
 from game.memory_reader import active_slot
 from game.menu import MenuDriver
 from game.pathfinding import door_centers
-from game.state import GameContext
+from game.state import GameContext, can_battle
 from knowledge.area_guide import guide_for as area_guide
 from knowledge.bag import bag_digest, booster_note, stone_notes, vitamin_notes
 from knowledge.battle import (battle_idle_nudge, battle_summary, overworld_pp_summary, stat_stage_line, trainer_intro, xp_share_hint)
@@ -410,7 +410,7 @@ def _shortcuts(t: Tick) -> list[str]:
 
     def repel():
         have = dict(r.read_items_pocket())
-        lead = next((p for p in party if p.current_hp > 0), party[0])
+        lead = next((p for p in party if can_battle(p)), party[0])
         return repel_note(t.here, lead.level, r.read_var(VAR_REPEL_STEP_COUNT), sum(have.get(i, 0) for i in REPEL_IDS), len(party))
 
     note = _safe("repel", repel, "")

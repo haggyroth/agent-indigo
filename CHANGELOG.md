@@ -21,6 +21,15 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **The nickname after a catch is the model's to answer.** When a catch was still playing out, `advance_dialog` pressed A through "Give a nickname?", and `answer_prompt` said no box was open. `advance_dialog` now stops at the box, and `answer_prompt` answers it and the other Yes/No boxes of a battle (the free switch, a move to learn). It presses nothing when none is up.
+- **An Egg is not a fighter.** It has HP, so it was offered as a switch, counted as "lagging", and kept a party of an Egg and fainted Pokémon from reading as a whiteout.
+- **Places are called by their own name.** Every map without a hand-written name was "the Pokémon Center", so Saffron Gym answered "Arrived at the Pokémon Center (14, 3)".
+- **Battle items far down the Bag are reached on the first call.** The cursor stopped after 16 rows.
+- **A Full Restore can cure a Pokémon at full HP**, in and out of battle. It was refused as useless.
+- **A loaded state no longer shows a Pokémon from before the load** when a party slot cannot be read straight after it.
+- **`LLM_RETRIES` is the whole retry count.** The OpenAI SDK retried twice more on top of it, so `LLM_RETRIES=0` sent three requests.
+- **`TOKEN_BUDGET` says when it cannot work.** With an endpoint that reports no token usage it never stopped a run, silently.
+- **Advice that contradicted the game or itself:** the Celadon Dept. Store does sell Water / Thunder / Fire Stones, the Bicycle works in some caves, and the system prompt no longer prefers `press_button` in one line and the skills in another, or gives two answers for TRANSITIONING.
 - **An eval that crashes keeps the scenarios it finished.** The scorecard was written once, at the end; it is now written after every scenario.
 - **The live suite no longer rewrites its own fixture.** One test saved over `post_hof.ss1`, where a dozen others start, on every run. It is made only when missing, and the suite fails if a fixture changes.
 - **The README's test counts are checked**, and the walk through Viridian Forest to Pewter City is an ordinary test again instead of an expected failure.

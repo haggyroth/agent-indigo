@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import re
 from types import SimpleNamespace
+from game.state import can_battle
 
 # Lead level wanted before each gym, and the town to head for once that badge is in hand.
 GYM_PLAN = [
@@ -42,7 +43,7 @@ class ScriptedPolicy:
         from knowledge.party import can_attack
         if forced_party_screen(self.m, self.r):
             party = self.r.read_party()
-            ok = [i for i, p in enumerate(party) if p.current_hp > 0]
+            ok = [i for i, p in enumerate(party) if can_battle(p)]
             return "switch_pokemon", {"target": str((ok or [0])[0] + 1)}
         trainer = bool(self.m.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER)
         _ids, names, pp, _d, _t = self.c._active_moves_view()
@@ -62,7 +63,7 @@ class ScriptedPolicy:
             return "use_move", {"move": "Struggle"}
         party = self.r.read_party()
         active = self.r.read_active_battle_species()
-        backups = [i for i, p in enumerate(party) if p.species_id != active and p.current_hp > 0 and can_attack(p)]
+        backups = [i for i, p in enumerate(party) if p.species_id != active and can_battle(p) and can_attack(p)]
         if backups:
             return "switch_pokemon", {"target": str(backups[0] + 1)}
         if not trainer:
@@ -78,7 +79,7 @@ class ScriptedPolicy:
         if ctx != GameContext.OVERWORLD:
             from game.menu import forced_party_screen
             if forced_party_screen(self.m, self.r):         # a faint's forced replacement reads IN_MENU or TRANSITIONING: B / A do nothing, pick someone
-                ok = [i for i, p in enumerate(self.r.read_party()) if p.current_hp > 0]
+                ok = [i for i, p in enumerate(self.r.read_party()) if can_battle(p)]
                 return "switch_pokemon", {"target": str((ok or [0])[0] + 1)}
         if ctx == GameContext.IN_MENU:
             return "close_menus", {}

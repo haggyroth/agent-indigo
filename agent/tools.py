@@ -318,8 +318,8 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "answer_prompt",
         "description": "Answer an open YES/NO box (e.g. 'Would you like to save?', shop or "
-                       "NPC questions). Waits for the box to take input, sets the cursor, "
-                       "and confirms. Not for battle menus.",
+                       "NPC questions; in battle: a nickname, a new move). Sets the cursor "
+                       "and confirms.",
         "parameters": {"type": "object", "properties": {
             "answer": {"type": "string", "enum": ["yes", "no"]},
         }, "required": ["answer"]},

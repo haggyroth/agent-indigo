@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from knowledge.leafgreen_data import GYMS, GYM_ACE_LEVEL
 from knowledge.party import attack_pp, can_attack, lagging_mons
+from game.state import can_battle
 
 HURT_FRACTION = 0.5        # any member below this → heal
 LEAD_FRACTION = 0.6        # the lead matters more
@@ -70,7 +71,7 @@ def assess(party, balls: int = 0, potions: int = 0, money: int = 0, gyms_beaten=
     needs: list[Need] = []
     if not party:
         return needs
-    alive = [p for p in party if p.current_hp > 0]
+    alive = [p for p in party if can_battle(p)]
     hurt = [p for p in party if p.max_hp and p.current_hp / p.max_hp < HURT_FRACTION]
     lead = party[0]
     why = []

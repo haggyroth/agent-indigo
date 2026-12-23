@@ -8,7 +8,7 @@ from agent.nuzlocke import NuzlockeRun
 from memory.nuzlocke_ledger import NuzlockeLedger, new_run_id
 from game.memory_reader import LeafGreenReader
 from game.options import apply_battle_style
-from game.state import GameContext, GameState, StateDiff
+from game.state import GameContext, GameState, StateDiff, can_battle, wiped_out
 from game.tilemap_reader import TilemapReader
 from agent.lm_studio_client import AgentClient
 from agent.llm_retry import LLMFatalError
@@ -169,6 +169,9 @@ def _guard_stop(run: "_RunState", client, wall_deadline: float, max_steps: int) 
         return "max_llm_calls", f"Reached MAX_LLM_CALLS={MAX_LLM_CALLS} — stopping."
     if TOKEN_BUDGET and client.total_tokens >= TOKEN_BUDGET:
         return "token_budget", f"Reached TOKEN_BUDGET={TOKEN_BUDGET} — stopping."
+    if TOKEN_BUDGET and client.llm_calls and not client.total_tokens and not run.no_usage_warned:
+        run.no_usage_warned = True
+        console.print("[yellow]⚠ This LLM endpoint reports no token usage, so TOKEN_BUDGET cannot stop the run. Set MAX_LLM_CALLS or MAX_WALL_SECONDS to cap it.[/]")
     if wall_deadline and time.time() >= wall_deadline:
         return "max_wall", "Reached the wall-clock cap — stopping."
     return None
@@ -451,6 +454,7 @@ class _RunState:
     area_shown: Optional[tuple] = None    # the map whose area guide was last shown (see agent.observation._area)
     prev_map_key: Optional[tuple[int, int]] = None
     transitioning_steps: int = 0
+    no_usage_warned: bool = False          # TOKEN_BUDGET is set but the endpoint reports no usage: said once
     blackout_active: bool = False
     post_game_steps: int = 0              # decision ticks since the Hall of Fame was in the journal
     postgame_sig: Optional[tuple] = None  # the post-game briefing as last shown (see agent.observation._post_game_line)
@@ -597,12 +601,12 @@ def _handle_blackout(run: _RunState, state: GameState, mgba, reader: LeafGreenRe
     would throw away the Exp the loss earned).
 
     Returns True if the caller should `continue` (the blackout path never falls through to the LLM decision step)."""
-    party_wiped = bool(state.party) and all(p.current_hp == 0 for p in state.party)
+    party_wiped = wiped_out(state.party)
     if party_wiped and hasattr(reader, "read_party_fresh"):
         # state.party may be the reader's last-good fallback (an implausible decode returns the PREVIOUS party, which can be the wiped one):
         # confirm with a read that has no fallback before tapping through a whiteout that is not happening.
         fresh = reader.read_party_fresh()
-        party_wiped = bool(fresh) and all(p.current_hp == 0 for p in fresh)
+        party_wiped = wiped_out(fresh)
     if not party_wiped:
         run.blackout_active = False   # recovered (respawn/heal) → re-arm
         run.blackout_passes = 0
@@ -628,7 +632,7 @@ def _handle_blackout(run: _RunState, state: GameState, mgba, reader: LeafGreenRe
     for _ in range(6):
         mgba.tap("A")
         mgba.tick(12)
-        if bool(reader.read_party()) and any(p.current_hp > 0 for p in reader.read_party()):
+        if any(can_battle(p) for p in reader.read_party()):
             break   # auto-heal landed — party revived
     return True
 

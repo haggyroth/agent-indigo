@@ -1,4 +1,5 @@
 """Team-balance rules (pure): nobody trails the top level by more than BALANCE_GAP levels."""
+from game.state import can_battle
 
 BALANCE_GAP = 7         # max levels between the highest and the lowest party member (a gym team of L40/L7s loses)
 
@@ -39,7 +40,7 @@ def grind_floor(top: int, gym_target: int | None = None, balance: bool = True) -
 
 def ace_index(party) -> int | None:
     """Index of the highest-level living member (the 'ace': first on ties), or None."""
-    alive = [(p.level, -i) for i, p in enumerate(party) if p.current_hp > 0]
+    alive = [(p.level, -i) for i, p in enumerate(party) if can_battle(p)]
     return -max(alive)[1] if alive else None
 
 
@@ -69,7 +70,7 @@ def lagging_mons(party, floor: int | None = None) -> list:
     if len(party) < 2:
         return []
     need = floor if floor is not None else min_level_for(max(p.level for p in party))
-    lag = [(i, p) for i, p in enumerate(party) if p.level < need]
+    lag = [(i, p) for i, p in enumerate(party) if p.level < need and not getattr(p, "is_egg", False)]      # an Egg cannot be trained
     return sorted(lag, key=lambda ip: (ip[1].level, ip[0]))
 
 
@@ -79,7 +80,7 @@ def pick_finisher(party, trainee_idx: int, foe_level: int = 0, bench=()):
     chosen, so the finishing XP rotates through the whole team instead of always feeding the ace; with no
     capable teammate it is simply the strongest healthy one. None when nobody is fit."""
     fit = [(i, q) for i, q in enumerate(party)
-           if i != trainee_idx and q.max_hp and q.current_hp > 0 and q.current_hp / q.max_hp >= 0.4]
+           if i != trainee_idx and q.max_hp and can_battle(q) and q.current_hp / q.max_hp >= 0.4]
     if not fit:
         return None
     benched = set(bench)
@@ -109,7 +110,7 @@ def can_attack(mon) -> bool:
 
 
 def healthy_enough(mon, floor: float = 0.35) -> bool:
-    return bool(mon.max_hp) and mon.current_hp > 0 and mon.current_hp / mon.max_hp >= floor
+    return bool(mon.max_hp) and can_battle(mon) and mon.current_hp / mon.max_hp >= floor
 
 
 def party_needs_restock(party, hp_floor: float = 0.35, pp_floor: int = 2) -> str:
@@ -168,7 +169,7 @@ LEAD_HP = 0.5                # …and healthy enough to start a fight
 
 
 def _can_lead(p) -> bool:
-    return bool(getattr(p, "max_hp", 0)) and p.current_hp / p.max_hp >= LEAD_HP and can_attack(p)
+    return bool(getattr(p, "max_hp", 0)) and can_battle(p) and p.current_hp / p.max_hp >= LEAD_HP and can_attack(p)
 
 
 def travel_lead(party) -> int | None:
