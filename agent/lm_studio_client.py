@@ -5,7 +5,7 @@ import time
 from openai import OpenAI
 from agent.usage import cached_prompt_tokens
 from agent.llm_retry import call_with_retry, check_completion, fatal_reason, is_context_overflow, LLMFatalError
-from agent.tool_args import repair_args, signature
+from agent.tool_args import parse_args, repair_args, replayable_args, signature
 from agent.tools import SAFARI_CONTEXT, tool_schema, tools_for, normalize_button
 from agent.history import (trim_messages, strip_control_tokens, split_think, estimate_tokens, strip_images, last_user_group, fit_to_budget)
 from game.memory_reader import LeafGreenReader
@@ -297,7 +297,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
                     clean_content = "(my reply was cut off by the token limit before I acted)"    # the reasoning was dropped; keep the turn well-formed
             history_entry: dict = {"role": "assistant", "content": clean_content}
             if msg.tool_calls:
-                history_entry["tool_calls"] = [tc.model_dump() for tc in msg.tool_calls]
+                history_entry["tool_calls"] = [self._history_call(tc) for tc in msg.tool_calls]
             self.messages.append(history_entry)
             appended += 1
 
@@ -339,8 +339,8 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
                 })
                 appended += 1
                 try:
-                    args = json.loads(tc.function.arguments) if tc.function.arguments else {}
-                except (json.JSONDecodeError, ValueError):
+                    args, _problem = repair_args(tc.function.name, parse_args(tc.function.arguments), tool_schema(tc.function.name))      # a bare "A" is a button too
+                except ValueError:
                     args = {}
                 if tc.function.name == "press_button":
                     actions.append(f"press:{args.get('button', '?')}")
@@ -350,6 +350,13 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
                     skipped_for = f"{tc.function.name} ended in a battle."
 
         return last_reasoning, actions
+
+    @staticmethod
+    def _history_call(tc) -> dict:
+        """One tool call as it goes into the history: the model's own, with arguments every later request can carry (see replayable_args)."""
+        call = tc.model_dump()
+        call["function"] = {**call["function"], "arguments": replayable_args(tc.function.name, tc.function.arguments, tool_schema(tc.function.name))}
+        return call
 
     def _in_battle(self) -> bool:
         """Is a battle on screen right now? False when the screen cannot be read (no emulator, a transition frame): the caller then just carries on."""
@@ -459,8 +466,8 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
         """'Tool X failed: …' — and for a missing argument (a bare KeyError such as "'move'") the tool's own signature and what was sent, so the model can fix the call."""
         if isinstance(error, KeyError):
             try:
-                sent = json.loads(args_json) if args_json else {}
-            except (json.JSONDecodeError, ValueError):
+                sent = parse_args(args_json)
+            except ValueError:
                 sent = {}
             _args, problem = repair_args(name, sent, tool_schema(name))
             if problem:
@@ -619,7 +626,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
     def _execute_inner(self, name: str, args_json: str) -> str:
         if refusal := self._refused_by_rules(name):
             return refusal
-        args = json.loads(args_json) if args_json else {}
+        args = parse_args(args_json)
         args, _problem = repair_args(name, args, tool_schema(name))       # a renamed / stringified argument is the model's habit, not an error; a truly missing one still raises (see _failure_text)
         events.observe(getattr(self, "reader", None))      # register a battle already under way before the tool runs
         if name in self._ABANDONS_GRIND and self._grind_run:

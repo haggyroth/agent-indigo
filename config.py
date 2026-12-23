@@ -181,15 +181,35 @@ VIEWER_FPS        = _env_int("VIEWER_FPS", 120, minimum=0)    # playback pace ca
 # The old LM_STUDIO_BASE variable is still honoured as a fallback for LLM_BASE_URL.
 LLM_BASE_URL      = os.getenv("LLM_BASE_URL",
                               os.getenv("LM_STUDIO_BASE", "http://localhost:1234/v1"))
+
+
+def endpoint_host(url: str) -> str:
+    """Just the host of an endpoint URL — what is safe to print (a URL may carry credentials: user:pass@host, ?api-key=…)."""
+    try:
+        return urlsplit(url or "").hostname or ""
+    except ValueError:
+        return ""
+
+
+def is_openai_url(url: str) -> bool:
+    """Is the endpoint really OpenAI's (api.openai.com or a regional host under it, over https)? Compares the parsed HOST: a substring test sent the key to
+    `https://api.openai.com.evil.example/v1` and to any proxy with the name in its path."""
+    host = endpoint_host(url).lower()
+    try:
+        return urlsplit(url or "").scheme == "https" and (host == "api.openai.com" or host.endswith(".api.openai.com"))
+    except ValueError:
+        return False
+
+
 # LLM_API_KEY: prefer an explicit key. Fall back to OPENAI_API_KEY ONLY when the
 # endpoint really is OpenAI — never hand one provider's key to another (a stray
 # OPENAI_API_KEY in the shell would otherwise be sent to OpenRouter/Together/Groq).
-if "api.openai.com" in LLM_BASE_URL:
+if is_openai_url(LLM_BASE_URL):
     _api_key_default = os.getenv("OPENAI_API_KEY", "lm-studio")
 else:
     if os.getenv("OPENAI_API_KEY") and not os.getenv("LLM_API_KEY"):
-        print("WARNING: OPENAI_API_KEY is set but LLM_BASE_URL is not an OpenAI "
-              "endpoint; refusing to send that key to a third party. Set "
+        print("WARNING: OPENAI_API_KEY is set but LLM_BASE_URL is not OpenAI's "
+              "https endpoint; refusing to send that key there. Set "
               "LLM_API_KEY explicitly to authenticate.", file=sys.stderr)
     _api_key_default = "lm-studio"
 LLM_API_KEY       = os.getenv("LLM_API_KEY", _api_key_default)
@@ -207,14 +227,6 @@ def lacks_api_path(url: str) -> bool:
 if lacks_api_path(LLM_BASE_URL):
     print(f"WARNING: LLM_BASE_URL (host {urlsplit(LLM_BASE_URL).hostname}) has no path — OpenAI-compatible servers answer under /v1 "
           "(e.g. http://127.0.0.1:1234/v1); without it every request fails.", file=sys.stderr)
-
-
-def endpoint_host(url: str) -> str:
-    """Just the host of an endpoint URL — what is safe to print (a URL may carry credentials: user:pass@host, ?api-key=…)."""
-    try:
-        return urlsplit(url or "").hostname or ""
-    except ValueError:
-        return ""
 
 
 _URL_USERINFO_RE = re.compile(r"(?<=//)[^\s/@]+@")

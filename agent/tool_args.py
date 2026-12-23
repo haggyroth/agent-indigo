@@ -48,6 +48,33 @@ def signature(name: str, schema: dict) -> str:
     return f"{name}({', '.join(parts)})"
 
 
+def _no_constant(name: str):
+    raise ValueError(f"{name} is not JSON")
+
+
+def parse_args(args_json):
+    """The JSON value the model sent as a tool call's arguments ({} for none). ValueError, saying what was sent, when it is not JSON: a reply cut off mid-call, a stray quote."""
+    if not args_json:
+        return {}
+    try:
+        return json.loads(args_json, parse_constant=_no_constant)
+    except (TypeError, ValueError) as e:
+        sent = str(args_json)
+        raise ValueError(f"its arguments are not valid JSON ({e}), so nothing was done. You sent: {sent[:120]}{'…' if len(sent) > 120 else ''}") from e
+
+
+def replayable_args(name: str, args_json, schema: dict | None) -> str:
+    """The arguments as they may go back to the API in the history: always the text of a JSON object. Some servers parse the arguments of earlier calls and answer 400 when one
+    is broken, and as the call stays in the history so does every request after it. What was sent is quoted to the model in the tool's answer instead."""
+    try:
+        args = parse_args(args_json)
+    except ValueError:
+        return "{}"
+    if isinstance(args, dict):
+        return args_json or "{}"                              # as sent, byte for byte: the prompt cache matches on it
+    return json.dumps(repair_args(name, args, schema)[0])
+
+
 def repair_args(name: str, args, schema: dict | None):
     """(args, error). `args` is the parsed JSON the model sent; `schema` the tool's JSON-schema parameters (None = unknown tool: untouched).
     error is '' when the call can go ahead (args possibly repaired), else a message that quotes the tool's signature and what was sent."""
