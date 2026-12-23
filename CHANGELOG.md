@@ -21,6 +21,7 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **An attack that does nothing says so.** `use_move` answered "Used Strength" whether it hit or missed; against Koga's Muk at maximum evasion half the moves did nothing and the run lost. It now says the foe took no damage, the chance to hit after accuracy and evasion changes, and which of the team's moves never miss. "Best move" uses the same chance to hit.
 - **The nickname after a catch is the model's to answer.** When a catch was still playing out, `advance_dialog` pressed A through "Give a nickname?", and `answer_prompt` said no box was open. `advance_dialog` now stops at the box, and `answer_prompt` answers it and the other Yes/No boxes of a battle (the free switch, a move to learn). It presses nothing when none is up.
 - **An Egg is not a fighter.** It has HP, so it was offered as a switch, counted as "lagging", and kept a party of an Egg and fainted Pokémon from reading as a whiteout.
 - **Places are called by their own name.** Every map without a hand-written name was "the Pokémon Center", so Saffron Gym answered "Arrived at the Pokémon Center (14, 3)".

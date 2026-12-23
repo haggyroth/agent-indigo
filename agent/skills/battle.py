@@ -203,6 +203,7 @@ class BattleMixin:
                         f"Read the observation for its status; try a different move: {alt or 'none'}, or switch_pokemon.")
             from agent import events
             events.observe(self.reader)          # the move menu is up: the foe reads cleanly now (battle start)
+            foe_before = self._foe_mark()
             self.mgba.write8(Addr.MOVE_CURSOR, slot)
             self.mgba.hold("A", 20)       # A edge → commits gMoveSelectionCursor
             # A committed move leaves the move menu at once. If it is STILL up after settling,
@@ -224,7 +225,8 @@ class BattleMixin:
                     return (f"Used {move_label}, but your Pokémon fainted — " +
                             forced_msg.format(_healthy_roster(self.reader)))
                 if self.reader.read_active_battle_moves()[2][slot] < pp_before:
-                    return f"Used {move_label}.{self._turn_summary()}{self._status_streak_note(move_label)}"   # landed
+                    summary = self._turn_summary()             # (plays the turn out: the foe's HP is final after it)
+                    return f"Used {move_label}.{self._no_effect_note(move_label, foe_before)}{summary}{self._status_streak_note(move_label)}"
                 # A KO can trigger a level-up move-learn while we're still advancing
                 # result text — catch it (offered set ~16 frames before the box) and
                 # resolve per policy rather than mashing A into an overwrite.
@@ -250,6 +252,46 @@ class BattleMixin:
         if forced_party_screen(self.mgba, self.reader):
             return forced_msg.format(_healthy_roster(self.reader))
         return f"Could not use {name} — the battle menu did not respond as expected."
+
+    def _foe_mark(self) -> tuple | None:
+        """(which Pokémon the foe is, its HP): taken before a move and again after the turn to see whether the move did anything. None when it cannot be read, or in a
+        double battle (the move may have gone to the other foe)."""
+        from game.constants import Addr
+        try:
+            foe = self.reader.read_enemy_lead()
+            if not foe or not foe.max_hp or self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_DOUBLE:
+                return None
+            return (foe.species_id, foe.level, foe.max_hp), foe.current_hp
+        except Exception:
+            log_once("battle._foe_mark", "battle._foe_mark: tolerated failure (a miss will not be reported)")
+            return None
+
+    def _no_effect_note(self, move_label: str, before: tuple | None) -> str:
+        """' It did NO damage: …' when the attack was used (its PP is spent) and the same foe's HP is what it was, else ''. Moves that do not hit on the turn they are used are left out."""
+        from game.state import GameContext
+        from knowledge.battle import effectiveness_vs, no_damage_note, sure_hit_line
+        from knowledge.leafgreen_data import MOVE_POWER, MOVE_TYPE
+        from knowledge.move_semantics import ability_blocks, kind_of, net_accuracy
+        kind = kind_of(move_label)
+        if before is None or MOVE_POWER.get(move_label, 0) <= 0 or kind in ("charge", "semi_inv", "future", "reactive") or (kind == "false_swipe" and before[1] <= 1):
+            return ""
+        try:
+            after = self._foe_mark()
+            if self.reader.detect_context() == GameContext.OVERWORLD or after != before or not after[1]:       # (the replacement screen after OUR faint is a menu: a miss still counts)
+                return ""
+            foe = self.reader.read_enemy_lead()
+            ability, types = self.reader.read_foe_battler().get("ability", 0), self._battle_types()[1]
+            mt = MOVE_TYPE.get(move_label)
+            immune = kind != "hidden_power" and bool(mt) and (bool(ability_blocks(mt, ability)) or bool(types) and effectiveness_vs(mt, types) == 0)
+            stage = net_accuracy(self.reader.read_stat_stages(0), self.reader.read_stat_stages(1))
+            party = self.reader.read_party()
+            _ids, names, pp, _d, _t = self._active_moves_view()
+            if not self.reader.read_active_battle_hp():
+                names = []                                    # ours fainted this turn: only the teammates' moves are of use
+            return no_damage_note(move_label, foe.species_name or "the foe", stage, immune, sure_hit_line(names, pp, party, active_slot(self.reader, party), types, ability))
+        except Exception:
+            log_once("battle._no_effect_note", "battle._no_effect_note: tolerated failure (continuing without it)")
+            return ""
 
     @staticmethod
     def _moves_with_pp(move_names, pp) -> str:

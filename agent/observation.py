@@ -21,7 +21,7 @@ from game.pathfinding import door_centers
 from game.state import GameContext, can_battle
 from knowledge.area_guide import guide_for as area_guide
 from knowledge.bag import bag_digest, booster_note, stone_notes, vitamin_notes
-from knowledge.battle import (battle_idle_nudge, battle_summary, overworld_pp_summary, stat_stage_line, trainer_intro, xp_share_hint)
+from knowledge.battle import (battle_idle_nudge, battle_summary, overworld_pp_summary, stat_stage_line, sure_hit_line, trainer_intro, xp_share_hint)
 from knowledge.catch_policy import evaluate as catch_evaluate
 from knowledge.escape import hint as escape_hint
 from knowledge.gym_advice import brief as gym_brief
@@ -38,6 +38,7 @@ from knowledge.leafgreen_data import GYM_MAP_LEADER, POKEMON_TYPES
 from knowledge.map_graph import MAP_KIND
 from knowledge.story_beats import story_line
 from knowledge.matchup import Foe, better_matchup, low_hp_advice, roster
+from knowledge.move_semantics import net_accuracy
 from knowledge.mon_quality import assess as assess_iv, hidden_power
 from knowledge.move_semantics import catch_setup_hint
 from knowledge.navigation import DIRECTION_BUTTON, MAP_NAMES, get_travel_direction, infer_building_type
@@ -522,12 +523,14 @@ def _battle(t: Tick) -> list[str]:
     trapped = bool(vol.get("wrapped") or vol.get("escape_prevention"))      # the game refuses switch AND run: advice to do either only makes the model try (a watched run failed 6 switches)
     hint = ("Teammates that can still attack: " + ", ".join(backups) + " — switch_pokemon to one.") if backups and not trapped else ""
     catching = _safe("catch_kind", lambda: _catch_kind(t, enemy), "")
+    mine_st, foe_st = _safe("stages_mine", lambda: r.read_stat_stages(0), {}), _safe("stages_foe", lambda: r.read_stat_stages(1), {})
+    acc_stage = net_accuracy(mine_st, foe_st)
     out.append(battle_summary(move_names, run.current_enemy, me.hp_percent, pp_view, attacker_types=lead_types, catching=bool(catching),
                               opponent_status=enemy.status if enemy else "", disabled_slot=d_slot, disabled_turns=d_turns,
                               backup_hint=hint, wild=not run.battle_is_trainer, user_level=me.level, user_hp_frac=me.hp_percent,
                               foe_level=(enemy.level or 0) if enemy else 0, foe_hp=enemy.current_hp if enemy else 0,
                               hidden_power=hidden_power(me.ivs),
-                              foe_ability=_safe("foe_ability", lambda: r.read_foe_battler().get("ability", 0), 0)))
+                              foe_ability=_safe("foe_ability", lambda: r.read_foe_battler().get("ability", 0), 0), acc_stage=acc_stage))
     if enemy and enemy.max_hp:           # who is down, who is up, and who matches up well against THIS foe
         foe = _foe_info(t, enemy)
         heals = _safe("heals", lambda: [HEAL_HP[i] for i, q in r.read_items_pocket() if q and i in HEAL_HP], [])
@@ -551,14 +554,18 @@ def _battle(t: Tick) -> list[str]:
     if xp:
         out.append(xp)
     out.extend(_volatiles(vol))
-    stages = _safe("stat_stages", lambda: stat_stage_line(r.read_stat_stages(0), r.read_stat_stages(1)), "")
+    stages = _safe("stat_stages", lambda: stat_stage_line(mine_st, foe_st), "")
     if stages:
         out.append(stages)
     foe_types = POKEMON_TYPES.get((enemy.species_name or "").upper().strip(), ()) if enemy else ()
+    if acc_stage < 0 and not catching:
+        sure = _safe("sure_hits", lambda: sure_hit_line(move_names, pp_view, party, at, foe_types, r.read_foe_battler().get("ability", 0)), "")
+        if sure:
+            out.append(sure)                                  # attacks that ignore the foe's evasion / our lost accuracy
     nudge = battle_idle_nudge(stm.action_history, None if catching else AgentClient._best_damaging_move(
         move_names, pp_view, lead_types, foe_types,
         {"user_level": me.level, "user_hp_frac": me.hp_percent, "foe_level": (enemy.level or 0) if enemy else 0,
-         "foe_asleep": "asleep" in (enemy.status if enemy else "")}))
+         "foe_asleep": "asleep" in (enemy.status if enemy else ""), "acc_stage": acc_stage}))
     if nudge:
         out.append(nudge)
     if enemy:
