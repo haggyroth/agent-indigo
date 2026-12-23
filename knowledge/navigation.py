@@ -484,6 +484,19 @@ BUILDING_DETAIL: dict[tuple[int, int], str] = {
 }
 
 
+def place_name(mp: tuple[int, int]) -> str:
+    """What to call a map that MAP_NAMES leaves out (most interiors): 'the Pokémon Center (14, 6)', else the game's own map name in words
+    ('Saffron City Gym'). Never a guess: a map nobody named is 'map 14,3'."""
+    import re
+    from knowledge.area_facts import MAP_IDS
+    from knowledge.map_graph import MAP_KIND
+    if MAP_KIND.get(mp) == "pokecenter":
+        return f"the Pokémon Center ({mp[0]}, {mp[1]})"
+    name = next((n for n, ids in MAP_IDS.items() if ids == mp), "")
+    words = re.sub(r"(?<=[a-z])(?=[A-Z0-9])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name.replace("_", " "))
+    return words or f"map {mp[0]},{mp[1]}"
+
+
 def infer_building_type(bank: int, id: int) -> str | None:
     """Return a building-type key for BUILDING_TYPE_GUIDE, or None if outdoor/dungeon."""
     if bank == 3:           # Outdoor towns and routes

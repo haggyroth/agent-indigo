@@ -7,6 +7,7 @@ from knowledge.leafgreen_data import (
     POKEMON_TYPES, MOVE_TYPE, GEN3_CATEGORY, STATUS_MOVES,
     MOVE_POWER, SUICIDE_MOVES,
 )
+from game.state import can_battle
 
 
 def _type_label(t: str) -> str:
@@ -299,7 +300,7 @@ def xp_share_hint(party, active_species: int, foe_level: int = 0, grind_target: 
                     "a weaker lead takes the XP away from the goal.")
         return (f"GRIND: grind({grind_target}) is raising {best.species_name} (L{best.level}, your best) — switch_pokemon('{best.species_name}') "
                 "so it earns this fight's XP.")
-    lag = [(i, p) for i, p in lagging_mons(party) if p.current_hp > 0 and p.max_hp]
+    lag = [(i, p) for i, p in lagging_mons(party) if can_battle(p) and p.max_hp]
     if not lag:
         return ""
     top = max(p.level for p in party)
@@ -343,7 +344,7 @@ def shift_switch_offer(party, active_idx: int, foes_left: int, foe_level: int = 
     from knowledge.party import lagging_mons
     if not 0 <= active_idx < len(party):
         return ""
-    fit = [(i, p) for i, p in enumerate(party) if i != active_idx and p.max_hp and p.current_hp > 0]
+    fit = [(i, p) for i, p in enumerate(party) if i != active_idx and p.max_hp and can_battle(p)]
     if not fit:
         return ""
     head = (f"FREE SWITCH: the trainer is about to send out its next Pokémon"

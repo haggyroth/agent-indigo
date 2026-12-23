@@ -119,6 +119,8 @@ class PartyMixin:
             return f"Couldn't find {who!r} in your party: {', '.join(p.species_name for p in party)}."
         if t == 0:
             return f"{party[0].nickname or party[0].species_name} is already your lead."
+        if getattr(party[t], "is_egg", False):
+            return "That is an Egg — it cannot battle, so it can't lead."
         if party[t].current_hp == 0:
             return f"{party[t].nickname or party[t].species_name} has fainted — it can't lead. heal() first."
         return self._reorder_party("1", str(t + 1))

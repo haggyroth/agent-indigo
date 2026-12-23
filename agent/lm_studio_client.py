@@ -75,7 +75,7 @@ if TYPE_CHECKING:
 class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin, MoveDeleterMixin, LinkPartnerMixin, LeagueMixin, FishingMixin, BikeMixin, TutorMixin, GymQuestMixin, LegendsMixin, NewGameMixin, ServicesMixin, GameCornerMixin, PCMixin, PartyMixin, QuestMixin, LongTailMixin, GiftsMixin, HuntMixin, TrainerTowerMixin, FerryMixin, SeviiMixin, SafariMixin, FossilMixin, GiftNicknameMixin, TradeMixin, FameMixin, RematchMixin, HideoutMixin, ErrandsMixin, TowerMixin, MansionMixin, SilphMixin, VictoryMixin, GymPuzzleMixin, NavMixin, OverworldMixin, BattleMixin, MoveLearnMixin, EvolutionMixin, MenuMixin, FieldItemMixin, HMMixin, TMHMMixin):
 
     def __init__(self, mgba: "NativeMGBAClient", reader: LeafGreenReader, ltm: LongTermMemory):
-        self.llm    = OpenAI(base_url=LLM_BASE_URL, api_key=LLM_API_KEY)
+        self.llm    = OpenAI(base_url=LLM_BASE_URL, api_key=LLM_API_KEY, max_retries=0)      # agent.llm_retry does the retrying: the SDK's own two on top made LLM_RETRIES=0 send three requests
         self.mgba   = mgba
         self.reader = reader
         self.ltm    = ltm

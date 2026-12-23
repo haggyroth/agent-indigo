@@ -258,7 +258,7 @@ class ErrandsMixin:
             return msg
         where = "it went to the PC box (your party is full): pc('swap')" if full else "it joined your party"
         return (f"Took the Eevee from the roof room ({where}). It is L25; a Water / Thunder / Fire Stone evolves it into Vaporeon / Jolteon / Flareon "
-                "(use_item on it; the Celadon Dept. Store sells none — the stones are rewards and finds), a choice of the model's.")
+                "(use_item on it; the Celadon Dept. Store sells all three on 4F: shop(item='Water Stone')), a choice of the model's.")
 
     def _get_old_amber(self, auto_trainers: bool = False) -> str:
         """quest('old_amber'): the scientist in the Pewter Museum's far room gives the Old Amber free (FLAG_GOT_OLD_AMBER 0x25E, key item 'Old Amber'); the museum's second door (Pewter City (25,4)) leads straight to him — no ticket (the ¥50 counter guards only the left half)."""
@@ -370,7 +370,7 @@ class ErrandsMixin:
     def _get_bike(self, auto_trainers: bool = False) -> str:
         call = "quest('bike')"
         if self.reader.read_flag(FLAG_BICYCLE):
-            return "You already have the Bicycle — it is a key item: use_item('Bicycle') mounts and dismounts (not indoors, in caves or on Surf)."
+            return "You already have the Bicycle — it is a key item: use_item('Bicycle') mounts and dismounts (not in buildings, some caves or on Surf)."
         if self.reader.detect_context() == GameContext.IN_BATTLE:
             return "You're in a battle — finish it first."
         if not self.reader.read_flag(FLAG_BIKE_VOUCHER):
@@ -391,4 +391,4 @@ class ErrandsMixin:
         spots = (spot,) if spot else (((9, 4), "Up"),)
         if (msg := self._gift_errand(call, "Cerulean Bike Shop", BIKE_SHOP, spots, FLAG_BICYCLE, "the Bike Shop clerk", auto_trainers)):
             return msg
-        return "Got the Bicycle (voucher swapped at the Cerulean Bike Shop). use_item('Bicycle') mounts it: about twice walking speed, outdoors only."
+        return "Got the Bicycle (voucher swapped at the Cerulean Bike Shop). use_item('Bicycle') mounts it: about twice walking speed (not in buildings, some caves or on Surf)."

@@ -3,6 +3,7 @@
 From the decomp (PokemonLeague_*): entering a room plays a forced walk up and the door closes — no Pokémon Center, no leaving, no shop, until the Champion falls (the exit warp of
 each room opens only when its trainer is beaten). The only heal is the Bag; a whiteout resets the League (every FLAG_DEFEATED_* cleared) and respawns the party, healed, at the
 Plateau's Pokémon Center with the levels they earned."""
+from game.state import can_battle
 
 LEAGUE_ROOMS: dict[tuple[int, int], str] = {
     (1, 75): "Lorelei",
@@ -33,6 +34,6 @@ def league_notice(here, party=None, bag=None) -> str:
         potions = sum(n for i, n in bag.items() if i in (13, 22, 21, 20))
         line += f" Left in the Bag: {restores} Full Restore, {revives} Revive, {potions} Potions."
     if party is not None:
-        alive = sum(1 for p in party if p.current_hp > 0)
+        alive = sum(1 for p in party if can_battle(p))
         line += f" Standing: {alive}/{len(party)}."
     return line

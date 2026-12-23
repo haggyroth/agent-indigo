@@ -21,6 +21,15 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **The nickname after a catch is the model's to answer.** When a catch was still playing out, `advance_dialog` pressed A through "Give a nickname?", and `answer_prompt` said no box was open. `advance_dialog` now stops at the box, and `answer_prompt` answers it and the other Yes/No boxes of a battle (the free switch, a move to learn). It presses nothing when none is up.
+- **An Egg is not a fighter.** It has HP, so it was offered as a switch, counted as "lagging", and kept a party of an Egg and fainted Pokémon from reading as a whiteout.
+- **Places are called by their own name.** Every map without a hand-written name was "the Pokémon Center", so Saffron Gym answered "Arrived at the Pokémon Center (14, 3)".
+- **Battle items far down the Bag are reached on the first call.** The cursor stopped after 16 rows.
+- **A Full Restore can cure a Pokémon at full HP**, in and out of battle. It was refused as useless.
+- **A loaded state no longer shows a Pokémon from before the load** when a party slot cannot be read straight after it.
+- **`LLM_RETRIES` is the whole retry count.** The OpenAI SDK retried twice more on top of it, so `LLM_RETRIES=0` sent three requests.
+- **`TOKEN_BUDGET` says when it cannot work.** With an endpoint that reports no token usage it never stopped a run, silently.
+- **Advice that contradicted the game or itself:** the Celadon Dept. Store does sell Water / Thunder / Fire Stones, the Bicycle works in some caves, and the system prompt no longer prefers `press_button` in one line and the skills in another, or gives two answers for TRANSITIONING.
 - **`OPENAI_API_KEY` only goes to OpenAI.** The fallback looked for `api.openai.com` anywhere in `LLM_BASE_URL`, so a lookalike host (`api.openai.com.evil.example`) or a proxy with the name in its path was sent the key. The parsed host is compared now, and the address must be `https`.
 - **A malformed tool call no longer breaks the requests after it.** Arguments that were not valid JSON (a reply cut off by `MAX_TOKENS`) went back to the server in the history, and servers that parse them answer every later request with an error. The history now always carries a JSON object, and the tool's answer quotes what was sent. A bare value (`"A"` for `press_button`) used to stop the step after the tool had run and could leave the next call unanswered.
 

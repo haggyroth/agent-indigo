@@ -23,6 +23,9 @@ class MenuMixin:
             self._menus.answer_prompt("no")
             return ("Bill invited you to One Island (the Sevii Islands detour). That trip is not needed for the Elite Four and you cannot get back until its errands are done, so I answered NO — "
                     "it is an optional side story: quest('sevii_one_island') sails with Bill whenever you want it.")
+        from game.state import GameContext
+        if self.reader.detect_context() == GameContext.IN_BATTLE:
+            return self._answer_battle_prompt(answer)
         return self._menus.answer_prompt(answer)
 
     def _advance_dialog(self) -> str:

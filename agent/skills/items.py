@@ -59,6 +59,8 @@ class FieldItemMixin:
         if iid in _HEAL_HP:
             hurt = [(p.current_hp / max(p.max_hp, 1), i) for i, p in enumerate(party)
                     if 0 < p.current_hp < p.max_hp]
+            if not hurt and iid == 19:                  # a Full Restore cures too: full HP with a status still needs it
+                return next((i for i, p in enumerate(party) if p.current_hp > 0 and p.status not in ("healthy", "", None)), None)
             return min(hurt)[1] if hurt else None
         if iid in STONES:
             able = [i for i, p in enumerate(party) if (p.species_id, iid) in EVO_BY_ITEM]

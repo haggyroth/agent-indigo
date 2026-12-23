@@ -176,6 +176,7 @@ def test_answer_yes_to_bills_one_island_invitation_is_turned_into_no():
 
         def __init__(self, pending):
             self.pending, self.said = pending, []
+            self.reader = type("R", (), {"detect_context": lambda _s: GameContext.DIALOG_OPEN})()          # a field prompt, not a battle's
 
         @property
         def _menus(self):

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from agent.skills.base import log_once
 from game.constants import Addr
-from game.state import GameContext
+from game.state import GameContext, wiped_out
 from knowledge import nuzlocke as rules
 from knowledge.gates import SILPH_SCOPE
 from knowledge.one_shot import is_one_shot
@@ -51,7 +51,7 @@ class NuzlockeRun:
                 name = mon.nickname or mon.species_name
                 if self.ledger.record_death(mon.personality, name, mon.species_name, mon.level, area):
                     news.append(f"☠ {name} ({mon.species_name} L{mon.level}) DIED in {area}.")
-        if party and all(p.current_hp == 0 for p in party):
+        if wiped_out(party):
             news += self.end("blackout — every Pokémon in the party fainted")
         return news
 
