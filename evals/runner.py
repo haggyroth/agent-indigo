@@ -121,9 +121,21 @@ def _status(passed: bool, xfail: str) -> str:
 def run_all(scenarios: list[Scenario] | None = None, *, verbose: bool = False, trials: int = 1) -> list[dict]:
     """Every scenario, `trials` times each (the model samples at TEMPERATURE > 0, so one run is one noisy sample)."""
     scenarios = scenarios if scenarios is not None else SCENARIOS
-    results = [run_scenario(sc, verbose=verbose, trial=t) for sc in scenarios for t in range(1, max(1, trials) + 1)]
-    _report(results)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    results: list[dict] = []
+    for sc in scenarios:
+        for t in range(1, max(1, trials) + 1):
+            results.append(run_scenario(sc, verbose=verbose, trial=t))
+            _write_scorecard(stamp, results)              # after every one: a crash in the next scenario used to lose hours of finished results
+    _report(results, stamp)
     return results
+
+
+def _write_scorecard(stamp: str, results: list[dict]) -> Path:
+    EVAL_DIR.mkdir(parents=True, exist_ok=True)
+    path = EVAL_DIR / f"{stamp}.json"
+    atomic_write_json(path, {"timestamp": stamp, "results": results}, indent=2)       # a scorecard cut short by a crash must not be half a file
+    return path
 
 
 def exit_code(results: list[dict], strict: bool = False) -> int:
@@ -154,7 +166,7 @@ def _event_cell(stats: dict) -> str:
             if stats else "—")
 
 
-def _report(results: list[dict]) -> None:
+def _report(results: list[dict], stamp: str = "") -> None:
     if not results:
         console.print("[yellow]No scenarios ran.[/]")
         return
@@ -173,10 +185,7 @@ def _report(results: list[dict]) -> None:
         )
     console.print(table)
 
-    EVAL_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    path = EVAL_DIR / f"{stamp}.json"
-    atomic_write_json(path, {"timestamp": stamp, "results": results}, indent=2)       # a scorecard cut short by a crash must not be half a file
+    path = _write_scorecard(stamp or datetime.now().strftime("%Y%m%d-%H%M%S"), results)
     console.print(f"[dim]Wrote {path}[/]")
 
     rates = pass_rates(results)

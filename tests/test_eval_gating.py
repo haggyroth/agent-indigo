@@ -1,4 +1,5 @@
 """The eval harness can gate a change and its numbers are comparable (#378)."""
+import json
 import sys
 import types
 
@@ -58,6 +59,21 @@ def test_run_all_runs_each_scenario_n_times(monkeypatch, tmp_path):
     sc = scenarios.Scenario(name="s", goal=goals.badges_at_least(1), max_steps=1)
     runner.run_all([sc], trials=3)
     assert calls == [("s", 1), ("s", 2), ("s", 3)]
+
+
+def test_a_crash_keeps_the_scenarios_already_run(monkeypatch, tmp_path):
+    monkeypatch.setattr(runner, "EVAL_DIR", tmp_path)
+
+    def run(sc, verbose=False, trial=1):
+        if trial == 3:
+            raise RuntimeError("the emulator died")
+        return _r("PASS", sc.name)
+    monkeypatch.setattr(runner, "run_scenario", run)
+    sc = scenarios.Scenario(name="s", goal=goals.badges_at_least(1), max_steps=1)
+    with pytest.raises(RuntimeError):
+        runner.run_all([sc], trials=3)
+    (card,) = tmp_path.glob("*.json")
+    assert [r["status"] for r in json.loads(card.read_text())["results"]] == ["PASS", "PASS"]
 
 
 # ── provenance ───────────────────────────────────────────────────────────────────────────────────
