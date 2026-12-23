@@ -77,6 +77,57 @@ def test_out_of_reach_targets_are_not_rewalked_until_something_changes():
     assert len(tries) == 4 * first
 
 
+def _road_client(flags, level=34):
+    """A client whose signature is the real one: four badges, no key items, story flags in `flags`."""
+    g = Game()
+    g.flags = flags
+    c = _client(g)
+    mon = SimpleNamespace(max_hp=40, hp_percent=1.0, nickname="Sparky", species_name="PIKACHU", species_id=25, level=level, move_ids=[84])
+    c.reader.read_party = lambda: [mon]
+    c.reader.read_badges = lambda: (4, 0b1111)
+    c.reader.read_key_items = lambda: []
+    return c, mon
+
+
+def test_a_story_event_that_opens_a_road_clears_the_out_of_reach_list():
+    """Run 20261223-004824: Route 16's Snorlax was caught, and three later sweeps still answered from memory that it was asleep, leaving 15 Cycling Road trainers unfought."""
+    from knowledge.area_sweeps import AREAS
+    from knowledge.gates import SNORLAX_REQ
+    area = "Routes 16-18, Celadon (Cycling Road)"
+    flags = {f for f, *_ in AREAS[area]["item_pos"]}                             # only the trainers are left
+    c, _mon = _road_client(flags)
+    asleep = SNORLAX_REQ[(3, 34)]
+    asked = []
+    c._gate_preview = lambda mp, pos=None: (asked.append(mp), None if c._gate_ok(asleep) else asleep.hint)[1]
+    assert "still asleep" in c._sweep(area)
+    asked.clear()
+    again = c._sweep(area)
+    assert "still out of reach" in again and not asked                           # nothing changed: answered from memory
+    flags.add(asleep.value)                                                      # beaten, caught or fled from: it is gone
+    c._sweep_route = lambda *a: ("wait", a[2], "on the way")                     # (the travel itself is not this test)
+    out = c._sweep(area)
+    assert "asleep" not in out and "still out of reach" not in out and "on the way" in out
+
+
+def test_the_sweep_signature_follows_every_gate_the_router_knows():
+    from knowledge.completion import NATIONAL_DEX_FLAG
+    from knowledge.gates import all_reqs
+    flags = set()
+    c, mon = _road_client(flags, level=20)
+    base = c._sweep_sig()
+    assert base != (None,) and base == c._sweep_sig()                            # really computed, and stable
+    for req in all_reqs():
+        if req.kind in ("flag", "flag_clear"):
+            flags.add(req.value)
+            assert c._sweep_sig() != base, req.hint
+            flags.clear()
+    flags.add(NATIONAL_DEX_FLAG)                                                 # the Dunsparce Tunnel is dug out
+    assert c._sweep_sig() != base
+    flags.clear()
+    mon.level = 21                                                               # Route 24's rival gate is a level
+    assert c._sweep_sig() != base
+
+
 def test_the_ss_anne_is_gated_once_it_has_sailed():
     from knowledge.gates import unmet_gates
     from knowledge.map_graph import route_to
