@@ -21,6 +21,7 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **A sweep notices when a story event opens a road.** `quest('sweep …')` remembered what was out of reach until a badge, key item or field move changed, so after Route 16's Snorlax was caught it still answered "asleep" and left 15 Cycling Road trainers unfought. It now looks again when any of the router's gates opens.
 - **The nickname after a catch is the model's to answer.** When a catch was still playing out, `advance_dialog` pressed A through "Give a nickname?", and `answer_prompt` said no box was open. `advance_dialog` now stops at the box, and `answer_prompt` answers it and the other Yes/No boxes of a battle (the free switch, a move to learn). It presses nothing when none is up.
 - **An Egg is not a fighter.** It has HP, so it was offered as a switch, counted as "lagging", and kept a party of an Egg and fainted Pokémon from reading as a whiteout.
 - **Places are called by their own name.** Every map without a hand-written name was "the Pokémon Center", so Saffron Gym answered "Arrived at the Pokémon Center (14, 3)".

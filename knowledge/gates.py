@@ -113,6 +113,12 @@ _STEP_HM = {"cut": Req("hm", "Cut", "A Cut tree blocks the way: you need a Poké
             "surf": Req("hm", "Surf", "The way crosses water: you need a Pokémon that knows Surf (quest('surf')).")}
 
 
+def all_reqs() -> tuple:
+    """Every distinct requirement a road can be held to (map, region, Snorlax and Cut / Surf crossings), in a fixed order: what a cached "that road is shut" answer depends on."""
+    rows = [r for reqs in (*MAP_GATES.values(), *REGION_GATES.values()) for r in reqs] + [*SNORLAX_REQ.values(), *_STEP_HM.values()]
+    return tuple(dict.fromkeys(rows))
+
+
 def unmet_gates(route, satisfied) -> list[tuple[int, Req]]:
     """[(step index, Req)] for every step of `route` that enters a gated map whose requirement
     `satisfied(req)` rejects. `route` is route_to()'s step list (dest node = step[2])."""
