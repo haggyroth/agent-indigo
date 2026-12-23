@@ -5,9 +5,8 @@ is unambiguously a pathfinding/routing bug, not a reasoning one. They need the
 native binding, the ROM, and the standard battery save, so they SKIP cleanly in
 CI (which has none of those) and run locally.
 
-The Route 2 → Pewter case is the reproduction of #59; it's marked xfail so it
-documents the open bug and flips to an unexpected-pass the day routing learns to
-warp through Viridian Forest instead of walking to the sealed north edge.
+The Route 2 → Pewter case is the reproduction of #59: routing has to warp through
+Viridian Forest instead of walking to the sealed north edge.
 """
 import os
 import pytest
@@ -77,9 +76,6 @@ def test_go_to_viridian_from_pallet(runtime):
     assert cur == (3, 1), f"expected Viridian City (3,1), got {cur} — {msg}"
 
 
-@pytest.mark.xfail(strict=True, raises=pytest.fail.Exception,
-                   reason="Viridian Forest has trainers that cannot be fled and this no-LLM drive cannot fight them; the full LLM eval "
-                          "(python -m evals reach_pewter) is what confirms Pewter is reachable end to end. strict: if the drive ever gets through, say so.")
 def test_go_to_pewter_crosses_viridian_forest(runtime):
     cur, msg = _drive_go_to(runtime, "Pewter City", tries=20)
     assert cur == (3, 2), f"expected Pewter City (3,2), got {cur} — {msg}"
