@@ -35,7 +35,10 @@ def _work_sav_is_never_written():
     sav = LIVE_DIR / "work.sav"
     before = hashlib.md5(sav.read_bytes()).hexdigest() if sav.exists() else None
     slots = _digest(sorted((ROOT / "saves").glob("slot_*.ss1")))
+    fixtures = _digest(sorted(LIVE_DIR.glob("*.ss1")))
     yield
+    now = _digest(p for p in sorted(LIVE_DIR.glob("*.ss1")) if str(p) in fixtures)                    # (a missing fixture a test makes is fine)
+    assert now == fixtures, f"the live session rewrote its own fixtures: {sorted(k for k in fixtures if now.get(k) != fixtures[k])}"
     if before is not None:
         assert hashlib.md5(sav.read_bytes()).hexdigest() == before, f"{sav} was modified during the live session: something booted from or loaded it directly instead of from a copy"
     after = _digest(sorted((ROOT / "saves").glob("slot_*.ss1")))

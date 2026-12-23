@@ -30,6 +30,9 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 - **`LLM_RETRIES` is the whole retry count.** The OpenAI SDK retried twice more on top of it, so `LLM_RETRIES=0` sent three requests.
 - **`TOKEN_BUDGET` says when it cannot work.** With an endpoint that reports no token usage it never stopped a run, silently.
 - **Advice that contradicted the game or itself:** the Celadon Dept. Store does sell Water / Thunder / Fire Stones, the Bicycle works in some caves, and the system prompt no longer prefers `press_button` in one line and the skills in another, or gives two answers for TRANSITIONING.
+- **An eval that crashes keeps the scenarios it finished.** The scorecard was written once, at the end; it is now written after every scenario.
+- **The live suite no longer rewrites its own fixture.** One test saved over `post_hof.ss1`, where a dozen others start, on every run. It is made only when missing, and the suite fails if a fixture changes.
+- **The README's test counts are checked**, and the walk through Viridian Forest to Pewter City is an ordinary test again instead of an expected failure.
 - **`OPENAI_API_KEY` only goes to OpenAI.** The fallback looked for `api.openai.com` anywhere in `LLM_BASE_URL`, so a lookalike host (`api.openai.com.evil.example`) or a proxy with the name in its path was sent the key. The parsed host is compared now, and the address must be `https`.
 - **A malformed tool call no longer breaks the requests after it.** Arguments that were not valid JSON (a reply cut off by `MAX_TOKENS`) went back to the server in the history, and servers that parse them answer every later request with an error. The history now always carries a JSON object, and the tool's answer quotes what was sent. A bare value (`"A"` for `press_button`) used to stop the step after the tool had run and could leave the next call unanswered.
 
