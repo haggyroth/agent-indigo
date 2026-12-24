@@ -396,6 +396,24 @@ class BattleMixin:
             log_once("battle._escape_blocker", "battle._escape_blocker: tolerated failure (running as before)")
             return ""
 
+    def _switch_blocker(self) -> str:
+        """'' when the game allows a voluntary switch, else why not: the foe's Shadow Tag / Arena Trap / Magnet Pull (knowledge.run_away.holding_ability)."""
+        from game.constants import Addr
+        from knowledge.run_away import holding_ability, switch_refusal
+
+        def held() -> str:
+            foe, me = self.reader.read_battler(1), self.reader.read_battler(0)
+            return holding_ability(foe["ability"], me["ability"], self._battle_types()[0]) if foe and me else ""
+        try:
+            if held() and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE):
+                self._advance_dialog()          # text is still playing: the foe may be the LAST battle's, or on its way out — judge at the menu
+            ability = held()
+            en = self.reader.read_enemy_lead()
+            return switch_refusal(ability, (en.species_name if en and en.species_id else "") or "the foe") if ability else ""
+        except Exception:
+            log_once("battle._switch_blocker", "battle._switch_blocker: tolerated failure (trying the switch)")
+            return ""
+
     def _trapped_message(self, what: str) -> str:
         v = {}
         try:
@@ -552,12 +570,18 @@ class BattleMixin:
         controller handshake; confirm it's really up via gBagMenuState, not just a
         callback change."""
         from game.constants import Addr
+        from game.menu import forced_party_screen
         from game.state import GameContext
         for _ in range(30):
             if self._battle_bag_open():
                 return True
             if self.reader.detect_context() == GameContext.OVERWORLD:
                 return False                 # battle ended out from under us
+            if forced_party_screen(self.mgba, self.reader):
+                return False                 # ours fainted while the last turn's text played: A there only says it "has no energy left"
+            if self._shift_prompt_live():    # A would answer YES to 'Will you change POKéMON?' and open the party screen: using an item means staying in
+                self._decline_shift_prompt()
+                continue
             self._wait_idle()
             # The action-menu controller value VARIES by turn (0x08030611 on turn 1,
             # 0x0802e439 later), so don't gate on it. Instead: if the MOVE menu is up,
@@ -933,6 +957,9 @@ class BattleMixin:
             thrown = lambda: self.reader.read_bag().get(ball_item, 0) < held          # noqa: E731
             held = self.reader.read_bag().get(ball_item, 0)
             if not self._open_battle_bag():
+                if forced_party_screen(self.mgba, self.reader):
+                    return ("Your Pokémon fainted before you could throw — the game is forcing a replacement. Call "
+                            f"switch_pokemon('<name or slot>') first, then catch() again. Healthy: {_healthy_roster(self.reader)}.")
                 return "Couldn't open the Bag in battle — try catch again."
             self._wait_idle()
             self.mgba.tick(12)
@@ -1397,6 +1424,8 @@ class BattleMixin:
             return "You only have one Pokémon — nothing to switch to. Catch a team first."
         if not forced and not shift and self._battle_trapped():
             return self._trapped_message("switch")
+        if not forced and not shift and (held := self._switch_blocker()):
+            return held
         slot, err = self._pick_party(target, party)
         if slot is None:
             return err
@@ -1491,6 +1520,14 @@ class BattleMixin:
         free = " It was a FREE switch (Battle Style SHIFT): no turn was spent." if shift else ""
         return f"Switched in {mon.species_name} (L{mon.level}). It's now your active Pokémon.{free}"
 
+    def _item_needs_replacement(self) -> str:
+        """'' or the answer to use_item while the game is forcing a replacement: the Bag cannot open until someone is sent out."""
+        from game.menu import _healthy_roster, forced_party_screen
+        if not forced_party_screen(self.mgba, self.reader):
+            return ""
+        return ("No item was used: your Pokémon fainted, and the game wants a replacement before anything else. Call switch_pokemon('<name or slot>') first, "
+                f"then use_item. Healthy: {_healthy_roster(self.reader)}.")
+
     def _use_item(self, item: str, move: str = "", target: str = "") -> str:
         """Use a Bag item on your ACTIVE Pokémon during battle — a Potion to heal, an
         Antidote/Paralyze Heal/etc. to cure status. Opens the Bag, switches to the Items
@@ -1502,6 +1539,8 @@ class BattleMixin:
         from knowledge.shopping import ITEM_NAMES, item_label
         REVIVES = (24, 25)                              # Revive, Max Revive
         HEAL_ONLY_ITEMS = (13, 19, 20, 21, 22)          # Potion, Full Restore, Max / Hyper / Super Potion (Full Restore also cures: handled by status)
+        if (forced := self._item_needs_replacement()):
+            return forced
         if self.reader.detect_context() != GameContext.IN_BATTLE:
             return "use_item is for battles. (In the overworld, items apply automatically where needed.)"
         key = item.lower().strip().replace("é", "e")
@@ -1556,7 +1595,7 @@ class BattleMixin:
         if iid in PP_ITEMS and mon0 is not None and not any(move_deficits(mon0)):
             return f"{mon0.species_name or 'Your active Pokémon'} has full PP on every move — the {ITEM_NAMES.get(iid, item)} would do nothing."
         if not self._open_battle_bag():
-            return "Couldn't open the Bag in battle — try use_item again."
+            return self._item_needs_replacement() or "Couldn't open the Bag in battle — try use_item again."
         self._wait_idle()
         self.mgba.tick(12)
         SD = Addr.BAG_MENU_STATE
