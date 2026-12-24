@@ -21,6 +21,7 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **Every item has a name.** Things no clerk sells (PP Up, Leftovers, berries, held items) were reported as "item #69"; a table generated from the decomp (`tools/gen_item_names.py`) now names them all.
 - **Battle reports name the right Pokémon and the right battle.** A foe that used Transform keeps its identity in the log, the catch guard and the catch advice ("Ditto (as Snorlax)"). The hand-over message names the Pokémon the game is about to send out, not whoever fought last, and waits out a party read that is still garbled. When one battle starts straight after another, the reply says so and both are counted (they were booked as one).
 - **An attack that does nothing says so.** `use_move` answered "Used Strength" whether it hit or missed; against Koga's Muk at maximum evasion half the moves did nothing and the run lost. It now says the foe took no damage, the chance to hit after accuracy and evasion changes, and which of the team's moves never miss. "Best move" uses the same chance to hit.
 - **A sweep notices when a story event opens a road.** `quest('sweep …')` remembered what was out of reach until a badge, key item or field move changed, so after Route 16's Snorlax was caught it still answered "asleep" and left 15 Cycling Road trainers unfought. It now looks again when any of the router's gates opens.
