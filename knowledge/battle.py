@@ -163,12 +163,13 @@ def battle_summary(move_names: list[str],
                    foe_hp: int = 0,
                    user_hp_frac: float = 1.0,
                    hidden_power: tuple | None = None,
-                   foe_ability: int = 0, catching: bool = False) -> str:
+                   foe_ability: int = 0, catching: bool = False, acc_stage: int = 0) -> str:
     """Full battle analysis block injected into the obs string during IN_BATTLE.
 
     `attacker_types` (the acting Pokémon's types) enables a STAB bonus when
     ranking the best move. `opponent_status` (from decode_status) drives the
-    "don't re-apply a status" guidance.
+    "don't re-apply a status" guidance. `acc_stage` (move_semantics.net_accuracy) ranks
+    the best move by its real chance to hit after accuracy / evasion changes.
     """
     lines: list[str] = []
 
@@ -217,7 +218,7 @@ def battle_summary(move_names: list[str],
         # can't work right now — Dream Eater on an awake foe, one-hit KOs, counters — at zero). Skip 0-PP moves and
         # known status (non-damaging) moves so e.g. Growl is never proposed, and
         # so a strong neutral move can outrank a weak super-effective one.
-        from knowledge.move_semantics import ability_blocks, move_score
+        from knowledge.move_semantics import ability_blocks, hit_chance, move_score
         scored = []
         for idx, name in enumerate(move_names):
             if not name or name in STATUS_MOVES or name in SUICIDE_MOVES:
@@ -231,7 +232,7 @@ def battle_summary(move_names: list[str],
                 eff = 0.0 if ability_blocks(mt, foe_ability) else effectiveness_vs(mt, opp_types)
                 score = 0.0 if eff == 0 else move_score(name, attacker_types, opp_types, user_level=user_level, foe_level=foe_level,
                                    foe_asleep=foe_asleep, user_hp_frac=user_hp_frac, foe_hp=foe_hp,
-                                   hidden_power=hidden_power)
+                                   hidden_power=hidden_power, acc_stage=acc_stage)
                 if score > 0 or eff == 0:          # an immune move stays in the list so the all-immune warning fires
                     scored.append((score, eff, name))
         best_move = None
@@ -240,10 +241,11 @@ def battle_summary(move_names: list[str],
             _score, best_eff, best_move = scored[0]
             from knowledge.move_semantics import gets_stab
             stab_note = " + STAB" if gets_stab(best_move, attacker_types, hidden_power) else ""
+            hit_note = f", about {hit_chance(best_move, acc_stage):.0%} to hit now" if acc_stage < 0 else ""
             if best_eff >= 2:
-                lines.append(f"Best move: {best_move} (×{best_eff:.0f} super effective{stab_note})")
+                lines.append(f"Best move: {best_move} (×{best_eff:.0f} super effective{stab_note}{hit_note})")
             elif best_eff == 1:
-                lines.append(f"Best move: {best_move} (no super effective option{stab_note})")
+                lines.append(f"Best move: {best_move} (no super effective option{stab_note}{hit_note})")
             elif best_eff == 0:
                 lines.append("WARNING: all damaging moves immune to opponent — consider switching")
         elif pp_list and all(p == 0 for p in pp_list if p is not None):
@@ -361,6 +363,36 @@ def shift_switch_offer(party, active_idx: int, foes_left: int, foe_level: int = 
                 f"or use_move(...) to keep {me.nickname or me.species_name} in.")
     return (f"{head} Optional: switch_pokemon('<name>') for a better type matchup or to rest a hurt Pokémon; otherwise just use_move(...) "
             f"to keep {me.nickname or me.species_name} in.")
+
+
+def sure_hit_line(move_names, pp, party, active_i: int | None, foe_types: tuple = (), foe_ability: int = 0) -> str:
+    """'Never misses: Swift (yours); Shock Wave (Zapper(Raichu)).' — the attacks with PP that skip the accuracy roll and can hurt this foe, the active Pokémon's first, then the living
+    teammates'. '' when nobody has one. For a foe whose evasion has gone up (or our accuracy down)."""
+    from knowledge.matchup import label
+    from knowledge.move_semantics import ability_blocks, never_misses
+
+    def sure(names, left) -> list[str]:
+        out = []
+        for n, q in zip(names or [], left or []):
+            mt = MOVE_TYPE.get(n)
+            if n and q > 0 and never_misses(n) and not ability_blocks(mt, foe_ability) and (not foe_types or effectiveness_vs(mt, tuple(foe_types)) > 0):
+                out.append(n)
+        return out
+    bits = [f"{', '.join(own)} (yours)"] if (own := sure(move_names, pp)) else []
+    bits += [f"{', '.join(m)} ({label(p)}, slot {i + 1})" for i, p in enumerate(party) if i != active_i and can_battle(p) and (m := sure(p.move_names, p.pp))]
+    return ("Never misses: " + "; ".join(bits) + ".") if bits else ""
+
+
+def no_damage_note(move: str, foe_name: str, acc_stage: int = 0, immune: bool = False, sure_hits: str = "") -> str:
+    """What use_move says when the attack went off and the foe's HP did not move (a run used Strength on an evasive Muk again and again: every reply just read "Used Strength")."""
+    from knowledge.move_semantics import hit_chance
+    if immune:
+        return f" It did NO damage: {move} has no effect on {foe_name}."
+    out = f" It did NO damage: {move} missed, was blocked or failed."
+    if acc_stage < 0:
+        out += (f" Accuracy / evasion changes leave {move} about {hit_chance(move, acc_stage):.0%} to hit {foe_name} now."
+                + (f" {sure_hits}" if sure_hits else ""))
+    return out
 
 
 def stat_stage_line(mine: dict[str, int], foe: dict[str, int]) -> str:
