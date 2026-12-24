@@ -276,7 +276,8 @@ def is_local_url(url: str) -> bool:
 #   Instruct / chat (thinking off) 0.2–0.4     2048
 #
 # ENABLE_THINKING: set True only for models where LM Studio exposes
-# reasoning_content (or <think>…</think>). Has no effect on other models.
+# reasoning_content (or <think>…</think>). Has no effect on other models. It only decides what is
+# SHOWN while the agent runs: reasoning the server sends is always written to logs/runs/<ts>/run.jsonl.
 MODEL_NAME        = os.getenv("MODEL_NAME",        "qwen/qwen2.5-14b-instruct")
 TEMPERATURE       = _env_float("TEMPERATURE", 0.6, minimum=0.0)
 MAX_TOKENS        = _env_int("MAX_TOKENS", 4096, minimum=1)

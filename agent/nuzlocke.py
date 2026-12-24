@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from agent.skills.base import log_once
 from game.constants import Addr
-from game.state import GameContext, wiped_out
+from game.state import GameContext, true_species, wiped_out
 from knowledge import nuzlocke as rules
 from knowledge.gates import SILPH_SCOPE
 from knowledge.one_shot import is_one_shot
@@ -88,11 +88,12 @@ class NuzlockeRun:
             return None
         map_key = tuple(self.reader.read_current_map())
         area = rules.area_of(map_key)
-        static = bool(flags & BATTLE_TYPE_ROAMER) or is_one_shot(foe.species_id, map_key)
+        species, name = true_species(foe)                      # a transformed Ditto is judged, and recorded, as a Ditto
+        static = bool(flags & BATTLE_TYPE_ROAMER) or is_one_shot(species, map_key)
         owned = {rules.family(s) for s in self.reader.read_dex_owned_ids()}
-        call = rules.judge(area, foe.personality, foe.species_id, self.ledger.encounter(area), owned, bool(foe.is_shiny), static, self.options)
+        call = rules.judge(area, foe.personality, species, self.ledger.encounter(area), owned, bool(foe.is_shiny), static, self.options)
         if call.claims:
-            self.ledger.record_encounter(area, foe.personality, foe.species_name, foe.level)
+            self.ledger.record_encounter(area, foe.personality, name, foe.level)
         return call
 
     def protected_encounter(self) -> bool:

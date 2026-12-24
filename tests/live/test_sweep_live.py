@@ -65,3 +65,24 @@ def test_sweeping_mt_moon_collects_its_item_balls_across_three_floors(live):
     print("MTMOON_SWEEP", got, total, "LEFT", left, out[-200:])
     assert got == total, out                                     # all ten — including B2F's sealed corner room (entered by its ladder from B1F) and the balls a wild battle used to get skipped (#428)
     assert "Mt. Moon:" in out
+
+
+def test_sweeping_the_cycling_road_goes_on_once_the_snorlax_is_gone(live):
+    """Run 20261223-004824: the sweep noted "Route 16\x27s Snorlax is still asleep", the model caught it, and the next three sweeps still answered from that note."""
+    from knowledge.area_sweeps import AREAS
+    from knowledge.gates import SNORLAX_REQ
+    area = "Routes 16-18, Celadon (Cycling Road)"
+    gone = SNORLAX_REQ[(3, 34)].value
+    live.load("cycling_road")                                    # Route 16\x27s east end, Bicycle in the bag
+    for f, mp, x, _y in AREAS[area]["trainer_pos"]:
+        live.set_flag(f, not (tuple(mp) == (3, 34) and x < 30))  # only Route 16's six bikers, on the far side of the Snorlax, are left to fight
+    for f, *_ in AREAS[area]["item_pos"]:
+        live.set_flag(f)                                         # …and nothing else is left to fetch
+    live.set_flag(gone, False)
+    live.repel()
+    assert "still asleep" in live.c._quest_tool("sweep " + area)
+    assert "still out of reach" in live.c._quest_tool("sweep " + area)      # nothing has changed: answered from memory
+    live.set_flag(gone)                                          # what beating, catching or fleeing it sets
+    out = live.c._quest_tool("sweep " + area)
+    assert "asleep" not in out, out
+    assert live.r.detect_context() == GameContext.IN_BATTLE, out  # it went down the road and met a trainer

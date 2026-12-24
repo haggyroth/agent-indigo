@@ -68,7 +68,7 @@ class SweepMixin(SweepRoutesMixin):
         out_of_reach: dict = dict(known[1]) if known else {}                     # {flag: note} out of reach for a known cause (a shut road, water) — nothing that opens a way has changed since
         skipped |= set(out_of_reach)
         if known and out_of_reach:
-            notes.append(f"{len(out_of_reach)} still out of reach (nothing that opens a way has changed — no new badge, HM or key item): "
+            notes.append(f"{len(out_of_reach)} still out of reach (nothing that opens a way has changed — no new badge, HM, key item or story event): "
                          + "; ".join(dict.fromkeys(out_of_reach.values())))
         self._sweep_memo_pending = (area, sig, out_of_reach)
         for _ in range(SWEEP_STEPS):
@@ -395,10 +395,14 @@ class SweepMixin(SweepRoutesMixin):
         return self._sweep_wrap(area, done, notes, f"A TRAINER/wild battle started — play it (use_move / switch_pokemon / use_item), then call {call} again to continue; the flags say where it stands.", call)
 
     def _sweep_sig(self) -> tuple:
-        """What opens new ways: badges (HM use), key items (Bicycle, Silph Scope…) and the field moves the party knows. A target found out of reach stays skipped until one changes."""
+        """What opens new ways: badges (HM use), key items (Bicycle, Silph Scope…), the field moves the party knows, and which of the router's gates are met right now — story flags included (a
+        watched run caught Route 16's Snorlax and was told three more times that it was asleep: a flag alone changed). A target found out of reach stays skipped until one changes."""
         try:
+            from knowledge.completion import NATIONAL_DEX_FLAG
+            from knowledge.gates import all_reqs
             party_moves = frozenset(m for p in self.reader.read_party() for m in (p.move_ids or []) if m in (15, 57, 70, 148, 249))
-            return (self.reader.read_badges()[1], tuple(sorted(self.reader.read_key_items())), party_moves)
+            gates = tuple(bool(self._gate_ok(r)) for r in all_reqs())
+            return (self.reader.read_badges()[1], tuple(sorted(self.reader.read_key_items())), party_moves, gates, bool(self.reader.read_flag(NATIONAL_DEX_FLAG)))
         except Exception:
             return (None,)
 

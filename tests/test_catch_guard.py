@@ -192,3 +192,9 @@ def test_safari_battle_text_is_not_the_menu_and_is_pressed_through():
     c._wait_idle = lambda: None
     assert c._safari_commit("ball") is True
     assert state["presses"] == ["A", "hold A"]              # one A for the text, one for the menu
+
+
+def test_the_promise_mentions_the_critical_hit_it_leaves_out():
+    """A Ditto was fainted by a move the line had called unable to faint it."""
+    assert "critical hit" in cg.observation_line("catching", "Ditto", ["Headbutt"], [])
+    assert "critical hit" not in cg.observation_line("one_shot", "Zapdos", ["Headbutt"], [])          # there the guard counts critical hits

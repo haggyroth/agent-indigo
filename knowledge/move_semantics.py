@@ -113,6 +113,27 @@ def accuracy_of(name: str) -> int:
     return acc or 100
 
 
+# Accuracy stage -> what the move's own accuracy is multiplied by (pokefirered sAccuracyStageRatios); the stage is OUR accuracy minus THE FOE'S evasion.
+_ACC_RATIO = {-6: 0.33, -5: 0.36, -4: 0.43, -3: 0.50, -2: 0.60, -1: 0.75, 0: 1.0, 1: 1.33, 2: 1.66, 3: 2.0, 4: 2.33, 5: 2.66, 6: 3.0}
+
+
+def never_misses(name: str) -> bool:
+    """Does the game skip the accuracy roll for this attack, whatever the stat changes (Swift, Aerial Ace, Shock Wave…)?"""
+    return effect_of(name) in ("ALWAYS_HIT", "VITAL_THROW")
+
+
+def net_accuracy(mine: dict, foe: dict) -> int:
+    """The stage our attacks roll at: our accuracy minus the foe's evasion, held to -6..+6 as the game does. Arguments are MemoryReader.read_stat_stages() dicts."""
+    return max(-6, min(6, mine.get("accuracy", 0) - foe.get("evasion", 0)))
+
+
+def hit_chance(name: str, acc_stage: int = 0) -> float:
+    """0..1: how often `name` lands at `acc_stage` (see net_accuracy). Abilities, weather and held items are left out."""
+    if never_misses(name):
+        return 1.0
+    return min(1.0, accuracy_of(name) / 100.0 * _ACC_RATIO[max(-6, min(6, acc_stage))])
+
+
 def kind_of(name: str) -> str:
     return _KIND.get(effect_of(name), "damage")
 
@@ -197,13 +218,14 @@ def _flail_power(hp_frac: float) -> int:
 
 def move_score(name: str, attacker_types=(), defender_types=(), *, user_level: int = 0, foe_level: int = 0,
                foe_asleep: bool = False, friendship: int = 70, user_hp_frac: float = 1.0, foe_hp: int = 0,
-               hidden_power: tuple | None = None) -> float:
+               hidden_power: tuple | None = None, acc_stage: int = 0) -> float:
     """Expected damage per turn in base-power units (0 = this move does nothing useful as an attack right now).
 
     power × accuracy × STAB × type effectiveness, with the exceptions that matter: one-hit KOs and reactive moves
     are never auto-picked; Dream Eater needs a sleeping foe; two-turn and recharge moves count half; Return /
     Frustration use friendship (a fresh catch has ~70); fixed-damage moves use their real damage and ignore STAB and
-    super-effectiveness; Flail/Eruption use your HP; Focus Punch and Explosion are never auto-picked."""
+    super-effectiveness; Flail/Eruption use your HP; Focus Punch and Explosion are never auto-picked. `acc_stage` (net_accuracy)
+    is the live accuracy / evasion change: moves that never miss ignore it."""
     from knowledge.battle import effectiveness_vs
     from knowledge.leafgreen_data import MOVE_POWER, MOVE_TYPE
     kind = kind_of(name)
@@ -230,7 +252,7 @@ def move_score(name: str, attacker_types=(), defender_types=(), *, user_level: i
         eff = effectiveness_vs(mtype, tuple(defender_types))
     if eff == 0:
         return 0.0
-    acc = accuracy_of(name) / 100.0
+    acc = hit_chance(name, acc_stage)
     if kind == "fixed":
         fx = effect_of(name)
         if fx in ("LEVEL_DAMAGE", "PSYWAVE") and user_level:

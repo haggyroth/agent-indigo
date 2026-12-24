@@ -18,10 +18,10 @@ from game.constants import Addr  # noqa: F401  (kept for callers that patch it)
 from game.memory_reader import active_slot
 from game.menu import MenuDriver
 from game.pathfinding import door_centers
-from game.state import GameContext, can_battle
+from game.state import GameContext, can_battle, true_species
 from knowledge.area_guide import guide_for as area_guide
 from knowledge.bag import bag_digest, booster_note, stone_notes, vitamin_notes
-from knowledge.battle import (battle_idle_nudge, battle_summary, overworld_pp_summary, stat_stage_line, trainer_intro, xp_share_hint)
+from knowledge.battle import (battle_idle_nudge, battle_summary, overworld_pp_summary, stat_stage_line, sure_hit_line, trainer_intro, xp_share_hint)
 from knowledge.catch_policy import evaluate as catch_evaluate
 from knowledge.escape import hint as escape_hint
 from knowledge.gym_advice import brief as gym_brief
@@ -38,6 +38,7 @@ from knowledge.leafgreen_data import GYM_MAP_LEADER, POKEMON_TYPES
 from knowledge.map_graph import MAP_KIND
 from knowledge.story_beats import story_line
 from knowledge.matchup import Foe, better_matchup, low_hp_advice, roster
+from knowledge.move_semantics import net_accuracy
 from knowledge.mon_quality import assess as assess_iv, hidden_power
 from knowledge.move_semantics import catch_setup_hint
 from knowledge.navigation import DIRECTION_BUTTON, MAP_NAMES, get_travel_direction, infer_building_type
@@ -519,15 +520,18 @@ def _battle(t: Tick) -> list[str]:
     backups = [f"{p.species_name} (slot {i + 1})" for i, p in enumerate(party)
                if i != at and healthy_enough(p, 0.3) and can_attack(p)]
     vol = _safe("volatiles", lambda: r.read_battle_volatiles(0), {})
-    trapped = bool(vol.get("wrapped") or vol.get("escape_prevention"))      # the game refuses switch AND run: advice to do either only makes the model try (a watched run failed 6 switches)
+    held = _safe("held_by_ability", lambda: _held_by_ability(r, lead_types), "")
+    trapped = bool(held or vol.get("wrapped") or vol.get("escape_prevention"))      # the game refuses switch AND run: advice to do either only makes the model try (a watched run failed 6 switches)
     hint = ("Teammates that can still attack: " + ", ".join(backups) + " — switch_pokemon to one.") if backups and not trapped else ""
     catching = _safe("catch_kind", lambda: _catch_kind(t, enemy), "")
+    mine_st, foe_st = _safe("stages_mine", lambda: r.read_stat_stages(0), {}), _safe("stages_foe", lambda: r.read_stat_stages(1), {})
+    acc_stage = net_accuracy(mine_st, foe_st)
     out.append(battle_summary(move_names, run.current_enemy, me.hp_percent, pp_view, attacker_types=lead_types, catching=bool(catching),
                               opponent_status=enemy.status if enemy else "", disabled_slot=d_slot, disabled_turns=d_turns,
                               backup_hint=hint, wild=not run.battle_is_trainer, user_level=me.level, user_hp_frac=me.hp_percent,
                               foe_level=(enemy.level or 0) if enemy else 0, foe_hp=enemy.current_hp if enemy else 0,
                               hidden_power=hidden_power(me.ivs),
-                              foe_ability=_safe("foe_ability", lambda: r.read_foe_battler().get("ability", 0), 0)))
+                              foe_ability=_safe("foe_ability", lambda: r.read_foe_battler().get("ability", 0), 0), acc_stage=acc_stage))
     if enemy and enemy.max_hp:           # who is down, who is up, and who matches up well against THIS foe
         foe = _foe_info(t, enemy)
         heals = _safe("heals", lambda: [HEAL_HP[i] for i, q in r.read_items_pocket() if q and i in HEAL_HP], [])
@@ -550,15 +554,24 @@ def _battle(t: Tick) -> list[str]:
     xp = _safe("xp_share", lambda: xp_share_hint(party, active, enemy.level if enemy and enemy.max_hp else 0, ace_goal, active_i=at), "")
     if xp:
         out.append(xp)
+    if held:
+        out.append(f"⛓ TRAPPED — {(enemy.species_name if enemy else '') or 'the foe'}'s {held} holds your Pokémon: the game refuses every switch and Run while it is out. Attack or use an item.")
     out.extend(_volatiles(vol))
-    stages = _safe("stat_stages", lambda: stat_stage_line(r.read_stat_stages(0), r.read_stat_stages(1)), "")
+    stages = _safe("stat_stages", lambda: stat_stage_line(mine_st, foe_st), "")
     if stages:
         out.append(stages)
+    if enemy and getattr(enemy, "true_name", ""):
+        out.append(f"The foe is a {enemy.true_name} that TRANSFORMED into {enemy.species_name}: it fights with {enemy.species_name}'s types, stats and moves (5 PP each), "
+                   + ("but it is still the same trainer's Pokémon." if run.battle_is_trainer else f"but a ball catches a {enemy.true_name}."))
     foe_types = POKEMON_TYPES.get((enemy.species_name or "").upper().strip(), ()) if enemy else ()
+    if acc_stage < 0 and not catching:
+        sure = _safe("sure_hits", lambda: sure_hit_line(move_names, pp_view, party, at, foe_types, r.read_foe_battler().get("ability", 0)), "")
+        if sure:
+            out.append(sure)                                  # attacks that ignore the foe's evasion / our lost accuracy
     nudge = battle_idle_nudge(stm.action_history, None if catching else AgentClient._best_damaging_move(
         move_names, pp_view, lead_types, foe_types,
         {"user_level": me.level, "user_hp_frac": me.hp_percent, "foe_level": (enemy.level or 0) if enemy else 0,
-         "foe_asleep": "asleep" in (enemy.status if enemy else "")}))
+         "foe_asleep": "asleep" in (enemy.status if enemy else ""), "acc_stage": acc_stage}))
     if nudge:
         out.append(nudge)
     if enemy:
@@ -627,8 +640,9 @@ def _catch_kind(t: Tick, enemy) -> str:
     if not enemy or not enemy.current_hp or t.reader.client.read32(Addr.BATTLE_TYPE_FLAGS) & (Addr.BATTLE_TYPE_TRAINER | Addr.BATTLE_TYPE_SAFARI):
         return ""
     bag = t.reader.read_bag()
-    return target_kind(enemy.species_id, t.map_key, shiny=bool(getattr(enemy, "is_shiny", False)), roamer=_is_roamer(t),
-                       owned=t.reader.read_dex_owned(enemy.species_id),
+    species, _name = true_species(enemy)
+    return target_kind(species, t.map_key, shiny=bool(getattr(enemy, "is_shiny", False)), roamer=_is_roamer(t),
+                       owned=t.reader.read_dex_owned(species),
                        thrown=bool(enemy.personality) and enemy.personality == t.ball_thrown_at, balls=sum(bag.get(b, 0) for b in BALL_IDS))
 
 
@@ -641,7 +655,7 @@ def _catch_moves(t: Tick, kind: str, enemy, move_names, pp_view, my_types, foe_t
     user["types"], foe["types"] = my_types, foe_types
     user["hp_frac"] = user["hp"] / user["max_hp"] if user["max_hp"] else 1.0
     safe, risky = split_moves(move_names, pp_view, user, foe, kind, hidden_power=hidden_power(me.ivs))
-    return observation_line(kind, enemy.species_name or "the wild Pokémon", safe, risky)
+    return observation_line(kind, true_species(enemy)[1] or "the wild Pokémon", safe, risky)
 
 
 def _is_roamer(t: Tick) -> bool:
@@ -674,6 +688,13 @@ def _one_shot(t: Tick, enemy, move_names, pp_view) -> str:
                     gentlest_move(move_names, pp_view, MOVE_POWER), asleep, map_key=t.map_key, shiny=shiny, species_name=enemy.species_name, retry=not nuzlocke)
 
 
+def _held_by_ability(r, my_types: tuple) -> str:
+    """The foe's Shadow Tag / Arena Trap / Magnet Pull when it holds our battler ('' = free to switch)."""
+    from knowledge.run_away import holding_ability
+    foe, me = r.read_battler(1), r.read_battler(0)
+    return holding_ability(foe["ability"], me["ability"], my_types) if foe and me else ""
+
+
 def _volatiles(v: dict) -> list[str]:
     out = []
     if v.get("wrapped") or v.get("escape_prevention"):
@@ -693,15 +714,16 @@ def _volatiles(v: dict) -> list[str]:
 def _catch_advice(t: Tick, enemy, move_names, pp_view) -> list[str]:
     """A NEW species while you have balls: is it worth one? (Called for wild battles only.)"""
     r, party = t.reader, t.state.party
+    species, name = true_species(enemy) if enemy else (0, "")       # a transformed Ditto is caught, and counts, as a Ditto
     if enemy and getattr(enemy, "is_shiny", False):           # the ONE-SHOT block above already says to catch it; the verdicts below ("you already have one", "not worth a ball") must not talk the model out of it
         taken = [p.nickname for p in party if p.nickname]
-        return ["Pass a funny, inventive nickname to catch() — a shiny deserves a good one (e.g. " + ", ".join(nickname_ideas(enemy.species_name, taken, 3)) + "). "
+        return ["Pass a funny, inventive nickname to catch() — a shiny deserves a good one (e.g. " + ", ".join(nickname_ideas(name, taken, 3)) + "). "
                 "A full party sends it to the PC box; pc('swap') brings it into the team."]
     if r.client.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_GHOST:
         return ["GHOST — the Pokémon Tower's ghost Marowak dodges every ball (it CAN'T be caught): don't catch(); defeat it with use_move, then carry on."]
     balls = sum(r.read_bag().get(b, 0) for b in BALL_IDS)
-    if balls > 0 and enemy and enemy.species_id and enemy.species_id not in {p.species_id for p in party}:
-        v = catch_evaluate(party, enemy.species_id, enemy.level or 0, dex_owned=r.read_dex_owned(enemy.species_id),
+    if balls > 0 and enemy and species and species not in {p.species_id for p in party}:
+        v = catch_evaluate(party, species, enemy.level or 0, dex_owned=r.read_dex_owned(species),
                            stored=_safe("stored", r.read_stored_species, set()))
         if not v.catch:
             return [f"NOT worth a ball right now: {v.reason}. "
@@ -710,7 +732,7 @@ def _catch_advice(t: Tick, enemy, move_names, pp_view) -> list[str]:
         return [f"NEW SPECIES you don't own ({balls} Poké Balls in bag) — worth catching: {v.reason}. "
                 "Weaken it first with use_move (the CATCH ODDS line shows what each ball gives now). When you catch it, pass a funny, inventive "
                 "nickname you make up (not the species name; it needn't relate to the Pokémon — e.g. "
-                + ", ".join(nickname_ideas(enemy.species_name, taken, 3)) + ")" + (f"; already taken: {', '.join(taken)}" if taken else "")
+                + ", ".join(nickname_ideas(name, taken, 3)) + ")" + (f"; already taken: {', '.join(taken)}" if taken else "")
                 + ". " + catch_setup_hint(move_names, pp_view)]
     if balls == 0 and len(party) < 6:
         return ["You have no Poké Balls — buy some with shop() to catch wild Pokémon for your team."]
@@ -727,16 +749,17 @@ def _catch_odds(t: Tick, enemy, forced: bool, foe_types) -> str:
     if not enemy or not enemy.max_hp or not enemy.current_hp or r.client.read32(Addr.BATTLE_TYPE_FLAGS) & (Addr.BATTLE_TYPE_GHOST | Addr.BATTLE_TYPE_TRAINER):
         return ""
     owned = r.read_dex_owned(enemy.species_id)
+    species, name = true_species(enemy)                       # (the throw itself uses the form on screen: its catch rate and types)
     if not forced:
         party = t.state.party
-        if enemy.species_id in {p.species_id for p in party}:
+        if species in {p.species_id for p in party}:
             return ""
-        if not catch_evaluate(party, enemy.species_id, enemy.level or 0, dex_owned=owned, stored=_safe("stored", r.read_stored_species, set())).catch:
+        if not catch_evaluate(party, species, enemy.level or 0, dex_owned=r.read_dex_owned(species), stored=_safe("stored", r.read_stored_species, set())).catch:
             return ""
     balls = {b: n for b, n in r.read_bag().items() if b in BALL_NAMES}
     pocket = [i for i, _q in _safe("balls_pocket", r.read_balls_pocket, [])]
     default = next((i for i in pocket if i != MASTER_BALL), 0)
-    return report((enemy.species_name or "the wild Pokémon").title(), enemy.species_id, enemy.level or 0, enemy.current_hp, enemy.max_hp, enemy.status or "", balls,
+    return report((name or "the wild Pokémon").title(), enemy.species_id, enemy.level or 0, enemy.current_hp, enemy.max_hp, enemy.status or "", balls,
                   foe_types=foe_types, caught_before=owned is True, default_ball=default)
 
 
