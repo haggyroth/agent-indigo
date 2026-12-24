@@ -21,6 +21,7 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **A closing text box is not reopened.** `advance_dialog` and `close_menus` probed a box that was already closing, then pressed A on the free field and talked to the same person again, until their presses ran out. `tutor` now reports success only once the field is back.
 - **Every item has a name.** Things no clerk sells (PP Up, Leftovers, berries, held items) were reported as "item #69"; a table generated from the decomp (`tools/gen_item_names.py`) now names them all.
 - **Battle reports name the right Pokémon and the right battle.** A foe that used Transform keeps its identity in the log, the catch guard and the catch advice ("Ditto (as Snorlax)"). The hand-over message names the Pokémon the game is about to send out, not whoever fought last, and waits out a party read that is still garbled. When one battle starts straight after another, the reply says so and both are counted (they were booked as one).
 - **Items and switches the game will not allow are answered at once.** `use_item` at the "Will you change POKéMON?" box pressed A, which accepted the switch and opened the party screen; it now declines the box and uses the item. After a faint it says to send out the next Pokémon first. `switch_pokemon` against Arena Trap, Shadow Tag or Magnet Pull is refused with the reason (the reply to a blocked Run used to recommend that very switch). Each of these cost 15-30 seconds of presses.

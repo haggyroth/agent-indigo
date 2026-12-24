@@ -249,6 +249,8 @@ class MenuDriver:
             if c == GameContext.IN_MENU and self.choice_live():
                 return (f"A choice/menu is waiting (cursor {self.menu_cursor()}). "
                         f"answer_prompt('yes'/'no') for Yes/No, or navigate it.")
+            if c == GameContext.IN_MENU and self.ctx() == GameContext.OVERWORLD:
+                continue                                    # the box was already closing, and closed while choice_live looked: an A now talks to the NPC again (a tutor's line looped 40 times)
             if self._optional_battle_party_screen():
                 self.mgba.tap("B"); pressed += 1            # the trainer's "Will you change Pokémon?" opened the party screen: A on the lead does nothing — B declines
                 self.mgba.tick(25)
@@ -281,6 +283,8 @@ class MenuDriver:
                 continue
             stable = 0
             if c == GameContext.IN_MENU and self.script_text_up() and not self.choice_live():
+                if self.ctx() == GameContext.OVERWORLD:
+                    continue                                   # it closed while choice_live looked: an A now talks to the NPC again
                 self.mgba.tap("A"); self.mgba.tick(30)         # a scripted text box ignores B (it waits for A); a Yes/No still gets the B below
                 continue
             self.mgba.tap("B"); self.mgba.tick(30)
