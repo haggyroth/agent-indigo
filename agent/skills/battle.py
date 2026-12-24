@@ -405,7 +405,7 @@ class BattleMixin:
             foe, me = self.reader.read_battler(1), self.reader.read_battler(0)
             return holding_ability(foe["ability"], me["ability"], self._battle_types()[0]) if foe and me else ""
         try:
-            if held() and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE):
+            if held() and self.mgba.read32(Addr.BATTLE_MAIN_FUNC) != Addr.BATTLE_MAIN_ACTION_SELECT:
                 self._advance_dialog()          # text is still playing: the foe may be the LAST battle's, or on its way out — judge at the menu
             ability = held()
             en = self.reader.read_enemy_lead()
