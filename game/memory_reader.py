@@ -456,9 +456,12 @@ class LeafGreenReader:
             bm = Addr.BATTLE_MON0_SPECIES + 0x58
             sp, lvl = self.client.read16(bm), self.client.read8(bm + 0x2A)
             mx = self.client.read16(bm + 0x2C)
-            if sp and lvl and mx and self._in_enemy_party(self.client.read32(bm + 0x48)):
+            pid = self.client.read32(bm + 0x48)
+            if sp and lvl and mx and self._in_enemy_party(pid):
                 hp = self.client.read16(bm + 0x28)
                 if sp != mon.species_id:
+                    if pid == mon.personality and self.client.read32(bm + Addr.BATTLE_MON_STATUS2) & Addr.STATUS2_TRANSFORMED:
+                        mon = replace(mon, true_id=mon.species_id, true_name=mon.species_name)      # a Ditto that transformed: still this Pokémon, in another form
                     mon = replace(mon, species_id=sp, species_name=SPECIES_NAMES.get(sp, f"#{sp}"),
                                   move_ids=[0] * 4, move_names=[""] * 4, pp=[0] * 4)
                 mon = replace(mon, current_hp=hp, max_hp=mx, level=lvl)
