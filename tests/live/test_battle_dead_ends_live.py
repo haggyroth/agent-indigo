@@ -50,6 +50,11 @@ def test_an_item_after_our_pokemon_fainted_says_to_send_the_next_one(live):
     assert live.m.frame_count - start < 60 and forced_party_screen(live.m, live.r)
 
 
+def _observation(live) -> str:
+    from live.test_live_regressions import _observation as build
+    return build(live, in_battle=True)
+
+
 def test_arena_trap_refuses_a_switch_at_once_and_without_it_the_switch_works(live):
     live.load("post_hof_played")
     assert live.wild_battle()
@@ -62,6 +67,9 @@ def test_arena_trap_refuses_a_switch_at_once_and_without_it_the_switch_works(liv
     out = live.c._execute("switch_pokemon", json.dumps({"target": str(other + 1)}))
     assert "Can't switch" in out and "Arena Trap" in out, out
     assert live.r.read_active_battle_personality() == me and live.m.frame_count - start < 120
+    held = _observation(live)
+    assert "TRAPPED" in held and "Arena Trap" in held and "switch_pokemon to one" not in held, held
     live.m.write8(B1 + 0x20, 0)
+    assert "TRAPPED" not in _observation(live)
     out = live.c._execute("switch_pokemon", json.dumps({"target": str(other + 1)}))
     assert out.startswith("Switched in"), out

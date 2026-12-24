@@ -520,7 +520,8 @@ def _battle(t: Tick) -> list[str]:
     backups = [f"{p.species_name} (slot {i + 1})" for i, p in enumerate(party)
                if i != at and healthy_enough(p, 0.3) and can_attack(p)]
     vol = _safe("volatiles", lambda: r.read_battle_volatiles(0), {})
-    trapped = bool(vol.get("wrapped") or vol.get("escape_prevention"))      # the game refuses switch AND run: advice to do either only makes the model try (a watched run failed 6 switches)
+    held = _safe("held_by_ability", lambda: _held_by_ability(r, lead_types), "")
+    trapped = bool(held or vol.get("wrapped") or vol.get("escape_prevention"))      # the game refuses switch AND run: advice to do either only makes the model try (a watched run failed 6 switches)
     hint = ("Teammates that can still attack: " + ", ".join(backups) + " — switch_pokemon to one.") if backups and not trapped else ""
     catching = _safe("catch_kind", lambda: _catch_kind(t, enemy), "")
     mine_st, foe_st = _safe("stages_mine", lambda: r.read_stat_stages(0), {}), _safe("stages_foe", lambda: r.read_stat_stages(1), {})
@@ -553,6 +554,8 @@ def _battle(t: Tick) -> list[str]:
     xp = _safe("xp_share", lambda: xp_share_hint(party, active, enemy.level if enemy and enemy.max_hp else 0, ace_goal, active_i=at), "")
     if xp:
         out.append(xp)
+    if held:
+        out.append(f"⛓ TRAPPED — {(enemy.species_name if enemy else '') or 'the foe'}'s {held} holds your Pokémon: the game refuses every switch and Run while it is out. Attack or use an item.")
     out.extend(_volatiles(vol))
     stages = _safe("stat_stages", lambda: stat_stage_line(mine_st, foe_st), "")
     if stages:
@@ -679,6 +682,13 @@ def _one_shot(t: Tick, enemy, move_names, pp_view) -> str:
         return roamer_protocol(enemy.species_id, enemy.current_hp, enemy.max_hp, balls, asleep, retry=not nuzlocke)
     return protocol(enemy.species_id, enemy.current_hp, enemy.max_hp, balls, catch_setup_hint(move_names, pp_view),
                     gentlest_move(move_names, pp_view, MOVE_POWER), asleep, map_key=t.map_key, shiny=shiny, species_name=enemy.species_name, retry=not nuzlocke)
+
+
+def _held_by_ability(r, my_types: tuple) -> str:
+    """The foe's Shadow Tag / Arena Trap / Magnet Pull when it holds our battler ('' = free to switch)."""
+    from knowledge.run_away import holding_ability
+    foe, me = r.read_battler(1), r.read_battler(0)
+    return holding_ability(foe["ability"], me["ability"], my_types) if foe and me else ""
 
 
 def _volatiles(v: dict) -> list[str]:
