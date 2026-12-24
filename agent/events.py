@@ -18,7 +18,7 @@ import time
 from collections import Counter, deque
 
 from agent.skills.base import log_once
-from game.state import can_battle, wiped_out
+from game.state import can_battle, true_species, wiped_out
 
 LEVELS = {"quiet": 0, "events": 1, "debug": 2}
 
@@ -318,7 +318,8 @@ def _observe_battle(reader) -> None:
             pass
         if not (foe and foe.species_id and foe.max_hp and not (foe.species_name or "").startswith("#")):
             return
-        label = f"{foe.species_name} L{foe.level}"
+        species, name = true_species(foe)            # a Ditto stays a Ditto in the log after it transforms
+        label = f"{name} L{foe.level}"
         try:
             cur["active"] = reader.read_active_battle_species()
             if not cur["lead"]:
@@ -332,10 +333,10 @@ def _observe_battle(reader) -> None:
                  + (f" @ {cur['where']}" if cur["where"] else ""), trainer=cur["trainer"], foe=label)
             if not cur["trainer"] and getattr(foe, "is_shiny", False):
                 emit("shiny", f"✨ a SHINY {label} appeared" + (f" @ {cur['where']}" if cur["where"] else ""), foe=label)
-        elif cur["foe_hp"] and foe.current_hp == 0 and cur["foe_species"] == foe.species_id:
-            emit("foe_ko", f"{foe.species_name} fainted", major=False)
-        cur["foe"], cur["foe_hp"], cur["foe_species"] = label, foe.current_hp, foe.species_id
-        cur["foe_name"], cur["foe_level"] = foe.species_name, foe.level or 0
+        elif cur["foe_hp"] and foe.current_hp == 0 and cur["foe_species"] == species:
+            emit("foe_ko", f"{name} fainted", major=False)
+        cur["foe"], cur["foe_hp"], cur["foe_species"] = label, foe.current_hp, species
+        cur["foe_name"], cur["foe_level"] = name, foe.level or 0
         return
     if cur is not None and _battle_party_screen(reader):
         return                                       # a faint's replacement screen (or the trainer's "change Pokémon?") is the battle still going: closing it here split ONE battle in two

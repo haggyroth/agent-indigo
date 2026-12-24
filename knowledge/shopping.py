@@ -131,7 +131,7 @@ FREE_SOURCES: dict[int, str] = {
 
 
 def item_label(item_id: int) -> str:
-    """'TM28 Dig' for a TM/HM, else the shop's display name ('Super Repel')."""
+    """'TM28 Dig' for a TM/HM, else the shop's display name ('Super Repel'), else the game's own ('PP Up')."""
     from knowledge.shop_stock import ITEM_LABELS
     from knowledge.tmhm import TMHM
     if item_id in TMHM:
@@ -139,8 +139,9 @@ def item_label(item_id: int) -> str:
         return f"{label} {move}"
     if name := ITEM_LABELS.get(item_id) or ITEM_NAMES.get(item_id):
         return name
-    from knowledge.selling import TREASURE                                  # Nugget, Pearl …: only ever sold, so no shop list names them
-    return TREASURE[item_id][0] if item_id in TREASURE else f"item #{item_id}"
+    from knowledge.item_names_data import GAME_ITEM_NAMES                   # PP Up, Leftovers …: things no clerk sells
+    from knowledge.selling import TREASURE                                  # Nugget, Pearl …: only ever sold
+    return TREASURE[item_id][0] if item_id in TREASURE else GAME_ITEM_NAMES.get(item_id, f"item #{item_id}")
 
 
 def resolve_item(text: str) -> tuple[int | None, list[str]]:

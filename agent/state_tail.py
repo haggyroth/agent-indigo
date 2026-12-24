@@ -33,7 +33,8 @@ def _signature_and_text(reader) -> tuple[tuple, str]:
         parts.append(f"{lead.species_name or '?'} {hp}")
         sig += (lead.species_id, lead.current_hp)
     if foe:
-        parts.append(f"foe {foe.species_name or '?'} {foe.current_hp}/{foe.max_hp}")
+        from game.state import shown_name
+        parts.append(f"foe {shown_name(foe) or '?'} {foe.current_hp}/{foe.max_hp}")
         sig += (foe.species_id, foe.current_hp)
     return sig, "[" + " · ".join(parts) + "]"
 

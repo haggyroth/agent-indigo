@@ -54,6 +54,8 @@ class PokemonStatus:
     stats: tuple = ()     # the game's own computed (maxHP, Atk, Def, Spe, SpA, SpD) — party Pokémon only
     valid: bool = True    # the struct passed the game's own integrity check (Gen III checksum, not a Bad Egg); False = decoded garbage (a mid-write frame)
     is_egg: bool = False  # the Egg flag, from the game's own bitfield (the Togepi egg, the Day Care's): it has HP but cannot battle — see can_battle
+    true_id: int = 0      # a foe that used Transform: the species it really is (a ball catches THAT one); species_id / species_name are the form it fights in. 0 = not transformed
+    true_name: str = ""
     stale: bool = False   # this slot's data is the previous good read, served because the current one was invalid (see LeafGreenReader.read_party)
 
     @property
@@ -68,6 +70,17 @@ class PokemonStatus:
     @property
     def is_fainted(self) -> bool:
         return self.current_hp == 0
+
+
+def true_species(mon) -> tuple[int, str]:
+    """(species id, name) of what this Pokémon really is: a transformed Ditto is a Ditto, whatever it is fighting as."""
+    return getattr(mon, "true_id", 0) or getattr(mon, "species_id", 0), getattr(mon, "true_name", "") or mon.species_name
+
+
+def shown_name(mon) -> str:
+    """'Snorlax', or 'Ditto (as Snorlax)' for a transformed foe."""
+    true = getattr(mon, "true_name", "")
+    return f"{true} (as {mon.species_name})" if true else mon.species_name
 
 
 @dataclass

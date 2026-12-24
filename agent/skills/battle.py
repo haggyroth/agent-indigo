@@ -3,7 +3,7 @@ best-move auto-fight driver. See agent.lm_studio_client.AgentClient
 (which inherits BattleMixin)."""
 from agent.skills.base import log_once
 from game.memory_reader import active_slot
-from game.state import can_battle
+from game.state import can_battle, shown_name, true_species
 import re
 
 
@@ -167,9 +167,7 @@ class BattleMixin:
                 return forced_msg.format(_healthy_roster(self.reader))
             if self.reader.detect_context() != GameContext.IN_BATTLE:
                 if self._battle_truly_over():
-                    self._settle_evolution()   # a level-up this battle may now evolve
-                    self._advance_to_control(tries=30)   # clear post-battle text/blackout to overworld
-                    return "Battle is over."
+                    return self._after_battle() or "Battle is over."
                 # Transient (a fainted foe being replaced by the Leader's next
                 # Pokémon reads as a brief menu/transition) — advance, don't bail.
                 self._battle_advance()
@@ -234,9 +232,7 @@ class BattleMixin:
                 if learn:
                     return f"Used {move_label}. {learn}."
                 if self.reader.detect_context() != GameContext.IN_BATTLE and self._battle_truly_over():
-                    self._settle_evolution()   # a level-up this battle may now evolve
-                    self._advance_to_control(tries=30)   # clear post-battle text/blackout to overworld
-                    return f"Used {move_label} (battle ended)."
+                    return f"Used {move_label} (battle ended). {self._after_battle()}".rstrip()
                 # The active mon fainted (or was swapped out) before the move resolved — its
                 # PP never dropped, so we'd otherwise mash A through the forced send-out and
                 # confirm a switch blind (#68). Stop and hand the model a truthful obs so it
@@ -328,9 +324,7 @@ class BattleMixin:
                         f"Call switch_pokemon('<name or slot>'). Healthy: {_healthy_roster(self.reader)}.")
             if self.reader.detect_context() != GameContext.IN_BATTLE:
                 if self._battle_truly_over():
-                    self._settle_evolution()
-                    self._advance_to_control(tries=30)
-                    return "Used Struggle (battle ended)."
+                    return f"Used Struggle (battle ended). {self._after_battle()}".rstrip()
                 self._battle_advance()
                 continue
             if self.mgba.read32(Addr.BATTLE_CTRL_FUNC) == Addr.CTRL_CHOOSE_MOVE:
@@ -516,8 +510,9 @@ class BattleMixin:
             foe = self.reader.read_enemy_lead()
             if not foe or foe.current_hp <= 0:
                 return ""
-            return target_kind(foe.species_id, self.reader.read_current_map(), shiny=bool(self._wild_shiny()), roamer=self._wild_roamer(),
-                               owned=self.reader.read_dex_owned(foe.species_id), thrown=bool(foe.personality) and foe.personality == self._ball_thrown_at,
+            species, _name = true_species(foe)
+            return target_kind(species, self.reader.read_current_map(), shiny=bool(self._wild_shiny()), roamer=self._wild_roamer(),
+                               owned=self.reader.read_dex_owned(species), thrown=bool(foe.personality) and foe.personality == self._ball_thrown_at,
                                balls=self._ball_count())
         except Exception:
             log_once("battle._catch_kind", "battle._catch_kind: tolerated failure (no guard this turn)")
@@ -549,7 +544,7 @@ class BattleMixin:
             return ""
         self._guard_warned = (foe["personality"], move)
         safe, _risky = split_moves(move_names, pp, user, foe, kind, hidden_power=hp_type)
-        return refusal(move, reason, kind, lead.species_name or "Pokémon", safe, balls)
+        return refusal(move, reason, kind, true_species(lead)[1] or "Pokémon", safe, balls)
 
     def _ball_count(self) -> int:
         from knowledge.one_shot import BALL_NAMES
@@ -632,8 +627,24 @@ class BattleMixin:
     def _lead_note(self) -> str:
         """' Your lead: Mankey L25 60/60 — moves: …' for the message that hands a battle to the model mid-trip (go_to / heal / grind / quest hit an encounter), where no observation has
         been shown yet. '' when it cannot be read."""
+        from game.constants import Addr
         from knowledge.matchup import label
-        _i, me = self._lead_mon()
+        try:
+            party = self.reader.read_party_fresh()
+            for _ in range(40):                  # the game decrypts the party in place while it loads a battle: a read in that moment is garbage ("Nibbles(#5399) — moves: move_5607")
+                if party and all(p.valid for p in party):
+                    break
+                self.mgba.tick(3)
+                party = self.reader.read_party_fresh()
+            else:
+                return ""
+            if self.mgba.read32(Addr.BATTLE_MAIN_FUNC) == Addr.BATTLE_MAIN_ACTION_SELECT:
+                _i, me = self._lead_mon(party)
+            else:                                # the intro: gBattleMons still holds who fought LAST (a switched-in Pokémon was named 6 times in one run); the game sends out the first one able to fight
+                me = next((p for p in party if can_battle(p)), None)
+        except Exception:
+            log_once("battle._lead_note", "battle._lead_note: tolerated failure (no lead named)")
+            return ""
         if me is None or not me.max_hp:
             return ""
         return f" Your lead: {label(me)} L{me.level} {me.current_hp}/{me.max_hp} — moves: {self._moves_with_pp(me.move_names, me.pp)}."
@@ -710,6 +721,19 @@ class BattleMixin:
         self.mgba.write8(Addr.ACTION_CURSOR, 0)
         self._battle_press("A")
 
+    def _after_battle(self) -> str:
+        """A battle has ended: play the evolution and the closing text through to the field. '' there — or, when the next battle starts before the field is back (a trainer had
+        already seen the player: twice in run 20261223-024735), what that one is. The event stream looks first, or it never sees the gap and books both as one battle."""
+        from agent import events
+        from game.constants import Addr
+        from game.state import GameContext
+        events.observe(self.reader)
+        self._settle_evolution()
+        if self._advance_to_control(tries=30) != GameContext.IN_BATTLE:
+            return ""
+        kind = "a TRAINER battle" if self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER else "a wild battle"
+        return f"That battle is over, and ANOTHER one started before you were back on the field: {kind}. {self._battle_settle()}"
+
     def _battle_settle(self, max_steps: int = 150) -> str:
         """Drive battle text forward to the next DECISION point and say what it is. This is what
         advance_dialog does in a battle: the model used to call it ~190 times through a gym
@@ -727,9 +751,7 @@ class BattleMixin:
                 return "Naming screen open — call enter_name('<name>') (letters/digits)."
             if self.reader.detect_context() != GameContext.IN_BATTLE:
                 if self._battle_truly_over():
-                    self._settle_evolution()
-                    self._advance_to_control(tries=30)
-                    return "Battle is over — back on the field."
+                    return self._after_battle() or "Battle is over — back on the field."
                 self._battle_advance()           # transient (send-out / fade)
                 continue
             self._wait_idle()
@@ -923,7 +945,7 @@ class BattleMixin:
         if nickname:
             from knowledge.nicknames import MAX_NAME as MAX_NICK, _clean as _clean_nick, critique, pick, sanitize, shorten, suggest, usable
             foe = self.reader.read_enemy_lead()
-            species = (foe.species_name or "") if foe else ""
+            species = (true_species(foe)[1] or "") if foe else ""
             taken = [p.nickname for p in self.reader.read_party()]
             if len(_clean_nick(nickname)) > MAX_NICK:                   # too long is not worth a refusal (it cost a call three times in a watched run): cut it ourselves
                 short = shorten(nickname)
@@ -1075,7 +1097,7 @@ class BattleMixin:
         if safari:
             return (f"It broke free! {self.mgba.read8(Addr.SAFARI_BALLS)} Safari Balls left: safari('ball') again, or safari('bait' / 'rock' / 'run').")
         return ("It broke free! Throw again with catch(), or first weaken it / put it to sleep with use_move (it now refuses "
-                "a move that could faint it).")
+                "a move that would faint it; only a critical hit, about 1 in 16, still can).")
 
     # ── Safari Zone battles ──────────────────────────────────────────────────────────────────────────
     # The Safari battle menu is BALL / BAIT / GO NEAR / RUN: no moves, no party, no Bag. BALL throws a Safari Ball (30 per
@@ -1345,7 +1367,7 @@ class BattleMixin:
             bits = []
             if foe and foe.max_hp:
                 bits.append("foe fainted" if foe.current_hp == 0
-                            else f"foe {foe.species_name or '?'} {foe.current_hp}/{foe.max_hp}")
+                            else f"foe {shown_name(foe) or '?'} {foe.current_hp}/{foe.max_hp}")
             if mx:
                 bits.append(f"yours {mine}/{mx}")
             if not bits:
