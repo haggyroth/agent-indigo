@@ -201,17 +201,17 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
             return None
 
     def _extract_response(self, msg) -> tuple[str, str]:
-        """Parse a model reply into (reasoning_for_display, content_for_history).
+        """Parse a model reply into (reasoning, content_for_history).
 
         Reasoning NEVER reaches history, whatever ENABLE_THINKING says: replaying <think> text costs thousands of tokens a turn and LM Studio
         rejects it with a 400. Inline <think>…</think> blocks (also an unclosed one from a reply cut off by MAX_TOKENS) and the separate
         `reasoning_content` / `reasoning` fields (LM Studio, DeepSeek, OpenRouter) are all taken out of the stored content. ENABLE_THINKING only
-        decides whether the reasoning is returned for display / the run log.
+        decides whether step() shows it: the run log always gets it (a log without the model's reasons cannot answer "why did it do that?").
 
         Returns
         -------
         reasoning : str
-            The thinking text (display / log only). Empty when ENABLE_THINKING is off or the model did not think.
+            The thinking text (display / log only). Empty when the model (or its server) sent none.
         clean_content : str
             msg.content with all reasoning removed — safe to store in message history and replay to the API.
         """
@@ -223,7 +223,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
                 if isinstance(v, str) and v.strip():
                     thinking = v.strip()
                     break
-        return (thinking if ENABLE_THINKING else ""), clean
+        return thinking, clean
 
     def step(self, observation: str, screenshot_b64: str | None = None) -> tuple[str, list[str]]:
         """Run one decision step. Returns (reasoning_text, actions)."""
@@ -281,7 +281,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
             # <think>...</think> blocks must never be replayed to the API —
             # LM Studio rejects them with a 400 parse error on subsequent turns.
             reasoning, clean_content = self._extract_response(msg)
-            last_reasoning = reasoning or clean_content
+            last_reasoning = (reasoning if ENABLE_THINKING else "") or clean_content
 
             self.run_log.event(
                 "llm", n=self.llm_calls, round=_round,
