@@ -59,6 +59,12 @@ def test_treasure_has_a_name():
     assert item_label(9999) == "item #9999"
 
 
+def test_every_real_item_has_a_name():
+    """quest rewards were reported as "item #69" and "item #200"."""
+    assert (item_label(69), item_label(200), item_label(187)) == ("PP Up", "Leftovers", "King's Rock")
+    assert item_label(103) == "Tiny Mushroom"          # the name used elsewhere still wins
+
+
 def test_digletts_cave_is_a_destination():
     from knowledge.navigation import MAP_NAMES
     assert MAP_NAMES[(1, 37)] == "Diglett's Cave"

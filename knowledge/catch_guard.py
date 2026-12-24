@@ -190,5 +190,7 @@ def observation_line(kind: str, name: str, safe: list[str], risky: list[str]) ->
     """The battle observation's replacement for 'Best move' while a target is being caught."""
     text = f"CATCHING {name}: "
     text += f"use_move refuses {', '.join(risky)} (could lose it). " if risky else "no move of yours can faint it from here. "
+    if kind == "catching" and safe:
+        text += "A critical hit (about 1 in 16) still can. "                # this kind of guard leaves it out on purpose (loses_target)
     text += f"Safe to use: {', '.join(safe)}." if safe else "Nothing left that is safe to attack with: throw balls (catch)."
     return text

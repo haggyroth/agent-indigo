@@ -712,8 +712,9 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
             case "pick_up_items":
                 return self._pick_up_items()
             case "use_item":
+                from game.menu import forced_party_screen
                 from game.state import GameContext
-                if self.reader.detect_context() == GameContext.IN_BATTLE:
+                if self.reader.detect_context() == GameContext.IN_BATTLE or forced_party_screen(self.mgba, self.reader):
                     return self._use_item(args["item"], str(args.get("move", "") or ""), str(args.get("target", "") or ""))
                 if str(args["item"]).lower().strip() in ("bicycle", "bike"):
                     return self._use_bicycle()
