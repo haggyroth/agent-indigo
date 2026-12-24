@@ -18,7 +18,7 @@ from game.constants import Addr  # noqa: F401  (kept for callers that patch it)
 from game.memory_reader import active_slot
 from game.menu import MenuDriver
 from game.pathfinding import door_centers
-from game.state import GameContext, can_battle
+from game.state import GameContext, can_battle, true_species
 from knowledge.area_guide import guide_for as area_guide
 from knowledge.bag import bag_digest, booster_note, stone_notes, vitamin_notes
 from knowledge.battle import (battle_idle_nudge, battle_summary, overworld_pp_summary, stat_stage_line, sure_hit_line, trainer_intro, xp_share_hint)
@@ -557,6 +557,9 @@ def _battle(t: Tick) -> list[str]:
     stages = _safe("stat_stages", lambda: stat_stage_line(mine_st, foe_st), "")
     if stages:
         out.append(stages)
+    if enemy and getattr(enemy, "true_name", ""):
+        out.append(f"The foe is a {enemy.true_name} that TRANSFORMED into {enemy.species_name}: it fights with {enemy.species_name}'s types, stats and moves (5 PP each), "
+                   + ("but it is still the same trainer's Pokémon." if run.battle_is_trainer else f"but a ball catches a {enemy.true_name}."))
     foe_types = POKEMON_TYPES.get((enemy.species_name or "").upper().strip(), ()) if enemy else ()
     if acc_stage < 0 and not catching:
         sure = _safe("sure_hits", lambda: sure_hit_line(move_names, pp_view, party, at, foe_types, r.read_foe_battler().get("ability", 0)), "")
@@ -634,8 +637,9 @@ def _catch_kind(t: Tick, enemy) -> str:
     if not enemy or not enemy.current_hp or t.reader.client.read32(Addr.BATTLE_TYPE_FLAGS) & (Addr.BATTLE_TYPE_TRAINER | Addr.BATTLE_TYPE_SAFARI):
         return ""
     bag = t.reader.read_bag()
-    return target_kind(enemy.species_id, t.map_key, shiny=bool(getattr(enemy, "is_shiny", False)), roamer=_is_roamer(t),
-                       owned=t.reader.read_dex_owned(enemy.species_id),
+    species, _name = true_species(enemy)
+    return target_kind(species, t.map_key, shiny=bool(getattr(enemy, "is_shiny", False)), roamer=_is_roamer(t),
+                       owned=t.reader.read_dex_owned(species),
                        thrown=bool(enemy.personality) and enemy.personality == t.ball_thrown_at, balls=sum(bag.get(b, 0) for b in BALL_IDS))
 
 
@@ -648,7 +652,7 @@ def _catch_moves(t: Tick, kind: str, enemy, move_names, pp_view, my_types, foe_t
     user["types"], foe["types"] = my_types, foe_types
     user["hp_frac"] = user["hp"] / user["max_hp"] if user["max_hp"] else 1.0
     safe, risky = split_moves(move_names, pp_view, user, foe, kind, hidden_power=hidden_power(me.ivs))
-    return observation_line(kind, enemy.species_name or "the wild Pokémon", safe, risky)
+    return observation_line(kind, true_species(enemy)[1] or "the wild Pokémon", safe, risky)
 
 
 def _is_roamer(t: Tick) -> bool:
@@ -700,15 +704,16 @@ def _volatiles(v: dict) -> list[str]:
 def _catch_advice(t: Tick, enemy, move_names, pp_view) -> list[str]:
     """A NEW species while you have balls: is it worth one? (Called for wild battles only.)"""
     r, party = t.reader, t.state.party
+    species, name = true_species(enemy) if enemy else (0, "")       # a transformed Ditto is caught, and counts, as a Ditto
     if enemy and getattr(enemy, "is_shiny", False):           # the ONE-SHOT block above already says to catch it; the verdicts below ("you already have one", "not worth a ball") must not talk the model out of it
         taken = [p.nickname for p in party if p.nickname]
-        return ["Pass a funny, inventive nickname to catch() — a shiny deserves a good one (e.g. " + ", ".join(nickname_ideas(enemy.species_name, taken, 3)) + "). "
+        return ["Pass a funny, inventive nickname to catch() — a shiny deserves a good one (e.g. " + ", ".join(nickname_ideas(name, taken, 3)) + "). "
                 "A full party sends it to the PC box; pc('swap') brings it into the team."]
     if r.client.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_GHOST:
         return ["GHOST — the Pokémon Tower's ghost Marowak dodges every ball (it CAN'T be caught): don't catch(); defeat it with use_move, then carry on."]
     balls = sum(r.read_bag().get(b, 0) for b in BALL_IDS)
-    if balls > 0 and enemy and enemy.species_id and enemy.species_id not in {p.species_id for p in party}:
-        v = catch_evaluate(party, enemy.species_id, enemy.level or 0, dex_owned=r.read_dex_owned(enemy.species_id),
+    if balls > 0 and enemy and species and species not in {p.species_id for p in party}:
+        v = catch_evaluate(party, species, enemy.level or 0, dex_owned=r.read_dex_owned(species),
                            stored=_safe("stored", r.read_stored_species, set()))
         if not v.catch:
             return [f"NOT worth a ball right now: {v.reason}. "
@@ -717,7 +722,7 @@ def _catch_advice(t: Tick, enemy, move_names, pp_view) -> list[str]:
         return [f"NEW SPECIES you don't own ({balls} Poké Balls in bag) — worth catching: {v.reason}. "
                 "Weaken it first with use_move (the CATCH ODDS line shows what each ball gives now). When you catch it, pass a funny, inventive "
                 "nickname you make up (not the species name; it needn't relate to the Pokémon — e.g. "
-                + ", ".join(nickname_ideas(enemy.species_name, taken, 3)) + ")" + (f"; already taken: {', '.join(taken)}" if taken else "")
+                + ", ".join(nickname_ideas(name, taken, 3)) + ")" + (f"; already taken: {', '.join(taken)}" if taken else "")
                 + ". " + catch_setup_hint(move_names, pp_view)]
     if balls == 0 and len(party) < 6:
         return ["You have no Poké Balls — buy some with shop() to catch wild Pokémon for your team."]
@@ -734,16 +739,17 @@ def _catch_odds(t: Tick, enemy, forced: bool, foe_types) -> str:
     if not enemy or not enemy.max_hp or not enemy.current_hp or r.client.read32(Addr.BATTLE_TYPE_FLAGS) & (Addr.BATTLE_TYPE_GHOST | Addr.BATTLE_TYPE_TRAINER):
         return ""
     owned = r.read_dex_owned(enemy.species_id)
+    species, name = true_species(enemy)                       # (the throw itself uses the form on screen: its catch rate and types)
     if not forced:
         party = t.state.party
-        if enemy.species_id in {p.species_id for p in party}:
+        if species in {p.species_id for p in party}:
             return ""
-        if not catch_evaluate(party, enemy.species_id, enemy.level or 0, dex_owned=owned, stored=_safe("stored", r.read_stored_species, set())).catch:
+        if not catch_evaluate(party, species, enemy.level or 0, dex_owned=r.read_dex_owned(species), stored=_safe("stored", r.read_stored_species, set())).catch:
             return ""
     balls = {b: n for b, n in r.read_bag().items() if b in BALL_NAMES}
     pocket = [i for i, _q in _safe("balls_pocket", r.read_balls_pocket, [])]
     default = next((i for i in pocket if i != MASTER_BALL), 0)
-    return report((enemy.species_name or "the wild Pokémon").title(), enemy.species_id, enemy.level or 0, enemy.current_hp, enemy.max_hp, enemy.status or "", balls,
+    return report((name or "the wild Pokémon").title(), enemy.species_id, enemy.level or 0, enemy.current_hp, enemy.max_hp, enemy.status or "", balls,
                   foe_types=foe_types, caught_before=owned is True, default_ball=default)
 
 

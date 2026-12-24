@@ -32,6 +32,7 @@ class Addr:
     # gDisableStructs[4] (0x1C each): +4 u16 disabledMove, +0xB low nibble disableTimer (turns left).
     # Found live by forcing a foe to use Disable and diffing EWRAM (Tackle=33 appeared at +4, the
     # timer counted 5→0 then the field cleared).
+    STATUS2_TRANSFORMED = 1 << 21      # in BATTLE_MON_STATUS2: Transform copied the opponent's species, stats, moves and types over the battler's
     BATTLE_MON_STATUS2 = 0x50          # u32 within a BattlePokemon (gBattleMons[n] at BATTLE_MON0_SPECIES + 0x58*n)
     DISABLE_STRUCTS = 0x02023E0C
     DISABLE_STRUCT_SIZE = 0x1C
