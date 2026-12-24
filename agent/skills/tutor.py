@@ -205,10 +205,17 @@ class TutorMixin:
                 break
             self.mgba.tick(30)
         done = learned()
-        for _ in range(6):                                    # the tutor's closing line: B, never A (that talks to him again)
+        free = 0
+        for _ in range(30):                                   # the tutor's closing lines: B, never A (that talks to him again), until the field is really back
+            if self.reader.detect_context() == GameContext.OVERWORLD:
+                free += 1
+                if free == 2:
+                    break
+                self.mgba.tick(15)
+                continue
+            free = 0
             self.mgba.tap("B")
             self.mgba.tick(30)
-        self._advance_to_control(tries=10)
         if done:
             events.emit("note", f"{who} learned {name} from the tutor", log=False)
             lost = [m for m in before if m and m not in (self.reader.read_party()[slot].move_names or [])]

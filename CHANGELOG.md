@@ -21,6 +21,7 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **A closing text box is not reopened.** `advance_dialog` and `close_menus` probed a box that was already closing, then pressed A on the free field and talked to the same person again, until their presses ran out. `tutor` now reports success only once the field is back.
 - **An attack that does nothing says so.** `use_move` answered "Used Strength" whether it hit or missed; against Koga's Muk at maximum evasion half the moves did nothing and the run lost. It now says the foe took no damage, the chance to hit after accuracy and evasion changes, and which of the team's moves never miss. "Best move" uses the same chance to hit.
 - **A sweep notices when a story event opens a road.** `quest('sweep …')` remembered what was out of reach until a badge, key item or field move changed, so after Route 16's Snorlax was caught it still answered "asleep" and left 15 Cycling Road trainers unfought. It now looks again when any of the router's gates opens.
 - **The nickname after a catch is the model's to answer.** When a catch was still playing out, `advance_dialog` pressed A through "Give a nickname?", and `answer_prompt` said no box was open. `advance_dialog` now stops at the box, and `answer_prompt` answers it and the other Yes/No boxes of a battle (the free switch, a move to learn). It presses nothing when none is up.

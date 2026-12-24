@@ -3,6 +3,8 @@
 The fake models the two things the driver depends on: a Start menu (row cursor +
 action table) over the field, and a Yes/No box whose cursor clamps at the ends.
 """
+import pytest
+
 from game.constants import Addr
 from game.menu import MenuDriver, canonical_menu_name
 from game.state import GameContext
@@ -173,3 +175,31 @@ def test_the_menu_hint_points_at_advance_dialog_for_a_text_box_but_not_for_the_s
     s = TextBoxEmu(start_menu_task=True)
     d = MenuDriver(s, s)
     assert d.script_text_up() is False and "advance_dialog" not in d.describe()
+
+
+class ClosingBox(FakeEmu):
+    """An NPC's last text box, already closing: it still reads IN_MENU, and is gone two presses later. On the field an A talks to the NPC again (the Route 4 tutor)."""
+
+    def __init__(self):
+        super().__init__()
+        self.mode, self.left, self.talks = "text", 2, 0
+
+    def read_range(self, a, n):
+        return bytes(n)
+
+    def tap(self, b):
+        if self.mode == "text":
+            self.left -= 1
+            if self.left <= 0:
+                self.mode = "field"
+        elif b == "A":
+            self.mode, self.left, self.talks = "text", 2, self.talks + 1
+
+
+@pytest.mark.parametrize("call,done", [("advance_dialog", "back on the field"), ("close_menus", "Back on the field")])
+def test_a_box_that_closes_while_it_is_probed_is_not_reopened(monkeypatch, call, done):
+    emu = ClosingBox()
+    driver = MenuDriver(emu, emu)
+    monkeypatch.setattr(driver, "script_text_up", lambda: emu.mode == "text")
+    out = getattr(driver, call)()
+    assert done in out and emu.talks == 0, out

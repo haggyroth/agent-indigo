@@ -71,6 +71,10 @@ def test_the_route_4_tutor_is_reached_out_of_mt_moon(live):
     for _ in range(30):
         out = live.c._execute("tutor", json.dumps({"move": "Mega Kick", "pokemon": "Wigglytuff", "forget": "Double Slap"}))
         if "Mega Kick" in live.r.read_party()[wigglytuff].move_names:
+            assert "learned Mega Kick" in out, out
+            for _ in range(8):                                  # success means the talk is over: his closing line used to be left open, and closing it talked to him again
+                assert live.r.detect_context() == GameContext.OVERWORLD, out
+                live.m.tick(10)
             return
         if live.r.detect_context() == GameContext.IN_BATTLE:
             live.c._auto_fight()
