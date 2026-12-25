@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from game.state import GameContext
 from game.constants import Addr, SPECIES_NAMES
 from game.memory_reader import checksum_ok
 
@@ -93,3 +94,15 @@ def test_an_item_across_water_is_reached_when_the_party_can_surf(live, here, ite
     live.warp_to(here)
     live.repel()
     assert live.c._approach_adjacent(*item), (live.r.read_player_pos(), live.c._blocked_why(item, solid=True))
+
+
+def test_a_battle_on_the_way_to_the_shore_is_reported_as_a_battle(live, monkeypatch):
+    """The Surf search walked on to a dozen more shores during the battle and then said "no reachable shore"."""
+    walks = []
+    live.load("vermilion")
+    live.set_badges(0xFF)
+    live.patch_mon(0, moves=[STRENGTH, 15, 249, 57], pps=[15] * 4, level=70)
+    monkeypatch.setattr(type(live.r), "detect_context", lambda self: GameContext.IN_BATTLE)
+    monkeypatch.setattr(live.c, "_walk_to", lambda x, y: walks.append((x, y)) or "A wild battle started while walking.")
+    out = live.c._surf()
+    assert "battle" in out and "no reachable shore" not in out and len(walks) == 1, (out, walks)

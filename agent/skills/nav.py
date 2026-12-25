@@ -305,11 +305,11 @@ class NavMixin:
         return True
 
     def _blocker_battle(self, tx: int, ty: int) -> str:
-        """walk_to's answer when dealing with whoever stood in the only way to (tx, ty) started a battle."""
+        """walk_to's answer when a battle started on the way to (tx, ty): with whoever stood in the way, or with a trainer who saw us pass (which of the two cannot be told apart here)."""
         from game.constants import Addr
         at = tuple(self.reader.read_player_pos())
         if self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER:
-            return (f"A TRAINER battle started at {at}: they stand in the only way to ({tx},{ty}) (you can't flee it). Win it with use_move / switch_pokemon / use_item, "
+            return (f"A TRAINER battle started at {at}: they saw you or stood in the way to ({tx},{ty}) (you can't flee it). Win it with use_move / switch_pokemon / use_item, "
                     "then continue where you were going.")
         return f"A wild battle started while walking (at {at})."
 
@@ -556,6 +556,8 @@ class NavMixin:
                             self._surf_prefer = None
                         if self._surfing():
                             continue
+                        if self.reader.detect_context() == GameContext.IN_BATTLE:      # met on the way to the shore: that is the news, not "no shore"
+                            return self._blocker_battle(tx, ty)
                         surf_tried = SURF_TRIES           # it did not start: asking again from the same place changes nothing
                         # Surf did not start. The way may still be through a tree or a rock (Route 16's north road has water AND a Cut tree between): clear one only if that opens a route.
                         cr = self._cut_through((px, py), (tx, ty), grid, w, h, npcs, blocked, trees, rocks)

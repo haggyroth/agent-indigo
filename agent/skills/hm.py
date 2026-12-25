@@ -348,6 +348,8 @@ class HMMixin:
             finally:
                 if second_pass:
                     self._surf_search -= 1
+            if self.reader.detect_context() == GameContext.IN_BATTLE:
+                return "A battle started on the way to the water."      # the other shores were tried one after the other during the battle, and the answer was "no reachable shore"
             if self.reader.read_player_pos() != (sx, sy):
                 continue
             for _ in range(3):
