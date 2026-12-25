@@ -430,7 +430,7 @@ def get_route_guidance(state: GameState, milestones: list[str]) -> str:
             f"Current location: indoors (map {state.map_bank}/{state.map_id})",
             f"Phase: {phase}",
             "You are INSIDE a building. Leave it first: walk onto a door/exit tile "
-            "(see 'Exits' in the observation), then resume the route outside.",
+            "(the EXITS line in the observation names the one to take), then resume the route outside.",
         ]
         if phase == POST_GAME_PHASE:
             lines.append(f"Once outside: {POST_GAME_OBJECTIVE}")
@@ -471,7 +471,7 @@ def get_route_guidance(state: GameState, milestones: list[str]) -> str:
 # MAP_NAMES. Center/Mart/Gym visual identification is covered by the system
 # prompt's screenshot guidance instead. (Per-map overrides live in BUILDING_DETAIL.)
 BUILDING_TYPE_GUIDE: dict[str, str] = {
-    "interior": "You're INDOORS. To exit, walk to the DOORMAT (usually on the SOUTH wall) and step down off it onto the outdoor tile.",
+    "interior": "You're INDOORS. To leave, call walk_to on the tile the EXITS line recommends: it paths there and steps through.",
 }
 
 # Story-critical interior overrides. Keyed on (map_bank, map_id).

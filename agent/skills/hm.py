@@ -337,6 +337,8 @@ class HMMixin:
         # The game only offers Surf from elevation-3 land (IsPlayerFacingSurfableFishableWater). Seafoam B4F's raised floor is elevation 4 almost everywhere, so its nearest shores never
         # show the prompt: once the nearest six fail, try the elevation-3 shores (a Victory Road / Route 23 crossing never gets here — its nearest shore works, exactly as before).
         extra = [sp for sp in sorted(spots) if sp[3] and sp not in nearest][:6]
+        if self._surf_prefer and self._surf_prefer[0] not in raised and all(sp[1:3] != tuple(self._surf_prefer) for sp in nearest):
+            nearest.append((0, *self._surf_prefer, True))    # near as the crow flies is not near on foot (the Safari Zone's lake behind its fence): the shore the planned route boards at can be walked to
         for n, (_d, (sx, sy), face, _e3) in enumerate(nearest + extra):
             second_pass = n >= len(nearest)
             if second_pass:

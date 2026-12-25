@@ -11,13 +11,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from agent.lm_studio_client import AgentClient
+from agent.exits import exit_line
+from agent.obstacles import item_lines, obstacle_line
 from agent.skills.base import log_once
 from agent.skills.newgame import env_chosen, env_defaults
 from config import IV_PEEK_BEFORE_CATCH
 from game.constants import Addr  # noqa: F401  (kept for callers that patch it)
 from game.memory_reader import active_slot
 from game.menu import MenuDriver
-from game.pathfinding import door_centers
 from game.state import GameContext, can_battle, true_species
 from knowledge.area_guide import guide_for as area_guide
 from knowledge.bag import bag_digest, booster_note, stone_notes, vitamin_notes
@@ -35,13 +36,13 @@ from knowledge.league_rooms import LEAGUE_ORDER, LEAGUE_ROOM_MAPS, LEAGUE_TRAINE
 from knowledge.status_cure import cure_hint
 from knowledge.nicknames import suggest as nickname_ideas
 from knowledge.leafgreen_data import GYM_MAP_LEADER, POKEMON_TYPES
-from knowledge.map_graph import MAP_KIND
+from knowledge.map_graph import MAP_KIND, OUTDOOR_BANK
 from knowledge.story_beats import story_line
 from knowledge.matchup import Foe, better_matchup, low_hp_advice, roster
 from knowledge.move_semantics import net_accuracy
 from knowledge.mon_quality import assess as assess_iv, hidden_power
 from knowledge.move_semantics import catch_setup_hint
-from knowledge.navigation import DIRECTION_BUTTON, MAP_NAMES, get_travel_direction, infer_building_type
+from knowledge.navigation import DIRECTION_BUTTON, MAP_NAMES, get_travel_direction
 from knowledge.party import can_attack, healthy_enough
 from knowledge.readiness import FLAG_POKEDEX, FLAG_SILPH_DONE, assess as readiness_assess, render as readiness_render, battles_total, save_note
 from knowledge.repel import REPEL_IDS, VAR_REPEL_STEP_COUNT, note as repel_note
@@ -823,7 +824,7 @@ def _gym(t: Tick) -> list[str]:
     leader = GYM_MAP_LEADER.get(t.here)
     if leader and leader in t.ltm.data["gyms_beaten"]:
         return [f"GYM ALREADY BEATEN: you already defeated {leader} here — do NOT challenge them again. LEAVE the gym "
-                "(walk_to the exit door) and head to your NEXT objective in the Navigation section."]
+                "(the EXITS line names the door) and head to your NEXT objective in the Navigation section."]
     return ["GYM: to fight the Leader, call challenge_leader() — it walks up to them and starts the battle. (heal() and "
             "save_state first.) Do NOT use go_to inside a gym." + (f"\nLeader: {gym_brief(leader)}" if leader else "")]
 
@@ -837,9 +838,10 @@ def _field(t: Tick) -> list[str]:
         out.append(f"Map size: {tm._width}×{tm._height} (walk_to needs 0≤x<{tm._width}, 0≤y<{tm._height})")
     out.append(f"Tiles: {tm.surroundings_str(state.player_x, state.player_y)}")
     balls = t.reader.read_item_ball_tiles()
-    if balls:
-        where = ", ".join(f"({x},{y})" for x, y in balls[:5])
-        out.append(f"Items on the ground: item ball(s) at {where} — call pick_up_items() to collect them before leaving.")
+    out += item_lines(t.reader, tm, balls[:5])
+    obstacles = _safe("obstacles", lambda: obstacle_line(t.reader), "")
+    if obstacles:
+        out.append(obstacles)
     if t.run_mode == COMPLETIONIST:
         from knowledge import sweeps
         buried = len(sweeps.open_hidden(t.here, t.reader.read_flag))
@@ -857,28 +859,12 @@ def _field(t: Tick) -> list[str]:
 
 
 def _exits(t: Tick) -> list[str]:
-    """Indoors: the door/stairs tiles. Outdoors: which edge leads to which map."""
+    """Indoors (buildings, caves, dungeons): the doors and stairs that work, and where they lead. Outdoors: which edge leads to which map."""
     state, tm = t.state, t.tilemap
-    if tm.ready and infer_building_type(state.map_bank, state.map_id) == "interior":
-        # A door can span several adjacent warp tiles but usually only the CENTER one warps: collapse each run to its middle.
-        warps = door_centers(tm.read_warps())
-        if not warps:
-            return []
-        px, py = state.player_x, state.player_y
-        nearest = min(warps, key=lambda w: abs(w[0] - px) + abs(w[1] - py))
-        steps = []
-        if nearest[1] > py:
-            steps.append(f"{nearest[1] - py} Down")
-        elif nearest[1] < py:
-            steps.append(f"{py - nearest[1]} Up")
-        if nearest[0] > px:
-            steps.append(f"{nearest[0] - px} Right")
-        elif nearest[0] < px:
-            steps.append(f"{px - nearest[0]} Left")
-        toward = ", then ".join(steps) if steps else "you are next to it — step onto it"
-        coords = ", ".join(f"({x},{y})" for x, y in warps[:4])
-        return [f"EXITS (door/stairs tiles): {coords}. To leave the building, call walk_to{nearest} — it will path there "
-                f"and step through. (Nearest is {nearest}: {toward}.)"]
+    if tm.ready and state.map_bank != OUTDOOR_BANK:
+        line = exit_line(t.here, (state.player_x, state.player_y), tm)
+        if line:
+            return [line]
     if tm.ready and t.overworld:
         conns = tm.read_connections()
         if conns:

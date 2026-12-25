@@ -84,7 +84,7 @@ Pokemon_LeafGreen.gba
    ├── game/state.py            GameState, PokemonStatus, StateDiff, helpers
    ├── game/constants.py        Memory addresses (authoritative), lookup tables, charset
    ├── game/tilemap_reader.py   ROM tile passability, warps, connections (navigation)
-   ├── game/pathfinding.py      A* grid pathfinding + door_centers + find_path_spin (arrow-tile slides: Rocket Hideout, Silph Co.) (pure, testable)
+   ├── game/pathfinding.py      A* grid pathfinding + working_exits + find_path_spin (arrow-tile slides: Rocket Hideout, Silph Co.) (pure, testable)
    ├── game/viewer.py           Optional pygame window (SHOW_WINDOW)
    ├── game/write_guard.py      The RAM write allow-list (#375): menu cursors + the battle-style option only; any other write raises WriteNotAllowed
    ├── game/boot_save.py        boot_copy(): evals/tests boot from a COPY of the file-backed battery save (#464)
@@ -106,6 +106,8 @@ Pokemon_LeafGreen.gba
    ├── memory/short_term.py     Current context (in-process)
    ├── memory/long_term.py      Persistent progress → logs/progress.json
    ├── memory/battle_journal.py JSONL log + retrieval
+   ├── agent/exits.py           Which doors / stairs of this map work, where they lead, which one goes outside (the EXITS line; walk_to and go_to_map use it too)
+   ├── agent/obstacles.py       Why a tile cannot be reached (boulder, Cut tree, rock, water, person, other part of the map) and what it takes: ONE answer for walk_to, pick_up_items, sweeps and the observation
    ├── agent/objectives.py      Reads the game state for knowledge/objectives.py
    ├── agent/nuzlocke.py        A live Nuzlocke run: knowledge/nuzlocke.py rules + memory/nuzlocke_ledger.py (never part of the journal, so no load rewinds it)
    ├── memory/journals.py       One journal per save/state (logs/journals/<save>/), checkpoint snapshots

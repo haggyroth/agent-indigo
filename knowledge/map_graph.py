@@ -427,6 +427,20 @@ def nearest_of_kind(start, kind, exclude=()):
     return (hit[0][:2], hit[1]) if hit else None
 
 
+OUTDOOR_BANK = 3               # towns and routes
+
+
+def way_outside(start):
+    """(outdoor map, steps) of the shortest way from `start` (a node_for() node) out of doors — [("warp", (x, y), node), …] — or None. Outdoors already: (map, [])."""
+    if start[0] == OUTDOOR_BANK:
+        return start[:2], []
+
+    def ok(n, _s):
+        return n[0] == OUTDOOR_BANK
+    hit = _search(start, _R_CONN, _R_WARP, ok) or _search(start, _R_CONN, _R_WARP, ok, blk=_R_BLK) or _search(start[:2], _C_CONN, _C_WARP, ok)
+    return (hit[0][:2], hit[1]) if hit else None
+
+
 # Maps that carry tall grass — grind relocates to the nearest of these when it's
 # invoked somewhere with no reachable grass (e.g. the model called grind() while
 # standing in a city). Routes + Viridian Forest; the runtime grass check filters

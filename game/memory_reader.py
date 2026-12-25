@@ -640,6 +640,15 @@ class LeafGreenReader:
             bag.update(self._read_pocket(off, slots))
         return bag
 
+    def read_inventory(self) -> dict[int, int]:
+        """{item_id: quantity} over EVERY pocket — Items, Poké Balls, TM Case, Berry Pouch, and each key item as 1. read_bag() is what the first two hold (to use, throw or sell); this is
+        what the player HAS, for telling what was just picked up (a TM or berry went unnamed because only those two were compared)."""
+        have = dict(self.read_bag())
+        for pocket in (self.read_tmhm_pocket(), self.read_berries_pocket(), [(iid, 1) for iid in self.read_key_items()]):
+            for iid, qty in pocket:
+                have[iid] = have.get(iid, 0) + qty
+        return have
+
     def count_item(self, item_id: int) -> int:
         """How many of `item_id` the player holds, in the Items / Poké Balls pockets or the TM case."""
         n = self.read_bag().get(item_id, 0)
@@ -711,6 +720,8 @@ class LeafGreenReader:
         if len(raw80) < self.BOXMON_SIZE or not any(raw[:80]):
             return None
         try:
+            if not checksum_ok(raw):
+                raw = settled(raw) or raw
             sub = decrypt_substructs(raw)
             sid = parse_species(sub)
             if not (1 <= sid <= self._MAX_SPECIES):
@@ -720,8 +731,6 @@ class LeafGreenReader:
             ivs, ability_slot = parse_ivs(sub)
             evs = parse_evs(sub)
         except Exception:
-            if not checksum_ok(raw):
-                raw = settled(raw) or raw
             return None
         from knowledge.growth import level_from_exp
         nick = []
@@ -906,6 +915,22 @@ class LeafGreenReader:
         """Grid coords of this map's objects with a graphicsId in gfx_ids that are still in place (their hide flag clear) — the whole map, on screen or not."""
         ids = set(gfx_ids)
         return [(x, y) for _l, g, x, y, flag in self.read_object_templates() if g in ids and not (flag and self.read_flag(flag))]
+
+    def read_boulder_tiles(self) -> list[tuple[int, int]]:
+        """Where this map's Strength boulders stand NOW: a loaded one at its live tile (it may have been pushed), the rest where the map places them."""
+        live, stride = {}, Addr.OBJECT_EVENT_STRIDE
+        try:
+            raw = self.client.read_range(Addr.OBJECT_EVENTS, Addr.OBJECT_EVENT_COUNT * stride)
+            here = tuple(self.read_current_map())
+            for i in range(Addr.OBJECT_EVENT_COUNT):
+                o = raw[i * stride:(i + 1) * stride]
+                if len(o) == stride and o[0] & 1 and o[Addr.OBJECT_GFX_OFFSET] == Addr.OBJ_GFX_BOULDER and (o[0x0A], o[0x09]) == here:       # mapGroup / mapNum: a neighbour map's are loaded too
+                    live[o[Addr.OBJECT_LOCALID_OFFSET]] = (int.from_bytes(o[0x10:0x12], "little", signed=True) - Addr.OBJECT_COORD_OFFSET,
+                                                           int.from_bytes(o[0x12:0x14], "little", signed=True) - Addr.OBJECT_COORD_OFFSET)
+        except Exception:
+            logger.warning("boulder read failed", exc_info=True)
+        placed = {lid: (x, y) for lid, g, x, y, flag in self.read_object_templates() if g == Addr.OBJ_GFX_BOULDER and not (flag and self.read_flag(flag))}
+        return sorted({**placed, **live}.values())
 
     def read_objects_by_gfx(self, gfx_ids) -> list[tuple[int, int]]:
         """Grid coords of loaded, active object events whose graphicsId is in gfx_ids (Cut trees / Rock Smash rocks / Strength boulders / item balls).

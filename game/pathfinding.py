@@ -159,6 +159,22 @@ def find_path_spin(start, goal, passable, width, height, spin, stops=frozenset()
     return None
 
 
+def working_exits(warps, is_real, leads=None):
+    """The warp tiles worth walking to, one per doorway: [(x, y)].
+
+    A map's warp list also names tiles the game never warps from (the Warden's House lists (5,10), (6,9) and (7,10); only the arrow mat (6,9) works), so ask the TILE (`is_real`), not the shape
+    of the doorway. Working tiles side by side that lead to the same place (`leads`: tile -> destination) are one doorway: its middle. When no tile of the map works by itself — the
+    Elite Four's rooms move the player by script — the listed ones are all there is."""
+    leads = leads or {}
+    real = [tuple(w) for w in warps if is_real(*w)]
+    if not real:
+        return door_centers([tuple(w) for w in warps])
+    out = []
+    for dest in dict.fromkeys(leads.get(w) for w in real):
+        out += door_centers([w for w in real if leads.get(w) == dest])
+    return sorted(out, key=real.index)
+
+
 def door_centers(warps):
     """Collapse contiguous warp tiles (a multi-tile doormat) to the middle tile of
     each cluster — usually the only one that actually warps (side tiles just
