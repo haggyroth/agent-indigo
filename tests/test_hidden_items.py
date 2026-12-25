@@ -59,7 +59,7 @@ def test_every_hidden_item_of_an_area_has_a_tile():
 
 def test_the_game_flags_say_what_still_lies_on_a_map():
     from knowledge import sweeps
-    assert [(x, y, item) for _f, x, y, item, _u in sweeps.open_hidden((3, 47), lambda f: False) if item == "Pp Max"] == [(16, 28, "Pp Max")]
+    assert [(x, y, item) for _f, x, y, item, _u in sweeps.open_hidden((3, 47), lambda f: False) if item == "PP Max"] == [(16, 28, "PP Max")]
     assert sweeps.open_hidden((3, 47), lambda f: True) == []
     assert sum(1 for r in sweeps.open_hidden((10, 14), lambda f: False) if r[3] == "Coins") == 12
     assert ((10, 14), 12) in sweeps.hidden_outside_areas(lambda f: False) and sweeps.hidden_outside_areas(lambda f: True) == []

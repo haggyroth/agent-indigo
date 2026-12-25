@@ -12,6 +12,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(__file__))
+from gen_item_names import display      # noqa: E402
+
 
 def readable(d: str) -> str:
     s = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", d.replace("_", " "))
@@ -20,12 +23,12 @@ def readable(d: str) -> str:
 
 
 def item_name(const: str, labels: dict) -> str:
-    return labels.get(const) or const.replace("ITEM_", "").replace("_", " ").title()
+    return labels.get(const) or display(const.replace("ITEM_", "").replace("_", " "))
 
 
 def main():
     pf = os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else "~/Projects/pokefirered")
-    labels = {i["itemId"]: i["english"].title().replace("Poke", "Poké") for i in json.load(open(f"{pf}/src/data/items.json"))["items"]}
+    labels = {i["itemId"]: display(i["english"]).replace("Poke", "Poké") for i in json.load(open(f"{pf}/src/data/items.json"))["items"]}
     groups = json.load(open(f"{pf}/data/maps/map_groups.json"))
     ball_src = open(f"{pf}/data/scripts/item_ball_scripts.inc").read()
     ball_item = {m.group(1): m.group(2) for m in re.finditer(r"^(\w+)::\n\s*finditem (ITEM_\w+)", ball_src, re.M)}

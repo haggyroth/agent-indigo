@@ -105,7 +105,7 @@ from memory.long_term import LongTermMemory  # noqa: E402
 def _reader(owned=151, clear=True, flags=()):
     fl = set(flags) | ({0x82C} if clear else set())
     return SimpleNamespace(read_flag=lambda n: n in fl, read_pokedex=lambda: (owned, 160), read_badges=lambda: (8, 255), read_party=lambda: [], read_key_items=lambda: [],
-                           read_key_item_count=lambda: 0)
+                           )
 
 
 def test_the_completion_goal_is_false_until_everything_is_done_and_never_throws(monkeypatch):
