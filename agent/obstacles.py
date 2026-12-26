@@ -13,7 +13,7 @@ from itertools import combinations
 from agent.skills.base import log_once
 from game.constants import Addr
 from knowledge.map_graph import node_for, route_to
-from knowledge.navigation import MAP_NAMES, place_name
+from knowledge.places import place_name
 
 _STEPS = (("Up", 0, -1), ("Down", 0, 1), ("Left", -1, 0), ("Right", 1, 0))
 SIDES = tuple((dx, dy) for _n, dx, dy in _STEPS)
@@ -239,7 +239,7 @@ class Survey:
             if maps:
                 from knowledge.area_sweeps import AREAS
                 area = next((a for a, d in AREAS.items() if self.here in d["maps"]), None)
-                return (f"it is in a part of this map that is not joined to where you stand; the way in is from {MAP_NAMES.get(maps[-1]) or place_name(maps[-1])}"
+                return (f"it is in a part of this map that is not joined to where you stand; the way in is from {place_name(maps[-1])}"
                         + (f" (quest('sweep {area}') walks round to it)" if area else ""))
         except Exception:
             log_once("obstacles.other_side", "obstacles: could not route to the other part of the map (ignored)")

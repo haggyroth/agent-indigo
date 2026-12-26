@@ -5,6 +5,7 @@ you like to challenge?" (YES / NO / INFO), then the challenge list (SINGLE / DOU
 stairs up are the warp at (15,6), trainers (up to three, at YOUR best level) stand in the way, and the Roof's Owner at (9,7) gives the prize (SaveBlock1 trainerTower[type].receivedPrize). The clock runs
 in game time, so the call never loses time between steps. Every trainer battle is handed back to the model (there is no fleeing); calling again continues from the floor you are on."""
 from game.state import GameContext
+from knowledge.places import place_name
 
 LOBBY, ROOF = (2, 10), (2, 9)
 FLOORS = tuple((2, n) for n in range(1, 9))
@@ -93,7 +94,7 @@ class TrainerTowerMixin:
             elif here == ROOF:
                 return self._tower_owner(kind, notes, call, status)
             else:
-                return self._tower_wrap(notes, f"You are not in the Trainer Tower (map {here}).", status)
+                return self._tower_wrap(notes, f"You are not in the Trainer Tower (you are in {place_name(here)}).", status)
         return self._tower_wrap(notes, f"Still climbing (floor {tuple(self.reader.read_current_map())[1]}) — call {call} again.", status)
 
     def _tower_owner(self, kind, notes: list, call: str, status: str) -> str:

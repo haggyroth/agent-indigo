@@ -117,7 +117,8 @@ Pokemon_LeafGreen.gba
        ├── type_chart.py        Gen III type effectiveness
        ├── leafgreen_data.py    Gyms, moves (type/power), Pokémon types, milestones
        ├── flight.py            When go_to should Fly instead of walk (best_flight; pure)
-       ├── navigation.py        Map names, route/building guidance
+       ├── navigation.py        Hand-written map names, route/building guidance
+       ├── places.py            What a map is called (place_name) and which map a name means (find_place): one table for both
        ├── map_graph_data.py    GENERATED connection / warp / kind tables (tools/gen_map_graph.py, from the
        │                        pokefirered decomp); tests/test_generators_in_sync.py keeps every generated file honest
        ├── map_graph.py         Hand-written routing over it: region-aware graph, route_to, nearest_of_kind, and the
@@ -157,9 +158,9 @@ ones:
 | Map bank / id | `0x02031DBC` / `0x02031DBD` | |
 | Player X/Y | deref `PLAYER_PTR` `0x03005008` +0/+2 | DMA-protected block; camera = player tile |
 | `gMain.callback2` | `0x030030F4` | live "current screen" dispatcher — the context gate |
-| Menu flag | `0x03002415` | set while a field menu is open, but **over-stays** after a full-screen menu closes — pair with screen-fade, never use alone |
-| Script engine | `0x03000EB0` | byte[0] ≠ 0 while a map script/dialog runs |
-| Screen fade | `0x03000F9C` | 1 while a menu is on screen **or** mid-fade; clears the instant a menu closes |
+| Menu flag | `0x03002415` | set by a full-screen menu and **over-stays** after it closes: says nothing on the field |
+| Script status | `0x03000EA8` | 0 running, 1 waiting, 2 = no map script (`0x03000EB0` byte[0] is only its call depth) |
+| Field locked | `0x03000F9C` | `sLockFieldControls`: 1 while the player cannot move, whatever the reason |
 | `gBattleTypeFlags` | `0x02022B4C` | TRAINER bit `0x08`; set at battle init, read at battle start |
 | Bag key-items pocket | `gSaveBlock1(0x03005008) + 0x3B8` | 30 slots; count non-empty for the `key_item` event |
 | Current map (bank/id) | deref `PLAYER_PTR` `+0x04`/`+0x05` | the TRUE current map (interior-aware); the absolute `0x02031DBC/DBD` is the stale *parent outdoor* map |
@@ -175,30 +176,31 @@ removed: `OVERWORLD_FLAG` (`0x0202287C`) reads 0 during free-roam, and
 `BATTLE_FLAGS` (`0x02022880`) is transient during battle and stale afterward. The
 correct gate is `gMain.callback2`:
 
-`MENU_OPEN` alone is **not** a safe gate: after a full-screen menu (Pokédex/Bag/…)
-closes it stays `1` back on the field, which trapped the agent in a phantom
-`IN_MENU` forever. The fix pairs it with `SCREEN_FADE`, which *does* clear when a
-menu closes (an open menu is `MENU_OPEN && SCREEN_FADE`; a stale flag has
-`SCREEN_FADE == 0` and reads OVERWORLD):
+On the field callback the game's own tasks and script status say what is going on. `FIELD_LOCKED` (`sLockFieldControls`) only says that the player cannot
+move — in a menu, a script, a fade, while a trainer walks up, during a door or Cut animation. It was called `SCREEN_FADE` and, together with the `MENU_OPEN`
+byte that over-stays after a full-screen menu, taken for an open menu: every such moment read `IN_MENU`.
 
 ```python
-cb2  = read32(GMAIN_CALLBACK2)            # 0x030030F4
-menu = read8(MENU_OPEN) != 0             # 0x03002415  (over-stays; never under-reports)
-fade = read8(SCREEN_FADE) == 1          # 0x03000F9C  (on-screen menu OR fade; clears on close)
+cb2 = read32(GMAIN_CALLBACK2)             # 0x030030F4
 if cb2 == CB2_BATTLE:                     # 0x08011101   -> IN_BATTLE
+elif cb2 in CB2_MAP_LOAD_SET:             #              -> TRANSITIONING  (a map is loading)
 elif cb2 == CB2_OVERWORLD:                # 0x080565B5   (field callback)
-    if menu and fade:                     #              -> IN_MENU  (Start/Save overlay)
-    elif fade:                            #              -> TRANSITIONING  (warp/map fade)
-    elif read8(SCRIPT_RAM) != 0:          # byte[0]      -> DIALOG_OPEN  (NPC/sign/script)
-    else:                                 #              -> OVERWORLD  (stale MENU_OPEN lands here)
+    locked = read8(FIELD_LOCKED) == 1     # 0x03000F9C
+    if locked and tasks & MENU_TASKS:     # gTasks       -> IN_MENU  (Start, Save, Yes/No, a list, the Mart / PC menu)
+    elif locked and tasks & WARP_TASKS:   #              -> TRANSITIONING  (warp fade)
+    elif read8(SCRIPT_STATUS) != 2:       # 0x03000EA8   -> DIALOG_OPEN  (NPC / sign / item text, or a scene)
+    elif locked:                          #              -> TRANSITIONING  (an animation)
+    else:                                 #              -> OVERWORLD
 else:                                     # full-screen menu has its own callback
-    if menu or cb2 in FULLSCREEN_MENU_CB2: #             -> IN_MENU  (Pokédex/Party/Bag/Option/…; the Bag zeroes `menu` when its cursor moves)
-    else:                                 #              -> TRANSITIONING  (warps, load screens)
+    if read8(MENU_OPEN) or cb2 in FULLSCREEN_MENU_CB2:   # -> IN_MENU  (Pokédex/Party/Bag/Option/…; the Bag zeroes MENU_OPEN when its cursor moves)
+    else:                                 #              -> TRANSITIONING  (load screens)
 ```
 
-**Warps are never menus (#402).** `MENU_OPEN` is not a boolean — after any menu it keeps 1 (or another value) on the field — so a warp's fade used to read `IN_MENU`
-(`go_to` then reported "Interrupted (context IN_MENU)"). Now: the map-load callbacks (`Addr.CB2_MAP_LOAD_SET`) are always `TRANSITIONING`, and on the field callback a
-menu-byte + fade is `IN_MENU` only unless gTasks shows a warp task (`Addr.WARP_TASKS`) without the Start-menu task (`Addr.START_MENU_TASK`).
+**A new field menu needs its task in `Addr.MENU_TASKS`** (found by scanning the ROM for callers of the menu-input routines), or it reads as a dialogue. Do not use
+`SCRIPT_RAM` byte[0] to ask whether a script runs: it is the script's call depth, 0 in many running scripts — `reader.script_running()` reads the status.
+
+**Names of places: `knowledge/places.py`, both ways.** `place_name(map)` is what the agent calls a map and `find_place(text)` what `go_to` understands; one table, so a
+name that was shown can always be given back. Never print map numbers to the model.
 
 `GameContext` values: `OVERWORLD`, `IN_BATTLE`, `DIALOG_OPEN`, `IN_MENU`,
 `TRANSITIONING`, `UNKNOWN`. The `CB2_*` and menu addresses are specific to this

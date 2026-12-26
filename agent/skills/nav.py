@@ -10,6 +10,7 @@ from rich.console import Console
 from agent.skills.base import log_once
 from knowledge.distance import PLATEAU_CENTER
 from knowledge.navigation import MAP_NAMES, nearest_mart
+from knowledge.places import find_place, normal, place_name, similar_places
 from knowledge.travel_rules import PC_TOWNS, no_walk_reason
 from game.state import can_battle, wiped_out
 
@@ -182,11 +183,9 @@ class NavMixin:
             return True
         if idle:
             # A switch/statue script (the Mansion): text, then 'Press it?' (the cursor starts on YES), then the result.
-            # Don't probe for the choice — a stale menu flag makes this dialogue read IN_MENU and the probe's
-            # Down/Up presses ate the budget. Press A until the script engine goes idle.
-            from game.constants import Addr
+            # The cursor already stands on YES, so there is nothing to probe for: press A until the script ends.
             for _ in range(10):
-                if self.mgba.read8(Addr.SCRIPT_RAM) == 0 or self.reader.detect_context() == GameContext.IN_BATTLE:
+                if not self.reader.script_running() or self.reader.detect_context() == GameContext.IN_BATTLE:
                     break
                 self.mgba.tap("A")
                 self.mgba.tick(30)
@@ -467,7 +466,7 @@ class NavMixin:
                             if self.reader.read_current_map() != start_map:
                                 self._settle_after_warp()
                                 nb, ni = self.reader.read_current_map()
-                                return (f"Exited through ({tx},{ty}) to map {nb}/{ni} "
+                                return (f"Exited through ({tx},{ty}) to {place_name((nb, ni))} "
                                         f"at {self.reader.read_player_pos()}.")
                             if self.reader.read_player_pos() != (tx, ty):
                                 warped = True   # nudged off the warp — wrong direction
@@ -610,13 +609,15 @@ class NavMixin:
                     if self.reader.read_current_map() != start_map:
                         self._settle_after_warp()
                         nb, ni = self.reader.read_current_map()
-                        return f"Entered a new map ({nb}/{ni}) at ({self.reader.read_player_pos()})."
+                        return f"Entered {place_name((nb, ni))} at ({self.reader.read_player_pos()})."
                     # A wild encounter or NPC/script can interrupt mid-walk — stop
                     # and hand control back rather than mashing into a battle/dialog.
                     ctx = self.reader.detect_context()
                     if ctx == GameContext.IN_BATTLE:
                         return f"A wild battle started while walking (at {self.reader.read_player_pos()})."
                     if ctx == GameContext.DIALOG_OPEN:
+                        if self.reader.trainer_approaching() and self._advance_to_control(tries=30) == GameContext.IN_BATTLE:
+                            return f"A trainer saw you, and the battle started (at {self.reader.read_player_pos()})."      # nothing to decide in between
                         return f"A dialog opened while walking (at {self.reader.read_player_pos()})."
                     if self.reader.read_player_pos() != before:
                         break   # stepped
@@ -855,7 +856,6 @@ class NavMixin:
         fuzzily), routing waypoints to the nearest such map from the current spot."""
         from knowledge.ferry import harbor_name
         from knowledge.map_graph import MAP_KIND, nearest_of_kind, node_for
-        from knowledge.navigation import place_name
         # normalise: lowercase, strip, drop accents (é→e) so "Poké Mart" matches.
         dest = str(destination).strip().lower().replace("é", "e").replace("è", "e")
         if dest.startswith("map:"):                  # an exact map, "map:<bank>,<id>" — a Center the heal trip picked itself (Centers have no names)
@@ -867,19 +867,22 @@ class NavMixin:
             if len(goal) == 2 and len(parts) == 3 and parts[2].strip():
                 # "map:3,38,E": one REGION of a split map (Route 20's east sea is sealed from its west corridor) — travel and flight aim at that half, not whichever half is nearest
                 region = parts[2].strip().upper() if parts[2].strip().isalpha() else parts[2].strip()
-                return (*goal, region), (MAP_NAMES.get(goal) or f"map {goal[0]},{goal[1]}") + f" ({region} part)"
+                return (*goal, region), place_name(goal) + f" ({region} part)"
             if len(goal) == 2:
-                return goal, MAP_NAMES.get(goal) or harbor_name(goal) or place_name(goal)
+                return goal, harbor_name(goal) or place_name(goal)
             return None, f"Unknown destination '{destination}'."
         # Region-qualify the start so routing off a split map (Route 2) is correct.
         bank, mid = self.reader.read_current_map()
         px, py = self.reader.read_player_pos()
         cur = node_for(bank, mid, px, py)
+        named = find_place(destination)                     # a place's own name means that place; only "Mart", "Pokemon Center" and "gym" mean the nearest / next one
+        if named:
+            if MAP_KIND.get(named) == "gym":
+                owed, shown = self._resolve_next_gym()
+                if owed and tuple(owed[:2]) == named:
+                    return owed, shown
+            return named, harbor_name(named) or place_name(named)
         kind = self._waypoint_kind(dest)
-        if kind == "mart":                                  # a mart's FULL name is that mart, not "the nearest mart" ("gym" stays the story-aware next gym)
-            from knowledge.shop_stock import SHOP_NAMES
-            if any(v.lower().replace("é", "e") == dest for v in {**MAP_NAMES, **SHOP_NAMES}.values()):
-                kind = None
         if kind == "gym":
             # Story-aware: the "gym" waypoint means the NEXT gym you owe, not the
             # nearest one. Nearest routed the agent back into a just-beaten gym, or
@@ -895,15 +898,13 @@ class NavMixin:
                 return None, f"No {dest} reachable from here."
             if MAP_KIND.get(target_map) == "home":
                 return target_map, "your house in Pallet Town (Mom heals the party there; it has no Pokémon PC)"
-            return target_map, MAP_NAMES.get(target_map, dest.title())
-        from knowledge.shop_stock import SHOP_NAMES        # shop interiors (Dept. Store floors…): reachable by name too
-        matches = [(k, v) for k, v in {**MAP_NAMES, **SHOP_NAMES}.items()
-                   if v.lower().replace("é", "e") == dest or dest in v.lower().replace("é", "e")]
-        if not matches:
-            return None, f"Unknown destination '{destination}'."
-        exact = [(k, v) for k, v in matches if v.lower() == dest]
-        target_map, target_name = (exact or matches)[0]
-        return target_map, target_name
+            return target_map, place_name(target_map)
+        words = normal(destination)
+        part = [k for k in MAP_NAMES if words and words in normal(place_name(k))]        # 'Rock Tunnel', 'Museum': the first (ground) floor
+        if part:
+            return part[0], place_name(part[0])
+        near = similar_places(destination)
+        return None, f"Unknown destination '{destination}'." + (f" Did you mean: {', '.join(near)}?" if near else "")
 
     def _nearest_center(self, kinds):
         """The nearest map of `kinds` (map_graph.HEAL_KINDS to heal, ("pokecenter",) when it must have a nurse or a PC), or None."""
@@ -990,7 +991,7 @@ class NavMixin:
         the tools to answer it with, and the exact call that resumes the trip (`call` overrides go_to — a quest
         tool such as quest('ss_ticket') resumes itself)."""
         try:
-            here = MAP_NAMES.get(self.reader.read_current_map()) or "this map"
+            here = place_name(self.reader.read_current_map())
         except Exception:
             here = "this map"
         self._trip = {"dest": resume or target_name, "target": target_name, "call": call}
@@ -1084,7 +1085,7 @@ class NavMixin:
                 losses = self._trainer_losses
                 losses[here] = losses.get(here, 0) + 1
                 if losses[here] >= 2:
-                    return (f"Lost to a trainer near {MAP_NAMES.get(here, here)} {losses[here]} times — you're "
+                    return (f"Lost to a trainer near {place_name(here)} {losses[here]} times — you're "
                             f"not strong enough for the way to {target_name} yet. Do NOT retry: heal(), then "
                             "grind() to level up on a different route (or switch in a stronger Pokémon), and "
                             "come back.")
@@ -1151,7 +1152,7 @@ class NavMixin:
     def _advance_to_control(self, tries: int = 10):
         """Press A to advance a dialog / menu / trainer-engagement into either
         overworld control or a battle. Dungeons are full of trainers whose spotting
-        animation reads as IN_MENU (menu flag + fade on the field callback); without
+        scene locks the player (DIALOG_OPEN / TRANSITIONING); without
         this, walk_to/go_to can't act and the agent is pinned. Returns the context."""
         from game.state import GameContext
         for _ in range(tries):
@@ -1195,7 +1196,7 @@ class NavMixin:
             return None
         self._go_to_stalls = 0            # fresh 3-strike window after we've advised
         self._go_to_last_end = None
-        here = MAP_NAMES.get(end_map, "here")
+        here = place_name(end_map)
         from knowledge.map_graph import DUNGEON_MAPS
         from knowledge.vr_data import FLOORS as _VR_FLOORS
         if tuple(end_map) in _VR_FLOORS:
@@ -1327,7 +1328,7 @@ class NavMixin:
         self._in_town_visit = True
         try:
             from agent import events
-            events.emit("trip", f"first visit to {MAP_NAMES.get(town, town)}: healing at its Center to set the respawn point",
+            events.emit("trip", f"first visit to {place_name(town)}: healing at its Center to set the respawn point",
                         major=False)
             res = self._heal(force=True)
             if res.startswith(("Healed", "Party is already")):
@@ -1430,7 +1431,7 @@ class NavMixin:
             return ""
         here = tuple(self.reader.read_current_map())
         if here in {tuple(m) for m in stop_at_maps}:
-            return self._stop("scene", f"A scripted scene took you to {MAP_NAMES.get(here, here)} — the trip ends there.")
+            return self._stop("scene", f"A scripted scene took you to {place_name(here)} — the trip ends there.")
         return ""
 
     def _stop(self, reason: str, msg: str) -> str:
@@ -1587,9 +1588,9 @@ class NavMixin:
         if pick is None:
             return ""
         town, saved = pick
-        name = MAP_NAMES.get(town, str(town))
+        name = place_name(town)
         if out_map is not None:
-            self._go_to(MAP_NAMES.get(out_map, ""), mode="flee")                     # out of the building, onto the street
+            self._go_to(place_name(out_map), mode="flee")                     # out of the building, onto the street
             if tuple(self.reader.read_current_map()) != out_map:
                 return ""
         res = self._fly_to(towns[town])
@@ -1649,7 +1650,7 @@ class NavMixin:
         missed: set = set()                     # (from, to) crossings of this trip that landed in the wrong part of a split map
         for _hop in range(self._HOP_BUDGET):   # higher budget: auto-fled battles each cost a hop
             # A trainer spotting us, post-battle text, or a stray menu leaves the
-            # game non-walkable (often misreads as IN_MENU). Advance it to overworld
+            # game non-walkable. Advance it to overworld
             # or a battle before trying to route — otherwise we're pinned in a maze.
             ctx = self.reader.detect_context()
             if ctx not in (GameContext.OVERWORLD, GameContext.IN_BATTLE):
@@ -1703,13 +1704,13 @@ class NavMixin:
             if not route and avoid:
                 if cleared:            # already forgotten once in this call and the same dead edges came back: say so instead of looping on them
                     dead = ", ".join(f"{k[1]} {k[2]}" for k, n in fails.items() if n >= 2)[:120]
-                    return self._stop("no_route", f"Every way to {target_name} from {MAP_NAMES.get(cur, cur)} is blocked right now (dead: {dead or 'learned this trip'}) — "
+                    return self._stop("no_route", f"Every way to {target_name} from {place_name(cur)} is blocked right now (dead: {dead or 'learned this trip'}) — "
                                                   "something has to change first (a Pokémon that can Surf / Cut, a cleared path, or a heal).")
                 cleared = True
                 fails.clear()          # every known path is blocked — forget and retry fresh
                 route = route_to(cur_node, goal_node or target_map, avoid_maps=self._avoid_maps)
             if not route:
-                return self._stop("no_route", f"No route to {target_name} from {MAP_NAMES.get(cur, cur)} "
+                return self._stop("no_route", f"No route to {target_name} from {place_name(cur)} "
                                               f"(it may be behind a locked/blocked area).")
             route, why = self._respect_gates(cur_node, goal_node or target_map, route, avoid)
             if why:
@@ -1774,7 +1775,7 @@ class NavMixin:
                 guidance = self._register_go_to_stall(target_name, before)
                 if guidance:
                     return self._stop("stall", guidance)
-                here = MAP_NAMES.get(before, before)
+                here = place_name(before)
                 if kind_step in ("warp", "cut", "surf"):                        # `arg` is the tile the walk was after: say what is in the way of it
                     res = self._with_reason(res, tuple(arg))
                 return self._stop("blocked", f"Heading to {target_name}: stuck at {here} ({res}). "
@@ -1783,7 +1784,7 @@ class NavMixin:
         guidance = self._register_go_to_stall(target_name, end_map)
         if guidance:
             return self._stop("stall", guidance)
-        here = MAP_NAMES.get(end_map, "?")
+        here = place_name(end_map)
         return self._stop("budget", f"Stopped at {here} en route to {target_name} after the {self._HOP_BUDGET}-hop "
                                     "budget (still travelling — call go_to again).")
 
@@ -2119,12 +2120,12 @@ class NavMixin:
             self._walk_to(ex, ey)
             if self.reader.read_current_map() != start_map:
                 nb, ni = self.reader.read_current_map()
-                return f"Crossed {direction} to map {nb}/{ni} at {self.reader.read_player_pos()}."
+                return f"Crossed {direction} to {place_name((nb, ni))} at {self.reader.read_player_pos()}."
             # A wild battle/dialog interrupted the walk to the edge — bail so we
             # don't mash the step direction into a battle/dialog menu.
             if self.reader.detect_context() != GameContext.OVERWORLD:
                 ctx_now = self.reader.detect_context()
-                text_up = ctx_now == GameContext.IN_MENU and self._menus.script_text_up()
+                text_up = ctx_now == GameContext.DIALOG_OPEN
                 return (f"Interrupted while walking to the {direction} edge (a script's text box is open — advance_dialog(), then go_to again)." if text_up
                         else f"Interrupted while walking to the {direction} edge (context {ctx_now.name}).")
             if self.reader.read_player_pos() != (ex, ey):
@@ -2134,7 +2135,7 @@ class NavMixin:
                 self.mgba.tap(step)
                 if self.reader.read_current_map() != start_map:
                     nb, ni = self.reader.read_current_map()
-                    return f"Crossed {direction} to map {nb}/{ni} at {self.reader.read_player_pos()}."
+                    return f"Crossed {direction} to {place_name((nb, ni))} at {self.reader.read_player_pos()}."
         if (not self._surfing() and self._can_surf()
                 and not self._surf_retry):
             # The land edge tiles lead into open water (a shore, not a crossing): Surf, retry.

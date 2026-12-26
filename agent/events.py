@@ -299,9 +299,9 @@ def _observe_battle(reader) -> None:
             trainer = bool(reader.client.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER)
             map_key = None
             try:
-                from knowledge.navigation import MAP_NAMES
+                from knowledge.places import place_name
                 map_key = tuple(reader.read_current_map())
-                where = MAP_NAMES.get(map_key, "")
+                where = place_name(map_key)
             except Exception:
                 log_once("events._observe_battle", "events._observe_battle: tolerated failure (continuing with a default)")
                 where = ""

@@ -1,8 +1,7 @@
 """quest('hunt <species>'): where a wild species can be had and in what order to try the places (pure; no I/O). The spots come from knowledge.hunt_spots (generated from the decomp)."""
 from game.constants import SPECIES_NAMES
 from knowledge.hunt_spots import HUNT_SPOTS
-from knowledge.navigation import MAP_NAMES
-from knowledge.wild_locations import MAP_LABELS
+from knowledge.places import place_name
 
 SAFARI = frozenset({(1, 63), (1, 64), (1, 65), (1, 66)})
 TANOBY_CHAMBERS = frozenset((2, i) for i in range(27, 34))       # Unown: nothing shows until the Tanoby Key puzzle is solved
@@ -28,7 +27,7 @@ def species_by_name(query: str) -> int | None:
 
 
 def place(mp) -> str:
-    return MAP_NAMES.get(tuple(mp)) or MAP_LABELS.get(tuple(mp)) or f"map {mp[0]}/{mp[1]}"
+    return place_name(mp)
 
 
 def describe(spot) -> str:

@@ -8,6 +8,7 @@ sub-menus) are not covered here.
 """
 from agent.skills.base import log_once
 from knowledge.fly_spots import FLY_SPOTS  # noqa: F401  (re-exported: nav, the live harness and tests import it from here)
+from knowledge.places import place_name
 from game.constants import Addr
 from game.state import GameContext
 
@@ -201,7 +202,6 @@ class HMMixin:
     def _leave_by_move(self, label: str, move_id: int) -> str:
         """Dig / Teleport: party sub-menu entry -> 'Escape from here and return to X?' (YES) -> the warp. Confirmed by the map
         changing; on failure the menus are closed so the model is back on the field."""
-        from knowledge.navigation import MAP_NAMES
         start = self.reader.read_current_map()
         err = self._party_field_move(move_id)
         if err:
@@ -218,7 +218,7 @@ class HMMixin:
         if now == start:
             self._menus.close_menus()
             return f"{label} had no effect (still on the same map)."
-        return f"Used {label}: now in {MAP_NAMES.get(tuple(now), now)}."
+        return f"Used {label}: now in {place_name(now)}."
 
     def _fly_to(self, town: str) -> str:
         from knowledge.ferry import side_of
@@ -237,14 +237,12 @@ class HMMixin:
             return f"Already in {key.title()}."
         here = tuple(self.reader.read_current_map())
         if side_of(here):
-            from knowledge.navigation import MAP_NAMES
-            return (f"Fly can't cross the sea: the fly map on the Sevii Islands shows only the islands (nothing was pressed). go_to({MAP_NAMES.get((dbank, did), key.title())!r}) "
+            return (f"Fly can't cross the sea: the fly map on the Sevii Islands shows only the islands (nothing was pressed). go_to({place_name((dbank, did))!r}) "
                     "takes the ferry back to Kanto.")
         if here[0] != 3:                             # map group 3 is every outdoor town and route (Kanto and the Sevii Islands); caves, special areas and buildings are the other groups, and Fly is refused in them
-            from knowledge.navigation import MAP_NAMES
             way = (" From inside Victory Road: quest('victory_road') / go_to('Indigo Plateau') carry on through the cave, go_to('Route 22') walks back out." if here in {(1, 39), (1, 40), (1, 41)}
                    else " go_to(<an outdoor town or route>) leads out first.")
-            return f"Fly only works outdoors — you're in {MAP_NAMES.get(here, here)}, and the game refuses it here (nothing was pressed).{way}"
+            return f"Fly only works outdoors — you're in {place_name(here)}, and the game refuses it here (nothing was pressed).{way}"
         err = self._party_field_move(19)
         if err:
             if err.startswith("No Pokémon in your party knows"):
@@ -291,7 +289,7 @@ class HMMixin:
             events.emit("hm_use", f"flew to {key.title()}")
             return f"Flew to {key.title()}."
         self._menus.close_menus()
-        return f"Selected {key.title()} but didn't arrive (map {self.reader.read_current_map()})."
+        return f"Selected {key.title()} but didn't arrive (you are in {place_name(self.reader.read_current_map())})."
 
     # ── Surf ────────────────────────────────────────────────────────────────
     def _same_water(self, a: tuple, b: tuple, land: list, w: int, h: int) -> bool:

@@ -198,31 +198,19 @@ class LeafGreenReader:
         if cb2 in Addr.CB2_MAP_LOAD_SET:
             return GameContext.TRANSITIONING             # a map is loading (a warp or an edge crossing): not a menu, even with a stale MENU_OPEN byte (#402)
 
-        # MENU_OPEN (0x03002415) alone is NOT a reliable menu gate: after a
-        # full-screen menu (Pokédex/Bag/…) closes it STAYS 1 even back on the
-        # field, which used to trap the agent in a phantom IN_MENU forever. The
-        # reliable "a menu is on screen right now" signal is SCREEN_FADE
-        # (0x03000F9C) == 1 — it holds while a menu is open but returns to 0 the
-        # moment it closes (also 1 during warp fades). We combine the two:
-        #   MENU_OPEN says a menu is/was open (over-stays, never under-reports);
-        #   SCREEN_FADE says something is on top of the field right now.
-        menu_flag = self.client.read8(Addr.MENU_OPEN) != 0
-        fade      = self.client.read8(Addr.SCREEN_FADE) == 0x01
-
         if cb2 == Addr.CB2_OVERWORLD:
-            # On the field callback: overlay menu (Start/Save), a warp fade, a
-            # script dialog, real free-roam, or a stale MENU_OPEN after a menu.
-            if menu_flag and fade:
-                if self._warp_in_progress():
-                    return GameContext.TRANSITIONING # the warp's own fade / arrival, with the menu byte left over from an earlier menu (#402)
-                return GameContext.IN_MENU          # overlay menu genuinely open
-            if fade:
-                return GameContext.TRANSITIONING     # warp/map-load fade (no menu)
-            # fade == 0 here, so any lingering MENU_OPEN is stale → treat as field.
-            if self.client.read8(Addr.SCRIPT_RAM) != 0:
-                return GameContext.DIALOG_OPEN       # NPC/sign/script text
-            return GameContext.OVERWORLD
+            locked = self.client.read8(Addr.FIELD_LOCKED) == 0x01      # the player cannot move; the game's own tasks and script status say why
+            if locked:
+                funcs = active_task_funcs(self.client)
+                if funcs & Addr.MENU_TASKS:
+                    return GameContext.IN_MENU
+                if funcs & set(Addr.WARP_TASKS):
+                    return GameContext.TRANSITIONING
+            if self.script_running():
+                return GameContext.DIALOG_OPEN       # NPC / sign / item text, or a scene
+            return GameContext.TRANSITIONING if locked else GameContext.OVERWORLD
 
+        menu_flag = self.client.read8(Addr.MENU_OPEN) != 0
         # Non-field, non-battle callback: a full-screen menu has its own callback
         # (Pokédex/Party/Bag/Option/…) AND sets MENU_OPEN; everything else here is
         # a warp/load/intro screen. The byte is not reliable INSIDE a screen: the Bag
@@ -232,10 +220,13 @@ class LeafGreenReader:
             return GameContext.IN_MENU
         return GameContext.TRANSITIONING
 
-    def _warp_in_progress(self) -> bool:
-        """A warp's own tasks are running and the Start menu's is not (gTasks). Tells a warp fade / arrival from an overlay menu when the stale MENU_OPEN byte and SCREEN_FADE read the same."""
-        funcs = active_task_funcs(self.client)
-        return Addr.START_MENU_TASK not in funcs and bool(funcs & set(Addr.WARP_TASKS))
+    def trainer_approaching(self) -> bool:
+        """A trainer has spotted the player and is walking up: a battle follows, whatever is pressed."""
+        return Addr.TRAINER_SEES_TASK in active_task_funcs(self.client)
+
+    def script_running(self) -> bool:
+        """A map script (someone talking, a sign, a scene) has not ended yet: the game's own status, not the script's call depth."""
+        return self.client.read8(Addr.SCRIPT_STATUS) != Addr.SCRIPT_IDLE
 
     def _decode_mon(self, raw: bytes, slot: int) -> PokemonStatus:
         """Decode one 100-byte Gen III party struct into a PokemonStatus.
@@ -1129,18 +1120,19 @@ class LeafGreenReader:
                 pairs.append((j, i))
         for j, i in pairs:
             b, a = before.party[j], after.party[i]
+            who = f"{a.species_name or 'Pokémon'} (slot {i + 1})"      # counted from 1, as switch_pokemon and every other tool count
             if b.current_hp != a.current_hp:
                 d.hp_changed.append(i)
                 if a.current_hp < b.current_hp:
-                    d.notes.append(f"Slot {i} took damage: {b.current_hp}→{a.current_hp} HP")
+                    d.notes.append(f"{who} took damage: {b.current_hp}→{a.current_hp} HP")
                 else:
-                    d.notes.append(f"Slot {i} healed: {b.current_hp}→{a.current_hp} HP")
+                    d.notes.append(f"{who} healed: {b.current_hp}→{a.current_hp} HP")
             if b.level != a.level:
                 d.level_changed.append(i)
-                d.notes.append(f"Slot {i} leveled up: {b.level}→{a.level}")
+                d.notes.append(f"{who} leveled up: {b.level}→{a.level}")
             if b.move_ids != a.move_ids:
                 d.moves_changed.append(i)
-                d.notes.append(f"Slot {i} learned a new move")
+                d.notes.append(f"{who} learned a new move")
         if d.badges_changed:
             d.notes.append(f"Badge count: {before.badges}→{after.badges}")
         return d

@@ -10,6 +10,7 @@ from knowledge import sweeps
 from knowledge.game_corner_data import COIN_CASE
 from knowledge.league_rooms import LEAGUE_ROOM_MAPS
 from knowledge.navigation import MAP_NAMES
+from knowledge.places import place_name
 from knowledge.party import boss_lead as boss_lead_slot, travel_lead as travel_lead_slot
 from knowledge.run_modes import COMPLETIONIST
 from knowledge.travel_rules import no_walk_reason
@@ -1116,7 +1117,7 @@ class OverworldMixin:
                     # it: heal once, then try a different grass route.
                     lost = True
                     self._lost_goals[goal_map] = best               # remembered across grind() calls, until the team is 3 levels stronger
-                    self._add_gate_why(f"a trainer on the way to {MAP_NAMES.get(goal_map, goal_map)} beat you at L{best} — "
+                    self._add_gate_why(f"a trainer on the way to {place_name(goal_map)} beat you at L{best} — "
                                        "that road stays off the list until your best Pokémon is 3 levels higher")
                     self._heal()
                     break
@@ -1152,7 +1153,7 @@ class OverworldMixin:
             route = route_to(node_for(here[0], here[1], px, py), goal)
             unmet = unmet_gates(route, self._gate_ok) if route else []
             if unmet:
-                self._add_gate_why(f"{MAP_NAMES.get(tuple(goal[:2]), goal)}: {unmet[0][1].hint}")      # so a failed grind can say WHY the nearest grass was skipped
+                self._add_gate_why(f"{place_name(goal)}: {unmet[0][1].hint}")      # so a failed grind can say WHY the nearest grass was skipped
             return bool(unmet)
         except Exception:
             log_once("overworld._grass_route_gated", "overworld._grass_route_gated: tolerated failure (continuing with a default)")
@@ -1534,7 +1535,7 @@ class OverworldMixin:
             except Exception:
                 log_once("overworld._grind_yield.settle", "overworld._grind_yield: could not settle the battle intro (continuing)")
         try:
-            where = MAP_NAMES.get(self.reader.read_current_map(), "here")
+            where = place_name(self.reader.read_current_map())
         except Exception:
             log_once("overworld._grind_yield", "overworld._grind_yield: tolerated failure (continuing with a default)")
             where = "here"

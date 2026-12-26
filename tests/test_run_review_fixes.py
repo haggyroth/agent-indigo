@@ -50,7 +50,6 @@ def test_the_bag_is_still_a_menu_once_its_cursor_clears_the_menu_byte():
     for cb2 in Addr.FULLSCREEN_MENU_CB2:
         fc = FakeClient()
         fc.set32(Addr.GMAIN_CALLBACK2, cb2)
-        fc.set8(Addr.SCREEN_FADE, 1)
         assert LeafGreenReader(fc, decrypt=False).detect_context() == GameContext.IN_MENU
 
 

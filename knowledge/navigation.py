@@ -106,7 +106,7 @@ MAP_NAMES: dict[tuple[int, int], str] = {
     (1, 36): "Diglett's Cave (North Entrance)",   # Route 2 side
     (1, 37): "Diglett's Cave",
     (1, 38): "Diglett's Cave (South Entrance)",   # Route 11 side
-    (16, 0): "Route 4 Magikarp House",
+    (16, 0): "Route 4 Pokemon Center",
     (25, 0): "Route 16 House",
     (1, 64): "Safari Zone (East)",
     (1, 65): "Safari Zone (North)",
@@ -418,6 +418,7 @@ ROUTE_GUIDE: dict[tuple[int, int], dict[str, str]] = {
 def get_route_guidance(state: GameState, milestones: list[str]) -> str:
     """Return 2-5 line guidance for the current (map, phase). Falls back to
     the phase's STORY_PATH entry when no specific entry exists."""
+    from knowledge.places import place_name
     map_key = (state.map_bank, state.map_id)
     phase    = derive_phase(state, milestones)
 
@@ -427,7 +428,7 @@ def get_route_guidance(state: GameState, milestones: list[str]) -> str:
     # (otherwise it lingers/loops indoors, e.g. re-challenging a beaten gym).
     if infer_building_type(state.map_bank, state.map_id) == "interior":
         lines = [
-            f"Current location: indoors (map {state.map_bank}/{state.map_id})",
+            f"Current location: indoors ({place_name(map_key)})",
             f"Phase: {phase}",
             "You are INSIDE a building. Leave it first: walk onto a door/exit tile "
             "(the EXITS line in the observation names the one to take), then resume the route outside.",
@@ -440,7 +441,7 @@ def get_route_guidance(state: GameState, milestones: list[str]) -> str:
         lines.append(f"Route: {hint}")
         return "\n".join(lines)
 
-    location = MAP_NAMES.get(map_key, f"unknown area (bank={state.map_bank}, id={state.map_id})")
+    location = place_name(map_key)
     lines = [f"Current location: {location}", f"Phase: {phase}"]
     if phase == POST_GAME_PHASE:
         return "\n".join([*lines, POST_GAME_OBJECTIVE])
@@ -482,19 +483,6 @@ BUILDING_DETAIL: dict[tuple[int, int], str] = {
     (1, 88): f"Pokemon Tower 1F: the stairs up are in the {_warp_text((1, 88), (1, 89))}. You need the Silph Scope to see the ghosts. Climb to 7F for Mr. Fuji.",
     (1, 94): "Pokemon Tower 7F: Defeat the Rocket grunts holding Mr. Fuji. He gives you the Poke Flute at his house after the rescue.",
 }
-
-
-def place_name(mp: tuple[int, int]) -> str:
-    """What to call a map that MAP_NAMES leaves out (most interiors): 'the Pokémon Center (14, 6)', else the game's own map name in words
-    ('Saffron City Gym'). Never a guess: a map nobody named is 'map 14,3'."""
-    import re
-    from knowledge.area_facts import MAP_IDS
-    from knowledge.map_graph import MAP_KIND
-    if MAP_KIND.get(mp) == "pokecenter":
-        return f"the Pokémon Center ({mp[0]}, {mp[1]})"
-    name = next((n for n, ids in MAP_IDS.items() if ids == mp), "")
-    words = re.sub(r"(?<=[a-z])(?=[A-Z0-9])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name.replace("_", " "))
-    return words or f"map {mp[0]},{mp[1]}"
 
 
 def infer_building_type(bank: int, id: int) -> str | None:

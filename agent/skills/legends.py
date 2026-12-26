@@ -13,6 +13,7 @@ from game.state import GameContext
 from knowledge import seafoam_data as sd
 from knowledge import seafoam_route as sr
 from knowledge.one_shot import DOORSTEP_SLOT, FLAG_MASTER_BALL_FROM_SILPH, stock_up_first
+from knowledge.places import place_name
 
 POWER_PLANT = (1, 95)
 MT_EMBER_SUMMIT, MOLTRES_TILE, FLAG_FOUGHT_MOLTRES, FLAG_HIDE_MOLTRES, MOLTRES = (1, 101), (9, 6), 0x2BD, 0x052, 146
@@ -246,5 +247,5 @@ class LegendsMixin:
             stuck = stuck + 1 if state == last else 0
             last = state
             if stuck >= 5:
-                return f"Stuck at {pos} on map {here} — call {call} again, or do it by hand (walk_to / use_hm('strength') / push the boulders into B3F's two holes)."
+                return f"Stuck at {pos} in {place_name(here)} — call {call} again, or do it by hand (walk_to / use_hm('strength') / push the boulders into B3F's two holes)."
         return f"Made progress in the Seafoam Islands — call {call} again to continue (it resumes)."

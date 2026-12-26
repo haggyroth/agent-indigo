@@ -10,6 +10,7 @@ from game.constants import Addr
 from game.state import GameContext
 from knowledge.map_graph import MAP_WARPS
 from knowledge.one_shot import ROAMERS
+from knowledge.places import place_name
 
 FLAG_NETWORK_MACHINE = 0x844
 ROAMER_HOME, ROAMER_HOME_NAME, ROAMER_DOOR = (3, 24), "Route 6", (19, 13)     # the Underground Path's door, with the grass three tiles below it
@@ -70,7 +71,7 @@ class LongTailMixin:
         doormat = sorted((x, y) for x, y, dest in MAP_WARPS.get(inside, []) if tuple(dest[:2]) == ROAMER_HOME)
         out = doormat[len(doormat) // 2] if doormat else None          # a three-tile doormat: only the middle tile is sure to leave
         if out is None:
-            return f"Ended up on an unexpected map {inside} — go_to('{ROAMER_HOME_NAME}') and call {call} again."
+            return f"Ended up in {place_name(inside)} instead — go_to('{ROAMER_HOME_NAME}') and call {call} again."
         self._walk_to(*out)
         return None
 

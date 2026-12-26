@@ -291,10 +291,10 @@ class FieldItemMixin:
             return (f"{name} had no effect (nothing consumed) — e.g. HP already full or the "
                     f"wrong target. Check read_game_state.")
         if iid == ROPE_ID:
-            from knowledge.navigation import MAP_NAMES
+            from knowledge.places import place_name
             self._advance_to_control(tries=20)
             now = self.reader.read_current_map()
-            return f"Used {name} ({qty1} left): now in {MAP_NAMES.get(tuple(now), now)}."
+            return f"Used {name} ({qty1} left): now in {place_name(now)}."
         if slot is None:
             return f"Used {name} ({qty1} left)."
         p = after[slot] if slot < len(after) else None

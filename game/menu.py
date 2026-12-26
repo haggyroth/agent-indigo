@@ -93,14 +93,6 @@ class MenuDriver:
         return (self.mgba.read32(Addr.GMAIN_CALLBACK2) == Addr.CB2_OVERWORLD
                 and self.ctx() == GameContext.IN_MENU)
 
-    def script_text_up(self) -> bool:
-        """A map script's text box (or its Yes/No) on the field callback — which `detect_context` reads as IN_MENU, because the box's fade and a stale menu byte look like an
-        overlay menu. It is not the Start menu (no Start-menu task). B does not dismiss it (a scripted message waits for A): the Running Shoes hand-over left `close_menus`
-        pressing B 14× with nothing happening. Pair with `choice_live()` to tell the text from a Yes/No."""
-        if self.mgba.read32(Addr.GMAIN_CALLBACK2) != Addr.CB2_OVERWORLD or self.mgba.read8(Addr.SCRIPT_RAM) == 0:
-            return False
-        return Addr.START_MENU_TASK not in active_task_funcs(self.mgba)
-
     def choice_live(self) -> bool:
         """True iff a cursor menu (Yes/No, context menu, Start menu) is taking input
         right now. Interactivity probe: nudge Down; a live menu moves its cursor, a text
@@ -130,12 +122,13 @@ class MenuDriver:
             return (f"FORCED switch: your Pokémon fainted — B can't cancel. Call "
                     f"switch_pokemon('<name or slot>'). Healthy: {_healthy_roster(self.reader)}.")
         if c == GameContext.DIALOG_OPEN:
-            return "Dialogue box open — call advance_dialog()."
+            return "Dialogue or a scene is running — call advance_dialog(): it presses A through text and stops at a choice."
         if c == GameContext.IN_MENU and self.mgba.read32(Addr.GMAIN_CALLBACK2) == Addr.NAMING_CB2:
             return "Naming screen open — call enter_name('<name>') (letters/digits)."
         if c == GameContext.IN_MENU:
-            if self.on_field_overlay() and self.script_text_up():
-                return "A script's text box (or its Yes/No) is open — call advance_dialog(): it presses A through text and stops at a choice (answer_prompt)."
+            if self.on_field_overlay() and Addr.START_MENU_TASK not in active_task_funcs(self.mgba):
+                return (f"A choice is waiting (cursor {self.menu_cursor()}): answer_prompt('yes'/'no') for a Yes/No; for a list, D-pad + A. "
+                        f"close_menus() backs out.")
             if self.on_field_overlay():
                 items = self.start_menu_items()
                 return (f"A field menu/prompt is open (Start-menu row "
@@ -282,10 +275,8 @@ class MenuDriver:
                 self.mgba.tick(15)
                 continue
             stable = 0
-            if c == GameContext.IN_MENU and self.script_text_up() and not self.choice_live():
-                if self.ctx() == GameContext.OVERWORLD:
-                    continue                                   # it closed while choice_live looked: an A now talks to the NPC again
-                self.mgba.tap("A"); self.mgba.tick(30)         # a scripted text box ignores B (it waits for A); a Yes/No still gets the B below
+            if c == GameContext.DIALOG_OPEN:
+                self.mgba.tap("A"); self.mgba.tick(30)         # a scripted text box ignores B (it waits for A); a Yes/No reads IN_MENU and gets the B below
                 continue
             self.mgba.tap("B"); self.mgba.tick(30)
         return f"Still in {self.ctx().name} after {max_presses} presses."

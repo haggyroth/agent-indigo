@@ -7,6 +7,7 @@ from game.constants import Addr
 from game.state import GameContext
 from knowledge import sevii as sv
 from knowledge.ferry import island_of_map
+from knowledge.places import place_name
 
 STEPS = 60          # story steps one call may take before handing back (the Tanoby Key alone is 30 pushes)
 SCENE_PRESSES = 500  # A presses (20 frames each) a scripted scene may run — Celio's first meeting is the longest
@@ -131,7 +132,7 @@ class SeviiMixin:
             stalled = stalled + 1 if now == last else 0
             last = now
             if stalled >= 3:
-                return f"{label}: no progress from here (map {self._sv_map()}, tile {tuple(self.reader.read_player_pos())}) — call {call} again, or walk on by hand."
+                return f"{label}: no progress from here ({place_name(self._sv_map())}, tile {tuple(self.reader.read_player_pos())}) — call {call} again, or walk on by hand."
         return None if done() else f"Still working on {label} — call {call} again to continue."
 
     # ── One Island: Bill's sail and the Three Island detour ─────────────────
