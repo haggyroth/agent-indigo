@@ -332,8 +332,8 @@ class FieldItemMixin:
         GIVE is one Down from the default. Confirmed by the Pokémon's held item changing (a held item already there is swapped
         out and returns to the bag, after the game's own 'make it hold X instead?' prompt)."""
         from knowledge.held_items import HELD_ITEMS, describe, is_berry
-        if self.reader.detect_context() != GameContext.OVERWORLD:
-            return "give_item works from the overworld (not in battle or a menu)."
+        if self.reader.detect_context() != GameContext.OVERWORLD and (now := self._screen_now()):
+            return f"give_item works from the overworld. {now}"
         key = str(item).lower().strip().replace("é", "e")
         names = {iid: v[0].lower().replace("é", "e") for iid, v in HELD_ITEMS.items()}
         hits = [iid for iid, n in names.items() if key == n] or [iid for iid, n in names.items() if key and key in n]
@@ -459,8 +459,8 @@ class FieldItemMixin:
         2 + (field moves); the ITEM sub-menu is [GIVE, TAKE, CANCEL]. Verified by the held item clearing."""
         from knowledge.held_items import describe
         from agent.skills.hm import _FIELD_MOVE_IDS
-        if self.reader.detect_context() != GameContext.OVERWORLD:
-            return "take works from the overworld (not in battle or a menu)."
+        if self.reader.detect_context() != GameContext.OVERWORLD and (now := self._screen_now()):
+            return f"take works from the overworld. {now}"
         party = self.reader.read_party()
         slot, err = self._pick_party(str(pokemon), party)
         if slot is None:

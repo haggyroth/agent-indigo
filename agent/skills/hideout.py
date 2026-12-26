@@ -20,6 +20,7 @@ HIDEOUT_B1F, HIDEOUT_B2F, HIDEOUT_B3F, HIDEOUT_B4F, ELEVATOR = (1, 42), (1, 43),
 HIDEOUT_MAPS = (HIDEOUT_B1F, HIDEOUT_B2F, HIDEOUT_B3F, HIDEOUT_B4F, ELEVATOR)
 FLAG_OPENED_ROCKET_HIDEOUT = 0x26D
 FLAG_CAN_USE_LIFT = 0x2A5
+FLAG_B1F_GRUNT_BEATEN = 0x500 + 362       # TRAINER_TEAM_ROCKET_GRUNT_12: beating him opens the barrier between B1F's lift and its stairs
 SILPH_SCOPE_ITEM, LIFT_KEY_ITEM = 359, 356
 ROCKET_M_GFX, GIOVANNI_GFX, ITEM_BALL_GFX = 49, 87, 92
 GRUNT_STAND = ((11, 3), "Up")             # the Game Corner Grunt stands at (11,2)
@@ -43,6 +44,18 @@ def b4f_east(x: int, y: int) -> bool:
 
 
 class HideoutMixin:
+    def _hideout_lift(self, target: tuple, call: str):
+        """go_to / heal in the parts of the Hideout only the lift reaches: Giovanni's half of B4F has no other way out, and the trip walked at the stairs on the far side of the wall.
+        True = moved (plan again), None = nothing to ride, else a message."""
+        here = tuple(self.reader.read_current_map())
+        if here not in (HIDEOUT_B4F, ELEVATOR) or target in (here, ELEVATOR) or not self._has_lift_key():
+            return None
+        if here == HIDEOUT_B4F:
+            return (self._walk_into_elevator(call) or True) if b4f_east(*self.reader.read_player_pos()) else None
+        # B1F is the short way out, but its lift wing is shut until the Grunt there is beaten; B2F's door is open to the stairs. B3F has no lift door.
+        floor = "B4F" if target == HIDEOUT_B4F else "B1F" if target not in (HIDEOUT_B2F, HIDEOUT_B3F) and self.reader.read_flag(FLAG_B1F_GRUNT_BEATEN) else "B2F"
+        return self._ride_elevator(floor, call) or True
+
     def _has_silph_scope(self) -> bool:
         return SILPH_SCOPE_ITEM in self.reader.read_key_items()
 

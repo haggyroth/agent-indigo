@@ -17,7 +17,7 @@ from config import (LLM_BASE_URL, LLM_API_KEY, MODEL_NAME, TEMPERATURE, MAX_TOKE
                     ENABLE_THINKING, SCREENSHOT_PATH, LLM_TIMEOUT, LLM_RETRIES, prompt_token_budget)
 from agent import events
 from agent.state_tail import TAIL_TOOLS, state_tail
-from agent.skills.base import SkillBase
+from agent.skills.base import NO_RESUME, SkillBase, call_text
 from knowledge.run_modes import HALL_OF_FAME, NUZLOCKE_HIDDEN, hidden_tools
 from knowledge.places import place_name
 from agent.skills.gamecorner import GameCornerMixin
@@ -630,6 +630,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
         args = parse_args(args_json)
         args, _problem = repair_args(name, args, tool_schema(name))       # a renamed / stringified argument is the model's habit, not an error; a truly missing one still raises (see _failure_text)
         events.observe(getattr(self, "reader", None))      # register a battle already under way before the tool runs
+        self._tool_call = "" if name in NO_RESUME else call_text(name, args)
         if name in self._ABANDONS_GRIND and self._grind_run:
             self._grind_abandon()              # the model moved on: a stale session must not pin the floor
         match name:
@@ -647,11 +648,11 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
                     return (f"Your Pokémon fainted — the game is forcing a replacement; button presses will not leave this "
                             f"screen. Call switch_pokemon('<name or slot>'). Healthy: {_healthy_roster(self.reader)}.")
                 in_battle = self.reader.detect_context() == GameContext.IN_BATTLE
-                for _ in range(times):
-                    if in_battle:
-                        self._battle_press(button)
-                    else:
+                for done in range(times):
+                    if not in_battle:
                         self.mgba.tap(button)
+                    elif self._battle_press(button) is False:
+                        return f"Pressed {button} × {done}: the battle screen went away first, so nothing more was pressed"
                 return f"Pressed {button} × {times}"
             case "walk_to":
                 return self._walk_to_tool(int(args["x"]), int(args["y"]))

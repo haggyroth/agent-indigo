@@ -856,6 +856,13 @@ class NavMixin:
                 return False
         return False
 
+    def _dest_name(self, destination: str) -> str:
+        """`destination` as the model may read it: the place's name for an exact address ("map:12,7"), which go_to takes back; anything else as it is."""
+        if not str(destination).startswith("map:"):
+            return destination
+        target, name = self._resolve_destination(destination)
+        return name if target else destination
+
     def _resolve_destination(self, destination: str):
         """Resolve a go_to destination string to (target_map, name). Accepts a map
         name (exact/partial) or a waypoint (pokemon center / mart / gym, matched
@@ -1002,11 +1009,12 @@ class NavMixin:
             here = place_name(self.reader.read_current_map())
         except Exception:
             here = "this map"
-        self._trip = {"dest": resume or target_name, "target": target_name, "call": call}
+        resume = self._dest_name(resume or target_name)
+        self._trip = {"dest": resume, "target": target_name, "call": call}
         from agent import events
         events.emit("trip", f"{'trainer' if trainer else 'wild encounter'} on the way to {target_name} — handed to the model",
                     major=False)
-        again = call or f"go_to({(resume or target_name)!r})"
+        again = call or f"go_to({resume!r})"
         if self._in_safari_battle():
             try:
                 foe = self.reader.read_enemy_lead()
@@ -1454,8 +1462,10 @@ class NavMixin:
         = {reason, target, map} and one `trip` event per outermost trip — so "Stopped at X en route…" from a spent
         hop budget no longer looks the same as an interrupted trip."""
         depth = self._go_depth
+        resume_call = resume_call or self._tool_call or None                       # shop / pc / daycare …: "call go_to('map:12,7')" lost what the trip was for
+        shown = self._dest_name(destination)
         if depth >= self.MAX_TRIP_DEPTH:
-            return self._stop("nested", f"Travel to {destination!r} is nested {depth} deep (a heal or a first-visit "
+            return self._stop("nested", f"Travel to {shown!r} is nested {depth} deep (a heal or a first-visit "
                                         "stop led back into travel) — stopping so it can't loop. Call it again from here.")
         self._go_depth = depth + 1
         self._stop_reason = None
@@ -1481,7 +1491,7 @@ class NavMixin:
         self.last_trip_stop = {"reason": reason, "target": destination, "map": here}
         if depth == 0 and reason != "arrived":
             from agent import events
-            events.emit("trip", f"trip to {destination} ended: {reason}", major=False, reason=reason, target=destination)
+            events.emit("trip", f"trip to {shown} ended: {reason}", major=False, reason=reason, target=shown)
         return out
 
     def _repel_ahead(self, destination: str) -> str:
@@ -1685,14 +1695,19 @@ class NavMixin:
                 px, py = self.reader.read_player_pos()
                 way = _route_to(_node_for(*cur, px, py), target_map, avoid_maps=self._avoid_maps) or []
                 if any(tuple(step[2])[:3] == (3, 42, "0") for step in way):         # the route leaves by the NORTH exit (a trip to the Plateau's Center, say): the puzzle forward, then on
-                    msg = self._get_victory_road(auto_trainers, call=f"go_to({destination!r})")
+                    msg = self._get_victory_road(auto_trainers, call=resume_call or f"go_to({self._dest_name(destination)!r})")
                     if not self._plateau_side():
                         return msg
                     continue
                 if any(tuple(step[2])[:3] == (3, 42, "1") for step in way):         # the route leaves by the cave's SOUTH door (Route 23's south half): back south, the puzzle in reverse
-                    if (msg := self._vr_back(f"go_to({destination!r})", auto_trainers)):
+                    if (msg := self._vr_back(resume_call or f"go_to({self._dest_name(destination)!r})", auto_trainers)):
                         return msg
                     continue
+            lift = self._hideout_lift(tuple(target_map), resume_call or f"go_to({self._dest_name(destination)!r})")
+            if isinstance(lift, str):
+                return self._stop("blocked", lift)
+            if lift:
+                continue                        # the Rocket Hideout's lift goes where its panel says: the warp graph cannot know
             if tuple(cur) in _MANSION and tuple(target_map) in _MANSION and tuple(cur) != tuple(target_map) and self._mansion_to_floor(target_map):
                 continue                        # floor to floor INSIDE the Mansion: its planner, not the warp graph (which sent a trip on 2F back down to 1F after every fight)
             if cur == target_map and (goal_node is None or node_for(*cur, *self.reader.read_player_pos()) == goal_node):

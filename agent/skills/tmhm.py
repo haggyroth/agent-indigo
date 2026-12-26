@@ -174,8 +174,8 @@ class TMHMMixin:
         if iid is None:
             return f"Don't recognise {tm!r}. Use e.g. 'TM09', 'HM01', 'Cut', 'Giga Drain'."
         label, move, move_id = TMHM[iid]
-        if self.reader.detect_context() != GameContext.OVERWORLD:
-            return "Teach moves from the overworld (not in a menu/battle)."
+        if self.reader.detect_context() != GameContext.OVERWORLD and (now := self._screen_now()):
+            return f"Teach moves from the overworld. {now}"
         owned = dict(self.reader.read_tmhm_pocket())
         if iid not in owned:
             have = ", ".join(f"{TMHM[i][0]} {TMHM[i][1]}" for i in owned if i in TMHM) or "none"

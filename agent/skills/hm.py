@@ -83,8 +83,8 @@ class HMMixin:
             return (f"'{name}' isn't supported. Field moves here: Surf, Cut, Rock Smash, Strength, Flash, Waterfall, Dig, Teleport "
                     f"(Fly is fly_to).")
         move_id, label = _HMS[key]
-        if self.reader.detect_context() != GameContext.OVERWORLD:
-            return "Only usable while walking around the overworld."
+        if self.reader.detect_context() != GameContext.OVERWORLD and (now := self._screen_now()):
+            return f"Only usable while walking around the overworld. {now}"
         if label in ("Dig", "Teleport"):
             from knowledge.escape import why_not
             blocked = why_not(label, self.reader.read_current_map())
@@ -229,8 +229,8 @@ class HMMixin:
         (dbank, did), (cx, cy), flag = FLY_SPOTS[key]
         if self.reader.detect_context() == GameContext.TRANSITIONING and (settle := getattr(self, "_settle_after_warp", None)):
             settle()                                        # still coming through a door
-        if self.reader.detect_context() != GameContext.OVERWORLD:
-            return "Fly only from the overworld."
+        if self.reader.detect_context() != GameContext.OVERWORLD and (now := self._screen_now()):
+            return f"Fly only from the overworld. {now}"
         if not self.reader.read_flag(flag):
             return f"You haven't visited {key.title()} yet — Fly only goes to towns you've been to."
         if self.reader.read_current_map() == (dbank, did):
