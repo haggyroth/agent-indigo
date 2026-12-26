@@ -147,7 +147,7 @@ class Addr:
     #   FIELD_LOCKED (0x03000F9C) u8: sLockFieldControls (script.c) — 1 whenever the player cannot move: a menu, a script, a warp fade, a trainer walking up, a door or
     #     field-move animation. It does NOT say which. (It was called SCREEN_FADE and read as "a menu or fade is on screen": with a stale MENU_OPEN byte every one of
     #     those moments was reported as an open menu.)
-    #   SCRIPT_STATUS (0x03000EA8) u8: sGlobalScriptContextStatus — 0 running, 1 waiting, 2 no script. In free roam it is always 2.
+    #   SCRIPT_STATUS (0x03000EA8) u8: sGlobalScriptContextStatus — 0 running, 1 waiting, 2 no script. In free roam it is 2, or a left-over 1 after a battle that a script started: a running script also sets FIELD_LOCKED.
     #   gTasks: every menu on the field is a task of its own (MENU_TASKS), present exactly while the menu is up.
     #   MENU_OPEN   (0x03002415) u8: set when a full-screen menu opens, and OVER-STAYS after it closes. Only used off the field callback.
     #

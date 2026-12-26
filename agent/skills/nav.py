@@ -1745,6 +1745,8 @@ class NavMixin:
                 if stop:
                     return self._stop(self._battle_stop_reason(stop), stop)
                 continue   # escaped; resume travelling
+            if self.reader.detect_context() == GameContext.DIALOG_OPEN:
+                continue   # a scene started on this hop (Bill at Cinnabar): not a blocked way, the loop top plays it
 
             after = self.reader.read_current_map()
             if after != before:

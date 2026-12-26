@@ -188,7 +188,7 @@ elif cb2 == CB2_OVERWORLD:                # 0x080565B5   (field callback)
     locked = read8(FIELD_LOCKED) == 1     # 0x03000F9C
     if locked and tasks & MENU_TASKS:     # gTasks       -> IN_MENU  (Start, Save, Yes/No, a list, the Mart / PC menu)
     elif locked and tasks & WARP_TASKS:   #              -> TRANSITIONING  (warp fade)
-    elif read8(SCRIPT_STATUS) != 2:       # 0x03000EA8   -> DIALOG_OPEN  (NPC / sign / item text, or a scene)
+    elif locked and read8(SCRIPT_STATUS) != 2:  # 0x03000EA8 -> DIALOG_OPEN  (NPC / sign / item text, or a scene; unlocked, a 1 is left over from a scripted battle)
     elif locked:                          #              -> TRANSITIONING  (an animation)
     else:                                 #              -> OVERWORLD
 else:                                     # full-screen menu has its own callback

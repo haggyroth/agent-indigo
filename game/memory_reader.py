@@ -225,8 +225,9 @@ class LeafGreenReader:
         return Addr.TRAINER_SEES_TASK in active_task_funcs(self.client)
 
     def script_running(self) -> bool:
-        """A map script (someone talking, a sign, a scene) has not ended yet: the game's own status, not the script's call depth."""
-        return self.client.read8(Addr.SCRIPT_STATUS) != Addr.SCRIPT_IDLE
+        """A map script (someone talking, a sign, a scene) has not ended yet: the game's own status, not the script's call depth. A script always holds the player still, and the
+        status alone can be left over: after a battle that a script started (Rock Smash) it stays 1 while the player walks free, until the next script runs."""
+        return self.client.read8(Addr.FIELD_LOCKED) == 0x01 and self.client.read8(Addr.SCRIPT_STATUS) != Addr.SCRIPT_IDLE
 
     def _decode_mon(self, raw: bytes, slot: int) -> PokemonStatus:
         """Decode one 100-byte Gen III party struct into a PokemonStatus.

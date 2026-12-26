@@ -161,8 +161,17 @@ def test_detect_context_transitioning_on_fade():
 def test_detect_context_dialog():
     fc = FakeClient()
     stage_overworld(fc)
+    fc.set8(Addr.FIELD_LOCKED, 1)                      # a running script always holds the player still
     fc.set8(Addr.SCRIPT_STATUS, 1)
     assert make_reader(fc).detect_context() == GameContext.DIALOG_OPEN
+
+
+def test_a_script_status_left_over_from_a_battle_is_not_a_dialogue():
+    """Rock Smash's script waits for the encounter it starts, and nothing wakes it afterwards: the status stays 1 while the player walks free."""
+    fc = FakeClient()
+    stage_overworld(fc)
+    fc.set8(Addr.SCRIPT_STATUS, 1)
+    assert make_reader(fc).detect_context() == GameContext.OVERWORLD
 
 
 def test_detect_context_start_menu():
