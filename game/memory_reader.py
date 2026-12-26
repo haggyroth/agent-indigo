@@ -44,6 +44,31 @@ def checksum_ok(raw_100: bytes) -> bool:
     return total == int.from_bytes(raw_100[0x1C:0x1E], "little")
 
 
+def settled(raw: bytes) -> bytes | None:
+    """`raw` with its data block encrypted as it is at rest, when the read caught the game half-way through using it; None when no such state explains the bytes.
+
+    GetMonData / SetMonData decrypt the 12 words IN PLACE, use them, and encrypt them again (pokefirered DecryptBoxMon / EncryptBoxMon), so about one battle frame in a thousand holds a plain or
+    half-converted block. Decrypting that once more gives nonsense: a wild Nidoran♀ was announced as "#371". The struct's own checksum tells which words were already plain."""
+    if len(raw) < 80:
+        return None
+    pid, ot = int.from_bytes(raw[0:4], "little"), int.from_bytes(raw[4:8], "little")
+    want = int.from_bytes(raw[0x1C:0x1E], "little")
+    seen = [int.from_bytes(raw[i:i + 4], "little") for i in range(32, 80, 4)]
+    plain = [w ^ pid ^ ot for w in seen]                     # what each word says if it is still encrypted; `seen` is what it says if it is already plain
+    tries = [seen]                                           # the whole block plain: by far the most common
+    for k in range(12):
+        for mid in (plain[k], seen[k], seen[k] ^ pid, seen[k] ^ ot):        # the word the loop was on: untouched, done, or one of its two XORs done
+            tries.append(seen[:k] + [mid] + plain[k + 1:])   # decrypting: the first k words are plain
+            tries.append(plain[:k] + [mid] + seen[k + 1:])   # encrypting again: the first k words are encrypted
+    for data in tries:
+        if sum((w & 0xFFFF) + (w >> 16) for w in data) & 0xFFFF == want:
+            fixed = bytes(raw[:32]) + b"".join((w ^ pid ^ ot).to_bytes(4, "little") for w in data) + bytes(raw[80:])
+            sub = decrypt_substructs(fixed)
+            if 1 <= parse_species(sub) <= 411 and all(m <= 354 for m in parse_moves(sub)[0]):
+                return fixed
+    return None
+
+
 def parse_species(sub: dict) -> int:
     return int.from_bytes(sub["G"][0:2], "little")
 
@@ -229,10 +254,13 @@ class LeafGreenReader:
 
         if self.decrypt:
             try:
-                valid = checksum_ok(raw) and not (flags & 1)
+                valid = checksum_ok(raw)
+                if not valid and (fixed := settled(raw)):
+                    raw, valid = fixed, True
+                valid = valid and not (flags & 1)
                 sub = decrypt_substructs(raw)
                 species_id   = parse_species(sub)
-                species_name = SPECIES_NAMES.get(species_id, f"#{species_id}")
+                species_name = SPECIES_NAMES.get(species_id) or (f"#{species_id}" if valid else "Unknown")      # a torn read must not pass for a Pokémon
                 move_ids, pp = parse_moves(sub)
                 move_names   = [MOVE_NAMES.get(m, f"move_{m}") if m else "" for m in move_ids]
                 ivs, ability_slot = parse_ivs(sub)
@@ -444,7 +472,7 @@ class LeafGreenReader:
         raw = self.client.read_range(Addr.ENEMY_PARTY, 100)
         if len(raw) < 100 or raw[0x54] == 0:
             return None
-        mon = self._decode_mon(raw, 0)
+        mon = self._sound_foe(self._decode_mon(raw, 0))
         # gEnemyParty[0] is only the trainer's FIRST mon: when a later one is out (Brock's Onix
         # after Geodude) it still showed the fainted Geodude — "Opponent: GEODUDE ... HP 0" for the
         # whole second fight, and 'foe fainted' while a healthy foe was swinging. The live battler
@@ -467,6 +495,20 @@ class LeafGreenReader:
                 mon = replace(mon, current_hp=hp, max_hp=mx, level=lvl)
         except Exception:
             pass
+        return mon
+
+    def _sound_foe(self, mon: PokemonStatus) -> PokemonStatus:
+        """`mon`, or — when its data block could not be read whole this frame — what the last good read of the SAME Pokémon said, with the HP and level of now (they are not encrypted).
+        A species number no Pokémon has never leaves here as a name: the foe is "Unknown" for that frame, unless the live battler says who it is."""
+        from dataclasses import replace
+        if mon.valid and self._mon_plausible(mon):
+            self._foe_good = mon
+            return mon
+        good = self.__dict__.get("_foe_good")
+        if good is not None and (good.personality, good.ot_id) == (mon.personality, mon.ot_id):
+            return replace(good, current_hp=mon.current_hp, max_hp=mon.max_hp, level=mon.level, status=mon.status, stale=True)
+        if mon.species_id not in SPECIES_NAMES:
+            return replace(mon, species_id=0, species_name="Unknown", move_ids=[0] * 4, move_names=[""] * 4, pp=[0] * 4)
         return mon
 
     def _in_enemy_party(self, personality: int) -> bool:
@@ -598,6 +640,15 @@ class LeafGreenReader:
             bag.update(self._read_pocket(off, slots))
         return bag
 
+    def read_inventory(self) -> dict[int, int]:
+        """{item_id: quantity} over EVERY pocket — Items, Poké Balls, TM Case, Berry Pouch, and each key item as 1. read_bag() is what the first two hold (to use, throw or sell); this is
+        what the player HAS, for telling what was just picked up (a TM or berry went unnamed because only those two were compared)."""
+        have = dict(self.read_bag())
+        for pocket in (self.read_tmhm_pocket(), self.read_berries_pocket(), [(iid, 1) for iid in self.read_key_items()]):
+            for iid, qty in pocket:
+                have[iid] = have.get(iid, 0) + qty
+        return have
+
     def count_item(self, item_id: int) -> int:
         """How many of `item_id` the player holds, in the Items / Poké Balls pockets or the TM case."""
         n = self.read_bag().get(item_id, 0)
@@ -669,6 +720,8 @@ class LeafGreenReader:
         if len(raw80) < self.BOXMON_SIZE or not any(raw[:80]):
             return None
         try:
+            if not checksum_ok(raw):
+                raw = settled(raw) or raw
             sub = decrypt_substructs(raw)
             sid = parse_species(sub)
             if not (1 <= sid <= self._MAX_SPECIES):
@@ -778,7 +831,8 @@ class LeafGreenReader:
         try:
             n = min(self.client.read8(Addr.PARTY_COUNT), 6)
             raw = self.client.read_range(Addr.PARTY_DATA, 100 * n)
-            return [int.from_bytes(decrypt_substructs(raw[i * 100:(i + 1) * 100])["G"][4:8], "little") for i in range(n)]
+            mons = [bytes(raw[i * 100:(i + 1) * 100]) for i in range(n)]
+            return [int.from_bytes(decrypt_substructs(m if checksum_ok(m) else settled(m) or m)["G"][4:8], "little") for m in mons]
         except Exception:
             logger.warning("party exp read failed", exc_info=True)
             return []
@@ -861,6 +915,22 @@ class LeafGreenReader:
         """Grid coords of this map's objects with a graphicsId in gfx_ids that are still in place (their hide flag clear) — the whole map, on screen or not."""
         ids = set(gfx_ids)
         return [(x, y) for _l, g, x, y, flag in self.read_object_templates() if g in ids and not (flag and self.read_flag(flag))]
+
+    def read_boulder_tiles(self) -> list[tuple[int, int]]:
+        """Where this map's Strength boulders stand NOW: a loaded one at its live tile (it may have been pushed), the rest where the map places them."""
+        live, stride = {}, Addr.OBJECT_EVENT_STRIDE
+        try:
+            raw = self.client.read_range(Addr.OBJECT_EVENTS, Addr.OBJECT_EVENT_COUNT * stride)
+            here = tuple(self.read_current_map())
+            for i in range(Addr.OBJECT_EVENT_COUNT):
+                o = raw[i * stride:(i + 1) * stride]
+                if len(o) == stride and o[0] & 1 and o[Addr.OBJECT_GFX_OFFSET] == Addr.OBJ_GFX_BOULDER and (o[0x0A], o[0x09]) == here:       # mapGroup / mapNum: a neighbour map's are loaded too
+                    live[o[Addr.OBJECT_LOCALID_OFFSET]] = (int.from_bytes(o[0x10:0x12], "little", signed=True) - Addr.OBJECT_COORD_OFFSET,
+                                                           int.from_bytes(o[0x12:0x14], "little", signed=True) - Addr.OBJECT_COORD_OFFSET)
+        except Exception:
+            logger.warning("boulder read failed", exc_info=True)
+        placed = {lid: (x, y) for lid, g, x, y, flag in self.read_object_templates() if g == Addr.OBJ_GFX_BOULDER and not (flag and self.read_flag(flag))}
+        return sorted({**placed, **live}.values())
 
     def read_objects_by_gfx(self, gfx_ids) -> list[tuple[int, int]]:
         """Grid coords of loaded, active object events whose graphicsId is in gfx_ids (Cut trees / Rock Smash rocks / Strength boulders / item balls).

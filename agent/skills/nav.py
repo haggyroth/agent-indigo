@@ -19,6 +19,7 @@ console = Console()
 logger = logging.getLogger(__name__)
 
 
+SURF_TRIES = 3                 # crossings one walk may start
 CLEAR_TRIES = 8                # trees / rocks one walk may clear on its way (Kindle Road stacks three rocks in a row)
 APPROACH_ROUNDS = 3              # walks to the tiles beside a target, again while boulders are still being moved out of the way
 _ICE_MAPS = frozenset({(1, 110), (1, 111), (1, 112), (1, 113)})     # Four Island's Icefall Cave: slippery ice and thin ice that cracks
@@ -304,11 +305,11 @@ class NavMixin:
         return True
 
     def _blocker_battle(self, tx: int, ty: int) -> str:
-        """walk_to's answer when dealing with whoever stood in the only way to (tx, ty) started a battle."""
+        """walk_to's answer when a battle started on the way to (tx, ty): with whoever stood in the way, or with a trainer who saw us pass (which of the two cannot be told apart here)."""
         from game.constants import Addr
         at = tuple(self.reader.read_player_pos())
         if self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER:
-            return (f"A TRAINER battle started at {at}: they stand in the only way to ({tx},{ty}) (you can't flee it). Win it with use_move / switch_pokemon / use_item, "
+            return (f"A TRAINER battle started at {at}: they saw you or stood in the way to ({tx},{ty}) (you can't flee it). Win it with use_move / switch_pokemon / use_item, "
                     "then continue where you were going.")
         return f"A wild battle started while walking (at {at})."
 
@@ -339,7 +340,49 @@ class NavMixin:
         if w and h and not (0 <= tx < w and 0 <= ty < h):
             return (f"({tx},{ty}) is outside this map — valid tiles are x 0-{w - 1}, y 0-{h - 1}. "
                     "Use go_to / go_to_map to leave the map.")
-        return self._walk_to(tx, ty)
+        if (tx, ty) in self._balls_seen():                  # an item ball is solid: walk up to it, and say what takes it
+            if self._approach_adjacent(tx, ty):
+                x, y = self.reader.read_player_pos()
+                return f"Arrived at ({x},{y}), next to the item ball at ({tx},{ty}) — pick_up_items() collects it."
+            return self._with_reason(f"Stopped at {tuple(self.reader.read_player_pos())} while heading to ({tx},{ty}).", (tx, ty), solid=True)
+        door = self._doorway_that_works((tx, ty))
+        if door != (tx, ty):
+            return f"({tx},{ty}) is part of a doorway but does nothing; its working tile is ({door[0]},{door[1]}). {self._walk_to(*door)}"
+        return self._with_reason(self._walk_to(tx, ty), (tx, ty))
+
+    def _balls_seen(self) -> set:
+        try:
+            return {tuple(b) for b in self.reader.read_item_ball_tiles()}
+        except Exception:
+            return set()
+
+    def _with_reason(self, result: str, target: tuple, solid: bool = False) -> str:
+        """A walk that did not get there, with what is in the way (agent.obstacles) — a bare "Stopped at (10,6)" had the model walk round the same boulder until its budget ran out."""
+        if not result.startswith(("No walkable path", "Stopped at")):
+            return result
+        why = self._blocked_why(target, solid)
+        return result.replace("the target may be blocked or off this map.", "the way is blocked.") + f" Why: {why.text}." if why else result
+
+    def _blocked_why(self, target: tuple, solid: bool = False):
+        """agent.obstacles' answer for `target` from where we stand now, the people on screen included; None when the way looks open or the map cannot be read."""
+        from agent.obstacles import Survey
+        try:
+            self.tilemap.refresh()
+            return Survey(self.reader, self.tilemap, people=self._npc_tiles() - self._balls_seen()).why(target, solid=solid)
+        except Exception:
+            log_once("nav._blocked_why", "nav._blocked_why: could not work out what is in the way (ignored)")
+            return None
+
+    def _doorway_that_works(self, tile: tuple) -> tuple:
+        """`tile`, or the working tile of its doorway when `tile` is in the map's warp list but the game never warps from it."""
+        try:
+            warps = set(self.tilemap.read_warps())
+            if tile not in warps or self.tilemap.is_real_warp(*tile) or not any(self.tilemap.is_real_warp(*w) for w in warps):
+                return tile
+            return tuple(self._warp_exit_tile(tile))
+        except Exception:
+            log_once("nav._doorway", "nav._doorway_that_works: could not read the doorway (walking to the tile as given)")
+            return tile
 
     # Floors where every step must be exact (boulders pushed one tile, switches, card-key doors, spinners, ice): never run there.
     _NO_RUN_MAPS = frozenset({(1, 39), (1, 40), (1, 41), (1, 83), (1, 84), (1, 85), (1, 86), (1, 87)})        # Victory Road 1F-3F, Seafoam Islands 1F-B4F
@@ -386,7 +429,7 @@ class NavMixin:
         blocked: set[tuple[int, int]] = set()   # tiles a step failed to enter
         saw_path = False                        # ever found a route this call?
         npc_tried = False                       # already engaged a blocking NPC this call
-        surf_tried = False                      # already tried to start Surfing this call
+        surf_tried = 0                          # times Surf was started (or tried) this call: a way can cross water, land and water again (Five Isle Meadow, Berry Forest)
         surf_failed = ""                        # why, when it did not start: reported only if no other way (rock, boulder) is found either
         puzzle_tries = 0                        # card-key door / mansion switch uses this call
         cut_tries = 0                           # Cut trees opened this call
@@ -444,8 +487,11 @@ class NavMixin:
                 avoid = avoid.get(tuple(start_map), ())
             from knowledge.puzzle_tiles import PUZZLE_TILES as _PT
             on_puzzle_map = start_map in _PT       # barrier maps: a wall goal is really blocked
+            boulders = self._boulders_seen()       # a boulder ON the goal is not the goal: it has to be pushed off first (the solver below), never bumped
             def _passable(x, y):
                 if (x, y) == (tx, ty):
+                    if (tx, ty) in boulders:
+                        return False
                     # A goal wall that is NOT a door/warp is genuinely blocked (e.g. a closed barrier):
                     # report "no path" so the puzzle/NPC solvers can act, instead of bumping it forever.
                     return bool(grid[y][x]) or (tx, ty) in warps or not on_puzzle_map
@@ -475,10 +521,10 @@ class NavMixin:
             if path is None:
                 path = find_path((px, py), (tx, ty), (lambda x, y: _passable(x, y) and (x, y) not in slides) if slides else _passable,
                                  w, h, ledge=_ledge, edge_ok=edge_ok)     # arrow tiles and ice slide the player: avoid them while a way round exists
-            if path is None:
+            if path is None and (tx, ty) not in boulders:
                 # A hill: the way climbs stairs to raised ground and down again (Ruin Valley on Six Island). Only when the ground floor alone has no route.
                 path = self._level_path((px, py), (tx, ty), w, h, npcs | blocked | set(avoid) | slides, _ledge, edge_ok)
-            if path is None and (spin_dirs or ice):
+            if path is None and (spin_dirs or ice) and (tx, ty) not in boulders:
                 # No way round: the only route runs through the arrows (Rocket Hideout B3F) or across ice (Icefall Cave B1F). Plan with the slides simulated.
                 planned = find_path_spin((px, py), (tx, ty), _passable, w, h, spin_dirs, getattr(self.tilemap, "spin_stops", set)(), ice=ice)
                 if planned is not None:
@@ -497,8 +543,8 @@ class NavMixin:
                 # (one trainer stood in the corridor to the west edge); the NPC is dealt with below instead.
                 land_open = find_path((px, py), (tx, ty), lambda x, y: (x, y) == (tx, ty) or (grid[y][x] and (x, y) not in avoid), w, h,
                                       ledge=_ledge, edge_ok=edge_ok) is not None
-                if (not self._surfing() and not surf_tried and not self._surf_search and self._can_surf() and not land_open):
-                    surf_tried = True
+                if (not self._surfing() and surf_tried < SURF_TRIES and not self._surf_search and self._can_surf() and not land_open):
+                    surf_tried += 1
                     sg, _w, _h = self.tilemap.passable_grid(surf=True)
                     # the goal itself is allowed, as on land: a door sits on a wall tile (Selphy's house, across the water from the resort's shore)
                     route = find_path((px, py), (tx, ty), lambda x, y: sg[y][x] or (x, y) == (tx, ty), w, h) if sg is not None and self._has_water(grid, sg, w, h) else None
@@ -510,6 +556,9 @@ class NavMixin:
                             self._surf_prefer = None
                         if self._surfing():
                             continue
+                        if self.reader.detect_context() == GameContext.IN_BATTLE:      # met on the way to the shore: that is the news, not "no shore"
+                            return self._blocker_battle(tx, ty)
+                        surf_tried = SURF_TRIES           # it did not start: asking again from the same place changes nothing
                         # Surf did not start. The way may still be through a tree or a rock (Route 16's north road has water AND a Cut tree between): clear one only if that opens a route.
                         cr = self._cut_through((px, py), (tx, ty), grid, w, h, npcs, blocked, trees, rocks)
                         if cr == "cut":
@@ -525,7 +574,7 @@ class NavMixin:
                     if cr == "needs_cut":
                         return (f"No walkable path from ({px},{py}) to ({tx},{ty}) — a Cut tree blocks the only way and nobody "
                                 "in the party can Cut yet (HM01 + the Cascade Badge). Choose another target.")
-                npcs = npcs - trees - rocks             # neither a tree nor a rock is a talkable NPC: never "engage" it
+                npcs = npcs - trees - rocks - boulders  # none of them is a talkable NPC: never "engage" it
                 if puzzle_tries < 1 and not self._in_puzzle and self._solve_puzzle_tiles(
                         (px, py), (tx, ty), grid, w, h, npcs, blocked):
                     puzzle_tries += 1
@@ -639,12 +688,12 @@ class NavMixin:
         then the caller replans from the new boulder positions — the way the cave drivers work. True once a push was made (the player stands where the boulder was)."""
         from game.constants import Addr
         from knowledge.boulder_puzzle import Floor, solve
-        if not self._party_knows(70):                                        # Strength
+        if not (self._party_knows(70) and self._has_hm_badge("Strength")):
             return False
         boulders = {tuple(b) for b in self.reader.read_objects_by_gfx([Addr.OBJ_GFX_BOULDER]) if 0 <= b[0] < w and 0 <= b[1] < h}
         if not boulders:
             return False
-        solid = {tuple(n) for n in npcs if tuple(n) not in boulders}
+        solid = {tuple(n) for n in npcs if tuple(n) not in boulders} - {tuple(goal)}           # an object ON the goal (an item ball) is what we are going to, not what is in the way
         rows = ["".join("." if grid[y][x] else "#" for x in range(w)) for y in range(h)]
         floor = Floor(rows, solid=solid, warps=[t for t in warps if tuple(t) != tuple(goal)])
         key = (tuple(self.reader.read_current_map()), tuple(start), tuple(goal), frozenset(boulders), frozenset(solid))
@@ -1726,6 +1775,8 @@ class NavMixin:
                 if guidance:
                     return self._stop("stall", guidance)
                 here = MAP_NAMES.get(before, before)
+                if kind_step in ("warp", "cut", "surf"):                        # `arg` is the tile the walk was after: say what is in the way of it
+                    res = self._with_reason(res, tuple(arg))
                 return self._stop("blocked", f"Heading to {target_name}: stuck at {here} ({res}). "
                                              f"It may need something first (a cave/HM), or try again.")
         end_map = self.reader.read_current_map()
@@ -2007,7 +2058,11 @@ class NavMixin:
         self.tilemap.refresh()
         conns = {c["direction"] for c in self.tilemap.read_connections()}
         if direction not in conns:
-            return f"This map has no connection to the {direction} (edges: {', '.join(conns) or 'none'})."
+            msg = f"This map has no connection to the {direction} (edges: {', '.join(conns) or 'none'})."
+            if not conns:                              # a building or a cave: it is left by a door, not over an edge
+                from agent.exits import exit_line
+                msg += " " + exit_line(tuple(self.reader.read_current_map()), tuple(self.reader.read_player_pos()), self.tilemap)
+            return msg.strip()
         grid, w, h = self.tilemap.passable_grid(surf=self._surfing())
         if grid is None:
             return "Cannot read the map right now."

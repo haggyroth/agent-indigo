@@ -22,6 +22,7 @@ def test_quest_moltres_pushes_through_the_mt_ember_boulders(live):
                 break
             live.c._execute("use_move", json.dumps({"move": moves[turn % len(moves)]}))
         live.c._advance_to_control(tries=20)
+        live.boost_party()                                                       # a level-up that evolves the lead works its stats out afresh (400 HP → 148): one more trainer met on the way and every later fight was lost
 
     live.load("vermilion")
     live.league_ready(45)

@@ -513,5 +513,14 @@ class TilemapReader:
         """
         Compact one-line summary for the agent observation.
         Example: "N:floor S:wall W:water E:floor"
+        A way out is called one: "exit" is the direction to press on the arrow mat or staircase we stand on, "door" a door in that direction (both are walls to the collision map).
         """
-        return " ".join(f"{side}:{self.step_kind(x, y, side)}" for side in self._STEP)
+        doors = {w for w in self.read_warps() if self.is_real_warp(*w)} if self.ready else set()
+        press = self.warp_press(x, y) if (x, y) in doors else None
+
+        def kind(side):
+            dx, dy, button = self._STEP[side]
+            if button == press:
+                return "exit"
+            return "door" if (x + dx, y + dy) in doors else self.step_kind(x, y, side)
+        return " ".join(f"{side}:{kind(side)}" for side in self._STEP)

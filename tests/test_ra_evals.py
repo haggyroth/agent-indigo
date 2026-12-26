@@ -26,7 +26,7 @@ def test_the_journal_declares_the_fields_so_they_survive_a_reload(tmp_path):
 
 
 def _reader(flags=()):
-    return SimpleNamespace(read_flag=lambda n: n in flags, read_key_item_count=lambda: 0, read_pokedex=lambda: (0, 0), read_key_items=lambda: [],
+    return SimpleNamespace(read_flag=lambda n: n in flags, read_pokedex=lambda: (0, 0), read_key_items=lambda: [],
                            read_badges=lambda: (0, 0), read_dex_owned=lambda s: False, read_trainer_tower=lambda: [{"prize": False}] * 4)
 
 
@@ -48,7 +48,7 @@ def test_apply_progress_refreshes_the_count_every_tick_announces_unlocks_and_nev
     main._apply_progress(run, state, diff, _reader({0x829, 0x237, 0x238}), ltm)
     assert ltm.data["achievements"] > before
     assert events.recent("achievement"), "the new unlock was not announced"
-    broken = SimpleNamespace(read_flag=lambda n: 1 / 0, read_key_item_count=lambda: 1 / 0, read_pokedex=lambda: 1 / 0)
+    broken = SimpleNamespace(read_flag=lambda n: 1 / 0, read_key_items=lambda: 1 / 0, read_pokedex=lambda: 1 / 0)
     run.step_count = main.ACHIEVEMENT_EVERY
     kept = ltm.data["achievements"]
     try:

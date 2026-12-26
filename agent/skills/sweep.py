@@ -5,7 +5,6 @@ A driver, never an automatic one: the model asks for it. Travel, walking up to a
 from agent.skills.sweep_routes import SweepRoutesMixin
 from knowledge import sweeps
 from knowledge.ferry import side_of
-from game.constants import Addr
 from game.state import GameContext
 
 SWEEP_STEPS = 14               # targets handled per call: bounded, resumable
@@ -155,7 +154,7 @@ class SweepMixin(SweepRoutesMixin):
                     skipped.add(f)
                     self._sweep_goal = None
                     why = self._unreachable_why(x, y) if problem.startswith("couldn't reach") else ""
-                    notes.append(problem + why)
+                    notes.append(problem + (why or (self._passing_why(x, y) if problem.startswith("couldn't reach") else "")))
                     if why:
                         out_of_reach[f] = notes[-1]           # only a KNOWN cause is remembered (see the trainer case)
                 elif flag(f):
@@ -175,7 +174,7 @@ class SweepMixin(SweepRoutesMixin):
                     skipped.add(f)
                     self._sweep_goal = None
                     why = self._unreachable_why(x, y)
-                    notes.append(f"couldn't reach the trainer at ({x},{y}){why}")
+                    notes.append(f"couldn't reach the trainer at ({x},{y}){why or self._passing_why(x, y)}")
                     if why:
                         out_of_reach[f] = notes[-1]           # only a KNOWN cause is remembered: a plain miss may depend on where we stood (another floor, the wrong half of a split map)
                     continue
@@ -271,63 +270,18 @@ class SweepMixin(SweepRoutesMixin):
         return self.reader.detect_context() == GameContext.IN_BATTLE
 
     def _unreachable_why(self, x: int, y: int) -> str:
-        """A known cause for not reaching (x, y): ' (across water — …)' when only water lies between and Surf can't be used yet, the Dunsparce Tunnel before it is dug out, else ''."""
-        try:
-            from game.pathfinding import find_path
-            from knowledge.completion import NATIONAL_DEX_FLAG
-            if tuple(self.reader.read_current_map()) == DUNSPARCE_TUNNEL and not self.reader.read_flag(NATIONAL_DEX_FLAG):
-                return " (still in the rock — the tunnel is dug out once you have the National Pokédex: quest('national_dex'))"
-            rocks = self._behind_rocks(x, y)
-            if rocks:
-                return rocks
-            if self._can_surf():
-                return ""
-            sg, w, h = self.tilemap.passable_grid(surf=True)
-            if sg is None or not (0 <= x < w and 0 <= y < h):
-                return ""
-            px, py = self.reader.read_player_pos()
-            goal = {(x + dx, y + dy) for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0))}
-            msg = " (across water — Surf, which needs the Soul Badge; come back then)"
-            if any(0 <= gx < w and 0 <= gy < h and sg[gy][gx] and find_path((px, py), (gx, gy), lambda a, b: sg[b][a], w, h) for gx, gy in goal):
-                return msg
-            water = [[bool(sg[yy][xx]) and bool(getattr(self.tilemap.read_tile(xx, yy), "is_water", False)) for xx in range(w)] for yy in range(h)]
-            if _island(goal, self.tilemap.passable_grid()[0], water, w, h):
-                return msg                                                # a little patch of land ringed by water (Route 12's TM48): only Surf lands there
-        except Exception:
-            pass
-        return ""
+        """A known cause for not reaching (x, y) that only a new move, badge or story step changes — ' (a Rock Smash rock at … — that needs …)', the Dunsparce Tunnel before it is dug out —
+        else ''. The sweep remembers these and does not walk there again until one of them changes."""
+        from knowledge.completion import NATIONAL_DEX_FLAG
+        if tuple(self.reader.read_current_map()) == DUNSPARCE_TUNNEL and not self.reader.read_flag(NATIONAL_DEX_FLAG):
+            return " (still in the rock — the tunnel is dug out once you have the National Pokédex: quest('national_dex'))"
+        why = self._blocked_why((x, y), solid=True)
+        return f" ({why.text})" if why and why.lasting else ""
 
-    def _behind_rocks(self, x: int, y: int) -> str:
-        """' (behind Rock Smash rocks — …)' when the party cannot smash and the only ways to (x, y) lead over this map's rocks and boulders (Kindle Road's Ether and Carbos, Mt. Ember's Fire Stone), else ''."""
-        if self._party_knows(249) and self._has_hm_badge("Rock Smash"):
-            return ""
-        rocks = set(self.reader.read_map_objects_by_gfx([Addr.OBJ_GFX_ROCK_SMASH]))
-        if not rocks:
-            return ""
-        blocks = rocks | set(self.reader.read_map_objects_by_gfx([Addr.OBJ_GFX_BOULDER]))
-        grid, w, h = self.tilemap.passable_grid(surf=self._can_surf())
-        if grid is None or not (0 <= x < w and 0 <= y < h):
-            return ""
-        px, py = self.reader.read_player_pos()
-        goal = {(x + dx, y + dy) for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0))}
-
-        def reachable(shut: set) -> bool:
-            seen, todo = {(px, py)}, [(px, py)]
-            while todo:
-                cx, cy = todo.pop()
-                if (cx, cy) in goal:
-                    return True
-                for nxt in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
-                    nx, ny = nxt
-                    if nxt not in seen and nxt not in shut and 0 <= nx < w and 0 <= ny < h and grid[ny][nx]:
-                        seen.add(nxt)
-                        todo.append(nxt)
-            return False
-
-        if reachable(blocks) or not reachable(set()):
-            return ""
-        return (" (behind Rock Smash rocks, and nobody in the party can break them — HM06 is from the man in Kindle Road's Ember Spa: quest('rock_smash') if you don't have it, "
-                "then teach_move('HM06') and sweep again)")
+    def _passing_why(self, x: int, y: int) -> str:
+        """The cause that may be gone on the next try (someone in the way, the wrong part of the map): said, not remembered."""
+        why = self._blocked_why((x, y), solid=True)
+        return f" ({why.text})" if why else ""
 
     def _pocket_node(self, mp: tuple, tx: int, ty: int) -> tuple:
         """The region node of a target tile (bank, id, region) — of a tile beside it when the target itself is solid and carries none (Route 10's buried Super Potion, an item ball)."""
@@ -426,25 +380,3 @@ class SweepMixin(SweepRoutesMixin):
             parts.append(f"Call {call} again to continue.")
         note = sweeps.missable_note(area, prog, self.reader.read_flag)
         return " ".join(parts) + (("\n" + note) if note else "")
-
-
-def _island(starts, land, sea, w: int, h: int, limit: int = 60) -> bool:
-    """Do the land tiles next to a target form a small patch (< `limit` tiles) that touches water — an island only Surf reaches? (pure)"""
-    if land is None:
-        return False
-    seen, todo, wet = set(), [p for p in starts if 0 <= p[0] < w and 0 <= p[1] < h and land[p[1]][p[0]]], False
-    while todo:
-        x, y = todo.pop()
-        if (x, y) in seen:
-            continue
-        seen.add((x, y))
-        if len(seen) >= limit:
-            return False
-        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
-            if not (0 <= nx < w and 0 <= ny < h):
-                continue
-            if land[ny][nx]:
-                todo.append((nx, ny))
-            elif sea[ny][nx]:
-                wet = True
-    return bool(seen) and wet

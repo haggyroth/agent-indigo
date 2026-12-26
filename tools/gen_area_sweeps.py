@@ -15,6 +15,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(__file__))
+from gen_item_names import display      # noqa: E402
+
 PF_DEFAULT = os.path.expanduser("~/Projects/pokefirered")
 
 # area name -> folder names (exact) or regexes (r"..." prefix means a regex over the folder name). The Sevii Islands are in (#360).
@@ -127,7 +130,7 @@ def hidden_table(pf: str) -> dict:
             continue
         for b in json.load(open(mj)).get("bg_events", []):
             if b.get("type") == "hidden_item" and b.get("flag") in flags:
-                item = "Coins" if b["item"] == "ITEM_NONE" else b["item"].removeprefix("ITEM_").replace("_", " ").title()
+                item = "Coins" if b["item"] == "ITEM_NONE" else display(b["item"].removeprefix("ITEM_").replace("_", " ")).replace("Poke Ball", "Poké Ball")
                 out.setdefault(gn[folder], []).append((flags[b["flag"]], b["x"], b["y"], item, bool(b.get("underfoot")), b["flag"] in renewable))
     return out
 

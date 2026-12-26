@@ -18,6 +18,7 @@ from memory.long_term import LongTermMemory
 from memory.battle_journal import BattleJournal, BattleRecord
 from knowledge.system_prompt import build_system_prompt
 from knowledge.navigation import MAP_NAMES
+from knowledge.shopping import item_label
 from knowledge.leafgreen_data import BADGE_BIT_MILESTONE, GYMS
 from game.constants import Addr
 from agent.observation import build_observation
@@ -442,7 +443,7 @@ class _RunState:
     battle_was_active: bool = False
     current_enemy: str = ""
     battle_is_trainer: bool = False
-    prev_key_items: Optional[int] = None
+    prev_key_items: Optional[list] = None
     prev_dex_owned: Optional[int] = None
     rematch_sig: Optional[tuple] = None    # the VS Seeker rematch line as last shown (agent.observation._rematch_line)
     sweep_sig: Optional[tuple] = None      # the area-progress line as last shown (agent.observation._sweep_line)
@@ -556,10 +557,11 @@ def _apply_progress(run: _RunState, state: GameState, diff: StateDiff,
                     if gym:
                         ltm.add_badge(gym["leader"])
 
-    # A key item was obtained (bag key-items pocket count increased).
-    key_items = reader.read_key_item_count()
-    if run.prev_key_items is not None and key_items > run.prev_key_items:
-        events.emit("key_item", f"key item obtained (bag now holds {key_items})")
+    # A key item was obtained (one the Key Items pocket did not hold at the last tick).
+    key_items = list(reader.read_key_items())
+    new = [i for i in key_items if i not in run.prev_key_items] if run.prev_key_items is not None else []
+    if new:
+        events.emit("key_item", f"key item obtained: {', '.join(item_label(i) for i in new)} (bag now holds {len(key_items)})")
     run.prev_key_items = key_items
     try:
         run.prev_dex_owned = reader.read_pokedex()[0]       # absorbs dex gains from evolutions; catches book theirs in _record_battle

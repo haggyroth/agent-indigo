@@ -37,20 +37,17 @@ class OverworldMixin:
         """A completionist run wants every hidden item, not only the worthwhile ones (knowledge.run_modes)."""
         return getattr(self, "run_mode", None) == COMPLETIONIST
 
-    def _bag_and_keys(self) -> tuple[dict, int]:
-        return self.reader.read_bag(), self.reader.read_key_item_count()
-
     def _pick_ball(self, bx: int, by: int, hidden: bool = False, flag: int | None = None) -> tuple[str, str]:
         """Walk next to the item ball at (bx, by), face it, press A and clear the 'found ITEM!' text. Returns (what was
-        picked up, "") or ("", why not). Confirmed by the bag / key-item total rising, the ball vanishing, or `flag` being set (a pile of coins puts nothing in the Bag)."""
+        picked up, "") or ("", why not). Confirmed by the player owning more than before (any pocket), the ball vanishing, or `flag` being set (a pile of coins puts nothing in the Bag)."""
         if self.reader.read_flag(FLAG_SYS_ON_CYCLING_ROAD):              # the bike rolls downhill unless B is held: brake for the walk, the turn and the A
             with self.mgba.holding("B"):
                 self._walk_to(bx, by - 1)                              # a braked bike always faces downhill (every press moves): only the tile ABOVE faces the item
                 return self._pick_ball_here(bx, by, hidden, flag)
         return self._pick_ball_here(bx, by, hidden, flag)
 
-    def _press_item(self, bx: int, by: int, hidden: bool, flag: int | None, before_bag: dict, before_keys: int, tries: int = 6) -> bool:
-        """Standing next to (bx, by): face it and press A until the Bag, the key items, `flag` or the ball says it was picked up."""
+    def _press_item(self, bx: int, by: int, hidden: bool, flag: int | None, before: dict, tries: int = 6) -> bool:
+        """Standing next to (bx, by): face it and press A until the inventory (every pocket), `flag` or the ball says it was picked up."""
         for _ in range(tries):
             px, py = self.reader.read_player_pos()
             face = self._facing_dir(px, py, bx, by)
@@ -64,8 +61,7 @@ class OverworldMixin:
             self.mgba.tap("A")               # pick up
             self.mgba.tick(15)
             self._advance_to_control()       # advance "found ITEM!" text to control
-            after_bag, after_keys = self._bag_and_keys()
-            if after_keys > before_keys or sum(after_bag.values()) > sum(before_bag.values()) or (flag is not None and self.reader.read_flag(flag)) \
+            if sum(self.reader.read_inventory().values()) > sum(before.values()) or (flag is not None and self.reader.read_flag(flag)) \
                     or (not hidden and (bx, by) not in self.reader.read_item_ball_tiles()):        # a hidden item has no ball to vanish: only the bag proves it
                 return True
         return False
@@ -74,8 +70,8 @@ class OverworldMixin:
         from knowledge.shopping import item_label
         if not self._approach_adjacent(bx, by):
             return "", f"couldn't reach the item at ({bx},{by})"
-        before_bag, before_keys = self._bag_and_keys()
-        picked = self._press_item(bx, by, hidden, flag, before_bag, before_keys)
+        before = self.reader.read_inventory()                        # every pocket: a TM, a berry or a key item is a find like any other
+        picked = self._press_item(bx, by, hidden, flag, before)
         # A buried item only answers to someone standing at ITS height (Sevault Canyon's Rawst Berry lies at the edge of a raised step: from the ground below, A does nothing), so try the other sides.
         for side in ((bx - 1, by), (bx + 1, by), (bx, by + 1), (bx, by - 1)) if hidden and not picked else ():
             if tuple(self.reader.read_player_pos()) == side:
@@ -83,42 +79,47 @@ class OverworldMixin:
             self._walk_to(*side)
             if self.reader.detect_context() != GameContext.OVERWORLD:
                 break
-            if tuple(self.reader.read_player_pos()) == side and self._press_item(bx, by, hidden, flag, before_bag, before_keys, tries=2):
+            if tuple(self.reader.read_player_pos()) == side and self._press_item(bx, by, hidden, flag, before, tries=2):
                 picked = True
                 break
         if not picked:
             return "", f"the item at ({bx},{by}) didn't respond"
-        after_bag, after_keys = self._bag_and_keys()
-        new = [item_label(iid) for iid, q in after_bag.items() if q > before_bag.get(iid, 0)]
-        if after_keys > before_keys:
-            new.append("a key item")
+        new = [item_label(iid) + (f" ×{q - before.get(iid, 0)}" if q - before.get(iid, 0) > 1 else "")
+               for iid, q in self.reader.read_inventory().items() if q > before.get(iid, 0)]
         return (", ".join(new) if new else "an item"), ""
 
     def _pick_up_items(self) -> str:
         """Collect every item ball currently visible on this map. For each, walks up
         next to it, faces it, presses A, and advances the 'found ITEM!' text — the
         deterministic version of what the model would otherwise fumble. Confirms each
-        pickup by the bag/key-item total rising (or the ball vanishing). Item balls
-        are surfaced in the observation so the model knows to call this."""
+        pickup by the inventory growing (or the ball vanishing). A ball it cannot reach is left with
+        the reason and the others are still collected. Item balls are surfaced in the
+        observation so the model knows to call this."""
         from game.state import GameContext
         if self.reader.detect_context() != GameContext.OVERWORLD:
             return "Can only pick up items while walking around (not in a menu/battle)."
         got: list[str] = []
+        missed: dict[tuple, str] = {}
         for _ in range(8):                       # bounded: at most 8 balls per call
-            balls = self.reader.read_item_ball_tiles()
+            balls = [b for b in self.reader.read_item_ball_tiles() if tuple(b) not in missed]
             if not balls:
                 break
             px, py = self.reader.read_player_pos()
             bx, by = min(balls, key=lambda t: abs(t[0] - px) + abs(t[1] - py))
             names, problem = self._pick_ball(bx, by)
+            if problem and self.reader.detect_context() != GameContext.OVERWORLD:
+                return self._pickup_result(got, problem)             # a battle or a dialog stopped the walk: that comes first
             if problem:
-                return self._pickup_result(got, problem)
+                why = self._blocked_why((bx, by), solid=True) if problem.startswith("couldn't reach") else None
+                missed[(bx, by)] = problem + (f": {why.text}" if why else "")
+                continue
             got.append(names)
+        left = list(missed.values())
         if self._completion_run():
             found, problems = self._pick_every_hidden_here()
-            return self._pickup_result(got + found, "; ".join(problems), every_hidden=True)
+            return self._pickup_result(got + found, "; ".join(left + problems), every_hidden=True)
         got += self._pick_hidden_here()
-        return self._pickup_result(got)
+        return self._pickup_result(got, "; ".join(left))
 
     def _pick_hidden_here(self, limit: int = 6) -> list[str]:
         """The worthwhile hidden items (knowledge.hidden_items) this map is known to hold: walk next to the tile, face it, press A. A tile that gives nothing is remembered
@@ -200,7 +201,7 @@ class OverworldMixin:
             return ("No item balls or hidden items left on this map." if every_hidden
                     else "No item balls visible here (and no worthwhile hidden items known on this map).")
         head = f"Picked up {len(got)} item(s): {'; '.join(got)}."
-        return head + (f" Stopped: {problem}." if problem else "")
+        return head + (f" Not picked up: {problem}." if problem else "")
 
     # Nurse Joy stands at (7,2) in the shared Pokémon Center interior, behind the
     # counter at (7,3). The player stands one tile below the counter, at (7,4), and

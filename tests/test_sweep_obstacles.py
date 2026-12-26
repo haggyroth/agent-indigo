@@ -5,7 +5,7 @@ import pytest
 
 pytest.importorskip("openai")
 from agent.lm_studio_client import AgentClient  # noqa: E402
-from agent.skills.sweep import _island  # noqa: E402
+from agent.obstacles import Survey, island  # noqa: E402
 from game.constants import Addr  # noqa: E402
 from game.memory_reader import LeafGreenReader  # noqa: E402
 from tests.test_sweep_driver import Game, _client  # noqa: E402
@@ -39,9 +39,9 @@ def test_an_island_is_a_small_patch_of_land_ringed_by_water():
     land = [[False] * W for _ in range(H)]
     for x, y in ((4, 4), (5, 4), (4, 5)):
         land[y][x] = True
-    assert _island({(4, 4)}, land, sea, W, H)
+    assert island({(4, 4)}, land, sea, W, H)
     big = [[True] * W for _ in range(H)]                                       # the mainland: no
-    assert not _island({(4, 4)}, big, sea, W, H, limit=20)
+    assert not island({(4, 4)}, big, sea, W, H, limit=20)
 
 
 def test_a_wandering_trainer_is_followed_to_where_it_stands_now():
@@ -228,22 +228,23 @@ def test_a_sweep_resumed_inside_the_cave_keeps_climbing():
     assert climbed == [(13, 6, (1, 97))] and "battle started" in out
 
 
-def _rock_client(rocks, knows=False):
-    c = AgentClient.__new__(AgentClient)
+def _rock_survey(rocks, knows=False):
     grid = [[True] * 7 if y == 1 else [False] * 7 for y in range(3)]                     # one corridor, the item at its east end
-    c.reader = SimpleNamespace(read_player_pos=lambda: (0, 1),
-                               read_map_objects_by_gfx=lambda ids: rocks if Addr.OBJ_GFX_ROCK_SMASH in ids else [])
-    c.tilemap = SimpleNamespace(passable_grid=lambda surf=False: (grid, 7, 3))
-    c._party_knows = lambda move: knows
-    c._has_hm_badge = lambda label: True
-    c._can_surf = lambda: False
-    return c
+    reader = SimpleNamespace(read_player_pos=lambda: (0, 1), read_current_map=lambda: (3, 45), read_objects_by_gfx=lambda ids: [], read_boulder_tiles=lambda: [],
+                             read_map_objects_by_gfx=lambda ids: rocks if Addr.OBJ_GFX_ROCK_SMASH in ids else [],
+                             read_party=lambda: [SimpleNamespace(move_ids=[249] if knows else [33])], read_badges=lambda: (8, 0xFF))
+    return Survey(reader, SimpleNamespace(passable_grid=lambda surf=False: (grid, 7, 3)))
 
 
 def test_an_item_behind_a_rock_nobody_can_smash_says_so():
-    assert "Rock Smash" in _rock_client([(3, 1)])._behind_rocks(6, 1)
+    why = _rock_survey([(3, 1)]).why((6, 1), solid=True)
+    assert "Rock Smash rock at (3,1)" in why.text and "quest('rock_smash')" in why.text and why.lasting
 
 
-@pytest.mark.parametrize("rocks,knows", [([(3, 1)], True), ([], False), ([(3, 0)], False)])
-def test_no_rock_cause_when_it_can_be_smashed_or_is_not_in_the_way(rocks, knows):
-    assert _rock_client(rocks, knows)._behind_rocks(6, 1) == ""
+def test_a_rock_the_party_can_smash_is_not_a_lasting_cause():
+    assert not _rock_survey([(3, 1)], knows=True).why((6, 1), solid=True).lasting
+
+
+@pytest.mark.parametrize("rocks", [[], [(3, 0)]])
+def test_no_rock_cause_when_none_is_in_the_way(rocks):
+    assert _rock_survey(rocks).why((6, 1), solid=True) is None
