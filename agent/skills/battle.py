@@ -43,6 +43,16 @@ class BattleMixin:
             return True
         return self.mgba.read8(Addr.BATTLE_OUTCOME) != 0
 
+    def _battle_ended_first(self, instead_of: str) -> str:
+        """'' while the battle is on. Else the answer to an action that came too late: a move that goes on by itself (Rollout) can win the battle while the menu is being opened,
+        and the call then blamed the menu ("Couldn't select Raichu") — after pressing its way across the field."""
+        from agent.events import battle_outcome_label
+        from game.constants import Addr
+        if not self._battle_truly_over():
+            return ""
+        how = battle_outcome_label(self.mgba.read8(Addr.BATTLE_OUTCOME))
+        return f"{instead_of}: the battle ended first ({how}). {self._after_battle() or 'You are back on the field.'}"
+
     def _use_move(self, name: str, guard: bool = False) -> str:
         """Use a move (see _use_move_inner), then let the event stream notice what the turn did (a KO, a level-up,
         a faint, the battle ending) — grind/go_to play hundreds of these inside one tool call."""
@@ -982,7 +992,7 @@ class BattleMixin:
                 if forced_party_screen(self.mgba, self.reader):
                     return ("Your Pokémon fainted before you could throw — the game is forcing a replacement. Call "
                             f"switch_pokemon('<name or slot>') first, then catch() again. Healthy: {_healthy_roster(self.reader)}.")
-                return "Couldn't open the Bag in battle — try catch again."
+                return self._battle_ended_first("No ball was thrown") or "Couldn't open the Bag in battle — try catch again."
             self._wait_idle()
             self.mgba.tick(12)
             # Switch to the Poké Balls pocket (Right cycles Items→Key Items→Balls).
@@ -1225,14 +1235,13 @@ class BattleMixin:
         the same looped write-cursor+A method _open_battle_bag uses for BAG. Confirms
         via the callback leaving CB2_BATTLE (the party screen has its own callback)."""
         from game.constants import Addr
-        from game.state import GameContext
         opened = False
         for _ in range(30):
+            if self._battle_truly_over():
+                return False                      # battle ended out from under us: the screen that comes up next is the field, not the party
             if self.mgba.read32(Addr.GMAIN_CALLBACK2) != Addr.CB2_BATTLE:
                 opened = True
                 break                             # the party screen is coming up
-            if self.reader.detect_context() == GameContext.OVERWORLD:
-                return False                      # battle ended out from under us
             self._wait_idle()
             if self.mgba.read32(Addr.BATTLE_CTRL_FUNC) == Addr.CTRL_CHOOSE_MOVE:
                 self._battle_press("B")           # back out of the move menu; never attack
@@ -1491,7 +1500,7 @@ class BattleMixin:
                 self._decline_shift_prompt()
                 return "Couldn't open the free-switch party screen — the trainer's Pokémon comes out; use_move to carry on."
         elif not forced and not self._open_party_menu():
-            return "Couldn't open the party menu — try switch_pokemon again."
+            return self._battle_ended_first("No switch was made") or "Couldn't open the party menu — try switch_pokemon again."
         self._wait_idle()
         self.mgba.tick(30)                        # let the party screen settle
         # The in-battle party screen lists mons in BATTLE order: once it has finished loading,
@@ -1520,7 +1529,7 @@ class BattleMixin:
                 break
         if not landed:
             self._exit_battle_menus()
-            return f"Couldn't select {mon.species_name} in the party menu — try again."
+            return self._battle_ended_first("No switch was made") or f"Couldn't select {mon.species_name} in the party menu — try again."
         # Select the slot → SHIFT (default) → confirm. Self-verifying: press A until the
         # active battler's species becomes the target's (the send-out animation takes a
         # few frames), or bail out cleanly.
@@ -1617,7 +1626,8 @@ class BattleMixin:
         if iid in PP_ITEMS and mon0 is not None and not any(move_deficits(mon0)):
             return f"{mon0.species_name or 'Your active Pokémon'} has full PP on every move — the {ITEM_NAMES.get(iid, item)} would do nothing."
         if not self._open_battle_bag():
-            return self._item_needs_replacement() or "Couldn't open the Bag in battle — try use_item again."
+            return (self._item_needs_replacement() or self._battle_ended_first("No item was used")
+                    or "Couldn't open the Bag in battle — try use_item again.")
         self._wait_idle()
         self.mgba.tick(12)
         SD = Addr.BAG_MENU_STATE

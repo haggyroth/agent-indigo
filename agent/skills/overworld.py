@@ -4,6 +4,7 @@ battles, and pick up item balls. See agent.lm_studio_client.AgentClient
 
 from agent.skills.base import log_once
 from agent.skills.nav import FLAG_SYS_ON_CYCLING_ROAD
+from game.constants import Addr
 from game.memory_reader import active_slot
 from game.state import GameContext
 from knowledge import sweeps
@@ -67,10 +68,25 @@ class OverworldMixin:
                 return True
         return False
 
+    def _stopped_by(self, item: tuple) -> str:
+        """What cut the walk to `item` short when it was not the way ('' on the free field): a battle was reported as "couldn't reach the item"."""
+        ctx = self.reader.detect_context()
+        if ctx == GameContext.OVERWORLD:
+            return ""
+        if ctx != GameContext.IN_BATTLE:
+            return f"a dialogue or a scene started before you got to the item at ({item[0]},{item[1]})"
+        kind = "TRAINER" if self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER else "wild"
+        return f"a {kind} battle started before you got to the item at ({item[0]},{item[1]})"
+
+    def _with_why(self, problem: str, item: tuple) -> str:
+        """An item that could not be reached, with what is in the way when that is known (agent.obstacles)."""
+        why = self._blocked_why(item, solid=True) if problem.startswith("couldn't reach") else None
+        return problem + (f": {why.text}" if why else "")
+
     def _pick_ball_here(self, bx: int, by: int, hidden: bool, flag: int | None) -> tuple[str, str]:
         from knowledge.shopping import item_label
         if not self._approach_adjacent(bx, by):
-            return "", f"couldn't reach the item at ({bx},{by})"
+            return "", self._stopped_by((bx, by)) or f"couldn't reach the item at ({bx},{by})"
         before = self.reader.read_inventory()                        # every pocket: a TM, a berry or a key item is a find like any other
         picked = self._press_item(bx, by, hidden, flag, before)
         # A buried item only answers to someone standing at ITS height (Sevault Canyon's Rawst Berry lies at the edge of a raised step: from the ground below, A does nothing), so try the other sides.
@@ -84,6 +100,8 @@ class OverworldMixin:
                 picked = True
                 break
         if not picked:
+            if self.reader.detect_context() == GameContext.IN_BATTLE:         # only a battle: beside the item, an open text box is the item's own answer (a full Bag)
+                return "", self._stopped_by((bx, by))
             return "", f"the item at ({bx},{by}) didn't respond"
         new = [item_label(iid) + (f" ×{q - before.get(iid, 0)}" if q - before.get(iid, 0) > 1 else "")
                for iid, q in self.reader.read_inventory().items() if q > before.get(iid, 0)]
@@ -109,10 +127,9 @@ class OverworldMixin:
             bx, by = min(balls, key=lambda t: abs(t[0] - px) + abs(t[1] - py))
             names, problem = self._pick_ball(bx, by)
             if problem and self.reader.detect_context() != GameContext.OVERWORLD:
-                return self._pickup_result(got, problem)             # a battle or a dialog stopped the walk: that comes first
+                return self._pickup_result(got, f"{problem} — deal with that, then call pick_up_items() again")      # what stopped the walk comes first
             if problem:
-                why = self._blocked_why((bx, by), solid=True) if problem.startswith("couldn't reach") else None
-                missed[(bx, by)] = problem + (f": {why.text}" if why else "")
+                missed[(bx, by)] = self._with_why(problem, (bx, by))
                 continue
             got.append(names)
         left = list(missed.values())
@@ -120,6 +137,8 @@ class OverworldMixin:
             found, problems = self._pick_every_hidden_here()
             return self._pickup_result(got + found, "; ".join(left + problems), every_hidden=True)
         got += self._pick_hidden_here()
+        if self.reader.detect_context() == GameContext.IN_BATTLE:
+            left.append("a battle started on the way to a hidden item — play it, then call pick_up_items() again")
         return self._pickup_result(got, "; ".join(left))
 
     def _pick_hidden_here(self, limit: int = 6) -> list[str]:
@@ -131,8 +150,10 @@ class OverworldMixin:
         got: list[str] = []
         for name, x, y in hidden_on(cur, set(taken))[:limit]:
             names, problem = self._pick_ball(x, y, hidden=True)
+            if problem and self.reader.detect_context() != GameContext.OVERWORLD:
+                break                                            # a battle or a scene: it is still there for a later call
             if problem.startswith("couldn't reach"):
-                continue                                         # blocked (a trainer, a battle): try again on a later call, don't write it off
+                continue                                         # blocked: try again on a later call, don't write it off
             taken.append(f"{cur[0]}/{cur[1]}/{x}/{y}")           # collected, or the tile gave nothing: either way it is done
             if not problem:
                 got.append(f"{names} (hidden)")
@@ -153,8 +174,10 @@ class OverworldMixin:
             flag, x, y, item, under = min(left, key=lambda r: abs(r[1] - px) + abs(r[2] - py))
             tried.add(flag)
             names, problem = self._take_hidden(flag, x, y, item, under)
-            if problem:
-                problems.append(problem)
+            if problem and self.reader.detect_context() != GameContext.OVERWORLD:
+                problems.append(f"{problem} — deal with that, then call pick_up_items() again")
+            elif problem:
+                problems.append(self._with_why(problem, (x, y)))
             else:
                 got.append(f"{names} (hidden)")
         return got, problems
@@ -176,7 +199,7 @@ class OverworldMixin:
         if tuple(self.reader.read_player_pos()) != (x, y):
             self._walk_to(x, y)
         if tuple(self.reader.read_player_pos()) != (x, y):
-            return "", f"couldn't reach the item at ({x},{y})"
+            return "", self._stopped_by((x, y)) or f"couldn't reach the item at ({x},{y})"
         res = self._menus.open_menu("Bag")
         if "Bag screen open" not in res:
             return "", f"couldn't open the Bag for the Itemfinder ({res})"

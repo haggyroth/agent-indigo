@@ -36,7 +36,9 @@ MAP_KIND: dict[tuple[int, int], str] = {
 # Dynamic blockers the tiles can't show (HM obstacles, card-key/switch doors, boulders)
 # are not modelled: route_to falls back to the coarse (region-blind) graph when the strict
 # region graph finds no route, and the runtime learns failed edges (nav._go_to).
+import re  # noqa: E402
 from collections import deque  # noqa: E402
+from functools import cache  # noqa: E402
 
 from knowledge.map_regions import BLOCKER_LINKS, CONN_LINKS, LEDGE_LINKS, REGION_GRIDS, SURF_LINKS, WARP_ARRIVAL  # noqa: E402
 
@@ -114,6 +116,41 @@ def node_for(bank: int, id: int, x: int | None = None, y: int | None = None):
         if tag is not None:
             return (bank, id, tag)
     return (bank, id)
+
+
+_SIDES = {"E": "east part", "W": "west part"}
+
+
+@cache
+def _middle_of(mp: tuple, tag: str) -> tuple[int, int] | None:
+    """The tile of region `tag` nearest to the region's own centre: a place inside it to point at."""
+    tiles = [(x, y) for y, row in enumerate(REGION_GRIDS.get(mp, ())) for x, c in enumerate(row) if c == tag]
+    if not tiles:
+        return None
+    cx, cy = sum(x for x, _ in tiles) / len(tiles), sum(y for _, y in tiles) / len(tiles)
+    return min(tiles, key=lambda t: (abs(t[0] - cx) + abs(t[1] - cy), t))
+
+
+def part_name(mp: tuple, tag=None) -> str:
+    """What to call one part of a split map: 'Route 20 (east part)', 'Route 4 (the part around (60,8))'. The region tags are ours and mean nothing to a reader. No tag: the map."""
+    from knowledge.places import place_name
+    mp = tuple(mp)[:2]
+    if tag is None:
+        return place_name(mp)
+    at = _middle_of(mp, str(tag))
+    where = _SIDES.get(str(tag)) or (f"the part around ({at[0]},{at[1]})" if at else "")
+    return place_name(mp) + (f" ({where})" if where else "")
+
+
+def find_part(text: str) -> tuple | None:
+    """part_name back to (bank, id, tag); None when `text` does not name a part of a split map."""
+    from knowledge.places import find_place
+    m = re.fullmatch(r"(.+?) \((?:(east|west) part|the part around \((\d+), ?(\d+)\))\)", str(text).strip(), re.I)
+    mp = find_place(m.group(1)) if m else None
+    if mp is None or tuple(mp) not in REGION_GRIDS:
+        return None
+    tag = m.group(2)[0].upper() if m.group(2) else region_at(tuple(mp), int(m.group(3)), int(m.group(4)))
+    return (*mp, tag) if tag is not None else None
 
 
 def _nodes_of(mp: tuple, tag, departing: bool = False):

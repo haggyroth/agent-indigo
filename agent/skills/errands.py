@@ -15,6 +15,7 @@ quest('fly'): the woman in the Route 16 house (25,0), at (4,2), just gives HM02 
 on the east end: cut the tree at (41,11), take the upper gatehouse (27,6)→(20,6) and walk west (the sleeping Snorlax at (31,13) blocks only the lower road to Route
 17, so no Poké Flute is needed). go_to plans this with the region graph's Cut-tree links (#293)."""
 from game.state import GameContext
+from knowledge.places import place_name
 
 CELADON_MANSION_1F = (10, 7)
 FLAG_GOT_TEA = 0x2A6
@@ -97,6 +98,7 @@ class ErrandsMixin:
         None = the gift is in the bag; else the message to return."""
         by_model = bool(gift) and self._gift_nick_wanted()
         owned = self._owned_count() if by_model else 0
+        shown = place_name(dest_map) if dest.startswith("map:") else dest
         for _ in range(10):
             if tuple(self.reader.read_current_map()) == dest_map:
                 break
@@ -106,9 +108,9 @@ class ErrandsMixin:
             if self.reader.detect_context() == GameContext.IN_BATTLE:
                 return out
             if "Can't get to" in out or "No route" in out or "Blocked" in out or "gated" in out or "no walking route" in out:
-                return f"Can't reach {dest}: {out}"
+                return f"Can't reach {shown}: {out}"
         if tuple(self.reader.read_current_map()) != dest_map:
-            return f"Didn't reach {dest} yet — call {call} again to continue (it resumes)."
+            return f"Didn't reach {shown} yet — call {call} again to continue (it resumes)."
         for attempt in range(3):                     # a wandering NPC can step aside while we walk up: look again, and talk to where they are now
             if not self._talk_to(spots, open_only=True):      # open it only: the loop below answers each box, so none is A-mashed
                 if (b := self._quest_battle(call, who)):
