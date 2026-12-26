@@ -11,6 +11,7 @@ import re
 
 from game.constants import Addr
 from game.state import GameContext, can_battle
+from knowledge.places import place_name
 
 STORAGE_CB2 = Addr.STORAGE_CB2           # gMain.callback2 while the storage screen is up
 AREA_ADDR, POS_ADDR = Addr.STORAGE_CURSOR_AREA, Addr.STORAGE_CURSOR_POS
@@ -95,7 +96,7 @@ class PCMixin:
         """What the screen is, for an error message (a watched run's PC failed six times and nothing said why)."""
         try:
             return (f"callback {self.mgba.read32(Addr.GMAIN_CALLBACK2):#x}, context {self.reader.detect_context().name}, menu cursor {self._mcur()}, "
-                    f"at {tuple(self.reader.read_player_pos())} on map {tuple(self.reader.read_current_map())}")
+                    f"at {tuple(self.reader.read_player_pos())} in {place_name(self.reader.read_current_map())}")
         except Exception:
             return "screen unreadable"
 

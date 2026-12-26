@@ -33,7 +33,7 @@ The loop is the same code the eval harness uses (`run_episode(goal=…)`), so sc
 
 ### Context detection
 
-`gMain.callback2` — the game's live "current screen" dispatcher — decides what the model is looking at: `OVERWORLD`, `IN_BATTLE`, `DIALOG_OPEN`, `IN_MENU`, `TRANSITIONING`. Flags that merely *look* like menu state (a menu flag that lingers after a menu closes) are paired with the screen-fade flag so the agent can never get stuck in a phantom menu. The addresses are authoritative in `game/constants.py`; the hard-won ones are listed in [CLAUDE.md](../CLAUDE.md#memory-addresses--context-detection).
+`gMain.callback2` — the game's live "current screen" dispatcher — decides what the model is looking at: `OVERWORLD`, `IN_BATTLE`, `DIALOG_OPEN`, `IN_MENU`, `TRANSITIONING`. On the field, the game's own running tasks say whether a menu is open and its script status whether someone is talking; flags that merely *look* like menu state (one lingers after a menu closes, another is set whenever the player cannot move) are not trusted, so the agent does not see phantom menus. The addresses are authoritative in `game/constants.py`; the hard-won ones are listed in [CLAUDE.md](../CLAUDE.md#memory-addresses--context-detection).
 
 ## Skills, not button presses
 

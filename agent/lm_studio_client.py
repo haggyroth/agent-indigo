@@ -19,6 +19,7 @@ from agent import events
 from agent.state_tail import TAIL_TOOLS, state_tail
 from agent.skills.base import SkillBase
 from knowledge.run_modes import HALL_OF_FAME, NUZLOCKE_HIDDEN, hidden_tools
+from knowledge.places import place_name
 from agent.skills.gamecorner import GameCornerMixin
 from agent.skills.selling import SellMixin
 from agent.skills.legend_balls import LegendBallsMixin
@@ -595,7 +596,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
             where = ""
             try:
                 st = self.reader.read_state()
-                where = (f" Now: {st.context.name} on map {st.map_bank}/{st.map_id} at "
+                where = (f" Now: {st.context.name} in {place_name((st.map_bank, st.map_id))} at "
                          f"({st.player_x},{st.player_y}).")
             except Exception:
                 log_once("client._execute", "client._execute: tolerated failure (continuing with a default)")
@@ -748,14 +749,14 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
             case "read_game_state":
                 s = self.reader.read_state()
                 party_summary = [
-                    {"slot": p.slot, "species": p.species_name or f"#{p.species_id}",
+                    {"slot": p.slot + 1, "species": p.species_name or f"#{p.species_id}",
                      "level": p.level, "hp": f"{p.current_hp}/{p.max_hp}",
                      "status": "fainted" if p.max_hp and not p.current_hp else p.status, "moves": [m for m in p.move_names if m]}
                     for p in s.party
                 ]
                 return json.dumps({
                     "context": s.context.name, "badges": s.badges,
-                    "party": party_summary, "map": [s.map_bank, s.map_id],
+                    "party": party_summary, "map": place_name((s.map_bank, s.map_id)),
                     "pos": [s.player_x, s.player_y],
                 })
             case "save_state":

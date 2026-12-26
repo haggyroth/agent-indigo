@@ -42,7 +42,8 @@ from knowledge.matchup import Foe, better_matchup, low_hp_advice, roster
 from knowledge.move_semantics import net_accuracy
 from knowledge.mon_quality import assess as assess_iv, hidden_power
 from knowledge.move_semantics import catch_setup_hint
-from knowledge.navigation import DIRECTION_BUTTON, MAP_NAMES, get_travel_direction
+from knowledge.navigation import DIRECTION_BUTTON, get_travel_direction
+from knowledge.places import place_name
 from knowledge.party import can_attack, healthy_enough
 from knowledge.readiness import FLAG_POKEDEX, FLAG_SILPH_DONE, assess as readiness_assess, render as readiness_render, battles_total, save_note
 from knowledge.repel import REPEL_IDS, VAR_REPEL_STEP_COUNT, note as repel_note
@@ -868,7 +869,7 @@ def _exits(t: Tick) -> list[str]:
     if tm.ready and t.overworld:
         conns = tm.read_connections()
         if conns:
-            parts = [f"{c['direction']}→{MAP_NAMES.get((c['map_bank'], c['map_id']), str(c['map_bank']) + '/' + str(c['map_id']))}"
+            parts = [f"{c['direction']}→{place_name((c['map_bank'], c['map_id']))}"
                      for c in conns]
             return ["Map edges (call go_to_map(direction) to travel there): " + ", ".join(parts)]
     return []
@@ -966,7 +967,7 @@ def build_observation(*, state: "GameState", diff: "StateDiff", in_battle: bool,
         parts += _trip(t)
         if in_battle:
             parts += _opponent_trainer(t) + _battle(t)
-    parts.append(f"Pos: ({state.player_x},{state.player_y}) Map: {state.map_bank}/{state.map_id}")
+    parts.append(f"Pos: ({state.player_x},{state.player_y}) Map: {place_name((state.map_bank, state.map_id))}")
     if not in_battle and state.context in (GameContext.OVERWORLD, GameContext.IN_MENU):
         parts += _supplies(t)
     parts += _league(t) + _gym(t) + _area(t) + _field(t) + _exits(t) + _loop_signals(t)

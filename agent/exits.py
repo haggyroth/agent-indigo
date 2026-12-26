@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from game.pathfinding import working_exits
 from knowledge.map_graph import MAP_WARPS, OUTDOOR_BANK, node_for, way_outside
-from knowledge.navigation import MAP_NAMES, place_name
+from knowledge.places import place_name
 
 SHOWN = 8                      # exits listed at most, nearest first (a teleport maze has 33)
 
@@ -23,7 +23,7 @@ class Exit:
         return bool(self.dest) and self.dest[0] == OUTDOOR_BANK
 
     def __str__(self) -> str:
-        name = (MAP_NAMES.get(self.dest) or place_name(self.dest)) if self.dest else None
+        name = (place_name(self.dest)) if self.dest else None
         return f"({self.tile[0]},{self.tile[1]})" + (f" → {name}" if name else "") + (" [outside]" if self.outside else "")
 
 
@@ -44,14 +44,14 @@ def way_out(here: tuple, pos: tuple, exits: list[Exit]) -> tuple[Exit | None, st
     street = [e for e in exits if e.outside]
     if street and len(node) == 2:                                 # not a split floor: any of its doors will do
         best = min(street, key=lambda e: _far(e, pos))
-        return best, MAP_NAMES.get(best.dest) or place_name(best.dest)
+        return best, place_name(best.dest)
     found = way_outside(node)
     if found and found[1] and found[1][0][0] == "warp":
         town, steps = found
         tile, dest = tuple(steps[0][1]), tuple(steps[0][2][:2])
         best = min((e for e in exits if e.dest == dest), key=lambda e: max(abs(e.tile[0] - tile[0]), abs(e.tile[1] - tile[1])), default=None)
         if best is not None:
-            return best, MAP_NAMES.get(tuple(town)) or place_name(tuple(town))
+            return best, place_name(tuple(town))
     return (min(street, key=lambda e: _far(e, pos)), "") if street else (None, "")
 
 

@@ -9,6 +9,7 @@ from knowledge.gifts import QUEST_FOR
 from knowledge.area_sweeps import AREAS
 from knowledge.national_sources import NATIONAL_WILD
 from knowledge.navigation import MAP_NAMES
+from knowledge.places import place_name
 from knowledge.ra_map import CHECKS
 from knowledge.ra_set import ACHIEVEMENTS
 from knowledge.wild_locations import WILD_LOCATIONS
@@ -178,10 +179,10 @@ def catch_here(g: Game) -> list:
 def objectives(g: Game) -> list:
     out = [o for area in AREAS if (o := area_objective(area, g))]
     if g.hidden:                                                      # maps no named area covers: a sweep never goes there
-        out += [Objective("hidden", MAP_NAMES.get(m) or f"map {m}", _count(n, "hidden item"), "pick_up_items()", tuple(g.here) == m)
+        out += [Objective("hidden", place_name(m), _count(n, "hidden item"), "pick_up_items()", tuple(g.here) == m)
                 for m, n in sweeps.hidden_outside_areas(g.flag)]
     if (wild := catch_here(g)):
-        out.append(Objective("catch", MAP_NAMES.get(tuple(g.here)) or "this map", ", ".join(n + ("" if m == "grass" else f" ({m})") for n, m in wild), "", True))
+        out.append(Objective("catch", place_name(g.here), ", ".join(n + ("" if m == "grass" else f" ({m})") for n, m in wild), "", True))
     town = MAP_NAMES.get(tuple(g.here), "")
     for key, title, where in g.quests:
         out.append(Objective("quest", key, title, f"quest('{key}')", bool(town) and town in where))

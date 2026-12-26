@@ -6,10 +6,10 @@ Sources, in the order they are worth chasing: WILD (knowledge.wild_locations: th
 from game.constants import SPECIES_NAMES
 from knowledge.dex_sources import EVOLVES_FROM, TRADES
 from knowledge.national_sources import NATIONAL_EVOLUTIONS, NATIONAL_WILD
-from knowledge.navigation import MAP_NAMES
+from knowledge.places import place_name
 from knowledge.obtainable import CEILING, DOJO, EEVEE, EEVEELUTIONS, NO_TRADE, ONE_PER_SAVE_LINES
 from knowledge.partner_stock import ONE_PER_SAVE, STOCK
-from knowledge.wild_locations import MAP_LABELS, WILD_LOCATIONS
+from knowledge.wild_locations import WILD_LOCATIONS
 
 KANTO = 151
 # species id -> (source, quest key that does it or "")
@@ -65,7 +65,7 @@ def wild_spot(sid: int):
     if row is None:
         return None
     bank, mid, method, lo, hi = row
-    where = MAP_NAMES.get((bank, mid)) or MAP_LABELS.get((bank, mid)) or f"map {bank}/{mid}"
+    where = place_name((bank, mid))
     return f"{where} ({method} L{lo}" + (f"-{hi}" if hi != lo else "") + ")"
 
 
@@ -181,7 +181,7 @@ def national_source(sid: int, owned) -> tuple[int, int, str] | None:
     rows = NATIONAL_WILD.get(sid)
     if rows:
         bank, mid, method, lo, hi = min(rows, key=lambda r: (r[3], r[4]))
-        where = MAP_NAMES.get((bank, mid)) or f"map {bank}/{mid}"
+        where = place_name((bank, mid))
         return 0, lo, f"wild: {where} ({method} L{lo}" + (f"-{hi}" if hi != lo else "") + ")" + _WILD_NOTES.get(sid, "")
     if sid in _NATIONAL_GIFTS:
         return 3, 0, _NATIONAL_GIFTS[sid]

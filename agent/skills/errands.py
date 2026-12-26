@@ -319,7 +319,7 @@ class ErrandsMixin:
             return f"The Magikarp costs ¥{MAGIKARP_PRICE} and you have ¥{self.reader.read_money()}."
         full = len(self.reader.read_party()) >= 6
         where = "it went to the PC box (your party was full)" if full else "it joined your party"
-        if (msg := self._gift_errand(call, "Route 4 Magikarp House", ROUTE4_CENTER, SALESMAN_SPOTS, FLAG_BOUGHT_MAGIKARP, "the Magikarp salesman", auto_trainers,
+        if (msg := self._gift_errand(call, "Route 4 Pokemon Center", ROUTE4_CENTER, SALESMAN_SPOTS, FLAG_BOUGHT_MAGIKARP, "the Magikarp salesman", auto_trainers,
                                      ("yes", "no"), gift=("Magikarp", f"Bought a L5 Magikarp for ¥500; {where}."))):
             return msg
         return f"Bought a L5 Magikarp for ¥500; {where}. It is weak until L20 (Gyarados): grind() balances it, or leave it in the PC."

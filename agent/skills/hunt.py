@@ -124,7 +124,7 @@ class HuntMixin:
     def _hunt_battle(self, sid: int, name: str, call: str) -> str | None:
         """None when there is no battle (or it was run from); else what to tell the model."""
         for _ in range(12):
-            if self.reader.detect_context() != GameContext.TRANSITIONING:
+            if self.reader.detect_context() not in (GameContext.TRANSITIONING, GameContext.DIALOG_OPEN):      # a rock's script is still running when its encounter starts
                 break
             self.mgba.tick(20)
         if self.reader.detect_context() != GameContext.IN_BATTLE:
@@ -279,7 +279,7 @@ class HuntMixin:
             if self._answer_field_yes():
                 break
         for _ in range(20):                                     # the rock breaks, then the encounter (if any) fades in
-            if self.reader.detect_context() != GameContext.OVERWORLD:
+            if self.reader.detect_context() == GameContext.IN_BATTLE:
                 break
             self.mgba.tick(5)
         if self.reader.detect_context() == GameContext.IN_BATTLE:

@@ -1,4 +1,4 @@
-"""A warp is never a menu, even when an earlier menu left MENU_OPEN stale (#402): golden register vectors for detect_context."""
+"""Which screen is it? Golden register vectors for detect_context: a warp (#402), a scene or an animation is never a menu, whatever an earlier menu left in MENU_OPEN."""
 import pytest
 
 from conftest import FakeClient
@@ -9,12 +9,12 @@ from game.state import GameContext
 FIELD, LOAD = Addr.CB2_OVERWORLD, Addr.CB2_MAP_LOAD
 
 
-def _ctx(cb2, menu, fade, script=0, tasks=()):
+def _ctx(cb2, menu, locked, script=Addr.SCRIPT_IDLE, tasks=()):
     fc = FakeClient()
     fc.set32(Addr.GMAIN_CALLBACK2, cb2)
     fc.set8(Addr.MENU_OPEN, menu)
-    fc.set8(Addr.SCREEN_FADE, fade)
-    fc.set8(Addr.SCRIPT_RAM, script)
+    fc.set8(Addr.FIELD_LOCKED, locked)
+    fc.set8(Addr.SCRIPT_STATUS, script)
     for i, func in enumerate(tasks):                       # gTasks: func u32, isActive u8 at +4
         base = Addr.TASKS_BASE + i * Addr.TASK_STRIDE
         fc.set32(base, func)
@@ -39,12 +39,22 @@ def test_the_start_menu_is_still_a_menu_even_during_a_warp_task():
     assert _ctx(FIELD, 1, 1, tasks=(Addr.START_MENU_TASK, Addr.WARP_TASKS[0])) == GameContext.IN_MENU       # the menu task wins
 
 
-def test_an_overlay_with_no_warp_task_keeps_the_old_reading():
-    assert _ctx(FIELD, 1, 1, tasks=(0x0806E811,)) == GameContext.IN_MENU            # menu byte + fade + nothing warp-like: an overlay (the Save prompt …)
-    assert _ctx(FIELD, 1, 1) == GameContext.IN_MENU
-    assert _ctx(FIELD, 0, 1) == GameContext.TRANSITIONING                           # no menu byte: a plain fade
-    assert _ctx(FIELD, 1, 0) == GameContext.OVERWORLD                               # the stale byte on the stable field
-    assert _ctx(FIELD, 0, 0, script=1) == GameContext.DIALOG_OPEN
+def test_every_menu_task_is_a_menu_even_inside_a_script():
+    for task in Addr.MENU_TASKS:
+        for menu in (0, 1, 226):                            # the byte says nothing on the field
+            assert _ctx(FIELD, menu, 1, script=1, tasks=(0x0806E811, task)) == GameContext.IN_MENU
+
+
+@pytest.mark.parametrize("menu", [0, 1, 2, 226])
+def test_a_locked_player_without_a_menu_task_is_a_scene_or_an_animation(menu):
+    """Seen live on random walks: a trainer walking up, a door, a field move. With the stale byte each of them was reported as an open menu."""
+    text, door, cut = 0x08069371, 0x0805B029, 0x08086965
+    for running in (0, 1):
+        assert _ctx(FIELD, menu, 1, script=running, tasks=(text,)) == GameContext.DIALOG_OPEN
+        assert _ctx(FIELD, menu, 1, script=running) == GameContext.DIALOG_OPEN
+    for task in (door, cut):
+        assert _ctx(FIELD, menu, 1, tasks=(task,)) == GameContext.TRANSITIONING
+    assert _ctx(FIELD, menu, 0) == GameContext.OVERWORLD
 
 
 def test_a_full_screen_menu_is_still_a_menu_and_a_battle_is_a_battle():

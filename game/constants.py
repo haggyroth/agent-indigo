@@ -144,23 +144,21 @@ class Addr:
     #        on-map dialog/scripts, field fades). Returns to this value when a
     #        battle ends — unlike the old flags, which persist after battle.
     #     == CB2_BATTLE    (0x08011101) for essentially the whole battle.
-    #   SCREEN_FADE (0x03000F9C) u8: 1 while a menu is on screen OR during a fade;
-    #     0 in plain free-roam. This is the reliable "something is over the field
-    #     right now" signal — crucially it returns to 0 the instant a menu closes.
-    #   MENU_OPEN   (0x03002415) u8: set when a field menu is/was open. It
-    #     OVER-STAYS: after a full-screen menu (Pokédex/Bag/…) closes it can read 1
-    #     back on the field. So it must never be used alone (that trapped the agent
-    #     in a phantom IN_MENU) — pair it with SCREEN_FADE, which does clear.
-    #   SCRIPT_RAM  (0x03000EB0): script-engine block; byte[0] != 0 while a map
-    #     script runs (NPC dialog, signs, cutscenes), 0 in free-roam.
+    #   FIELD_LOCKED (0x03000F9C) u8: sLockFieldControls (script.c) — 1 whenever the player cannot move: a menu, a script, a warp fade, a trainer walking up, a door or
+    #     field-move animation. It does NOT say which. (It was called SCREEN_FADE and read as "a menu or fade is on screen": with a stale MENU_OPEN byte every one of
+    #     those moments was reported as an open menu.)
+    #   SCRIPT_STATUS (0x03000EA8) u8: sGlobalScriptContextStatus — 0 running, 1 waiting, 2 no script. In free roam it is 2, or a left-over 1 after a battle that a script started: a running script also sets FIELD_LOCKED.
+    #   gTasks: every menu on the field is a task of its own (MENU_TASKS), present exactly while the menu is up.
+    #   MENU_OPEN   (0x03002415) u8: set when a full-screen menu opens, and OVER-STAYS after it closes. Only used off the field callback.
     #
     # detect_context():
     #   callback2 == CB2_BATTLE                        -> IN_BATTLE
-    #   callback2 == CB2_OVERWORLD:                    (field: overlay menu/fade/dialog/roam)
-    #       MENU_OPEN and SCREEN_FADE                  -> IN_MENU (Start/Save overlay)
-    #       SCREEN_FADE                                -> TRANSITIONING (warp/map fade)
-    #       SCRIPT_RAM[0] != 0                         -> DIALOG_OPEN
-    #       else                                       -> OVERWORLD (stale MENU_OPEN lands here)
+    #   callback2 == CB2_OVERWORLD (the field):
+    #       locked, and a MENU_TASKS task              -> IN_MENU (Start menu, Save, Yes/No, a list, the Mart / PC menu)
+    #       locked, and a WARP_TASKS task              -> TRANSITIONING
+    #       a script is running                        -> DIALOG_OPEN (text, or a scene)
+    #       locked                                     -> TRANSITIONING (an animation)
+    #       else                                       -> OVERWORLD
     #   otherwise:                                     (full-screen menu / warp / intro)
     #       MENU_OPEN                                  -> IN_MENU (Pokédex/Party/Bag/Option/…)
     #       else                                       -> TRANSITIONING
@@ -176,9 +174,22 @@ class Addr:
     # MENU_OPEN byte says (it is not a boolean — it stays 1, or any other value, after a menu closes — and a warp that followed read as IN_MENU, #402).
     CB2_MAP_LOAD_SET = (0x0805671D, 0x080C9BD1, 0x0805674D)
     # gTasks (16 × 0x28 bytes: func u32, isActive u8 …). On the field callback the Start menu is a task (0x0806F1F1, present only while it is open) and a warp's fade-out / fade-in
-    # are tasks too; they are what tells a menu from a warp fade when the stale MENU_OPEN byte and SCREEN_FADE read the same for both.
+    # are tasks too; they are what tells a menu from a warp fade when the stale MENU_OPEN byte and FIELD_LOCKED read the same for both.
     TASKS_BASE, TASK_STRIDE, TASK_COUNT = 0x03005090, 0x28, 16
     START_MENU_TASK = 0x0806F1F1                   # present in gTasks only while the Start menu is open
+    TRAINER_SEES_TASK = 0x08081EB1                 # trainer_see.c: a trainer has spotted the player and is walking up; it always ends in a battle
+    # Every task that waits for a choice on the field. Found by scanning the ROM for each caller of the game's menu-input routines (Menu_ProcessInput*, ListMenu_ProcessInput)
+    # and checked live: a Down press moves the cursor under these and under no other task. Screens with their own callback2 (Bag, party, Mart list …) are not here.
+    MENU_TASKS = frozenset((
+        START_MENU_TASK,
+        0x0806F6D5,                                # task50_save_game: the save a script asks for (its Yes/No boxes run inside it)
+        0x0809CC6D, 0x0809CE29, 0x0809CFB1,        # script_menu.c: multichoice, Yes/No, multichoice grid
+        0x0809ABE5,                                # the Mart's BUY / SELL / SEE YA
+        0x080BF535,                                # menu_helpers.c: a Yes/No with callbacks
+        0x08106EA5,                                # ListMenuDummyTask: exists while any scrolling list does (elevator floors, Day Care, PC items)
+        0x0808C371,                                # Pokémon storage: WITHDRAW / DEPOSIT / MOVE …
+        0x080EB7F5, 0x080EC0B1, 0x080EC135, 0x080EC2FD,   # the player's PC: top menu, item storage, mail, mail Yes/No
+    ))
     WARP_TASKS = (0x0807E6ED, 0x08079D91, 0x0807F1D9, 0x0807F2D1)   # a warp's fade-out, fade-in and the arrival pop-ups (sampled every frame across a Pokémon Center exit)
     CB2_BATTLE      = 0x08011101   # callback2 value during battle
     # After the Champion (game/league_ending.py). The credits have their own callback (CB2_Credits; reads as IN_MENU). gQuestLogState is what tells the "Previously on your quest…"
@@ -235,13 +246,11 @@ class Addr:
     SCRIPT_LEARN_START  = 0x081D89ED    # BattleScript_TryLearnMoveLoop; the "wants to learn X" texts run from here to the box at SCRIPT_LEARN_DELETE (learnMoveState can already read 1 then)
     SCRIPT_LEARN_DELETE = 0x081D8A08
     SCRIPT_LEARN_GIVEUP = 0x081D8A17
-    SCREEN_FADE     = 0x03000F9C   # u8: 1 while a menu is on screen OR mid-fade; clears when the menu closes
-    SCRIPT_RAM      = 0x03000EB0   # script-engine block; byte[0] != 0 = map script running
-    # Field-menu flag. Non-zero for EVERY field menu (Start, Bag, Party, Trainer
-    # Card, Option, Save, Pokédex, …). BUT it OVER-STAYS: after a full-screen menu
-    # closes it can still read 1 back on the field, so it is NOT a standalone gate
-    # — detect_context() pairs it with SCREEN_FADE (which does clear) to avoid a
-    # phantom IN_MENU. Never under-reports (always 1 while a menu is truly open).
+    FIELD_LOCKED    = 0x03000F9C   # u8 sLockFieldControls: 1 while the player cannot move, whatever the reason (see above)
+    SCRIPT_RAM      = 0x03000EB0   # sGlobalScriptContext; byte[0] is its CALL DEPTH, 0 in many running scripts: ask SCRIPT_STATUS
+    SCRIPT_STATUS   = 0x03000EA8   # u8 sGlobalScriptContextStatus: 0 running, 1 waiting, 2 = no script
+    SCRIPT_IDLE     = 2
+    # Full-screen menu flag. It OVER-STAYS: after the menu closes it keeps 1 (or another value) back on the field, so on the field callback it says nothing.
     MENU_OPEN       = 0x03002415
 
     # gBattleTypeFlags (real one) — set at battle init, persists after. Verified

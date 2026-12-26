@@ -46,10 +46,10 @@ def test_an_egg_cannot_be_sent_to_the_front():
 
 def test_an_unnamed_map_is_not_called_a_pokemon_center():
     from knowledge.map_graph import MAP_KIND
-    from knowledge.navigation import place_name
+    from knowledge.places import place_name
     assert place_name((14, 3)) == "Saffron City Gym"
     center = next(m for m, k in MAP_KIND.items() if k == "pokecenter")
-    assert place_name(center) == f"the Pokémon Center ({center[0]}, {center[1]})"
+    assert center == (5, 4) and place_name(center) == "Viridian City Pokémon Center"            # by its town, not by its map number
     assert place_name((99, 99)) == "map 99,99"
 
 

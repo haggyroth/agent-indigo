@@ -115,11 +115,11 @@ class SweepMixin(SweepRoutesMixin):
                     continue
             why = None if routed else self._gate_preview(mp, (x, y))
             if why:                                              # the road there is shut (Snorlax, no Bicycle, no Surf…): say so once and move on, instead of travelling to the gate and back
-                from knowledge.navigation import MAP_NAMES
+                from knowledge.places import place_name
                 shut = {t[1] for t in targets if self._gate_preview(t[2], (t[3], t[4])) == why} | {f}
                 skipped |= shut
                 self._sweep_goal = None
-                notes.append(f"{len(shut)} left in {MAP_NAMES.get(tuple(mp), mp)} are not reachable yet: {why}")
+                notes.append(f"{len(shut)} left in {place_name(mp)} are not reachable yet: {why}")
                 out_of_reach.update({g: notes[-1] for g in shut})
                 continue
             if not routed and tuple(mp) != here and f not in no_way_on and self._pocket_is_ahead(tuple(mp), x, y):

@@ -70,7 +70,7 @@ class VictoryMixin:
     def _confirm_with_a(self) -> None:
         """Answer a field 'Use Strength?' box with A only (the cursor starts on YES) until the script engine is idle — never a Down press, for tiles a Down press fires."""
         for _ in range(8):
-            if self.mgba.read8(Addr.SCRIPT_RAM) == 0 or self.reader.detect_context() == GameContext.IN_BATTLE:
+            if not self.reader.script_running() or self.reader.detect_context() == GameContext.IN_BATTLE:
                 return
             self.mgba.tap("A")
             self.mgba.tick(30)

@@ -18,6 +18,7 @@ from memory.long_term import LongTermMemory
 from memory.battle_journal import BattleJournal, BattleRecord
 from knowledge.system_prompt import build_system_prompt
 from knowledge.navigation import MAP_NAMES
+from knowledge.places import place_name
 from knowledge.shopping import item_label
 from knowledge.leafgreen_data import BADGE_BIT_MILESTONE, GYMS
 from game.constants import Addr
@@ -352,7 +353,7 @@ def build_runtime(*, start_save: str = START_FROM_SAVE,
         mgba.tick(30)   # let post-load fade/flags settle before first read
         s = reader.read_state()
         say(f"[green]Loaded save state: {start_state} "
-            f"(map {s.map_bank}/{s.map_id}, pos ({s.player_x},{s.player_y}))[/]")
+            f"({place_name((s.map_bank, s.map_id))}, pos ({s.player_x},{s.player_y}))[/]")
     # Otherwise, optionally boot from a battery save and drive to "Continue" so the
     # agent starts in real gameplay instead of the new-game intro (native only).
     elif start_save:

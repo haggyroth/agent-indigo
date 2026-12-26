@@ -22,7 +22,7 @@ class FakeEmu:
 
     # reader surface
     def detect_context(self):
-        return GameContext.OVERWORLD if self.mode == "field" else GameContext.IN_MENU
+        return {"field": GameContext.OVERWORLD, "text": GameContext.DIALOG_OPEN}.get(self.mode, GameContext.IN_MENU)
 
     # emulator surface
     def read8(self, a):
@@ -140,14 +140,12 @@ class TextBoxEmu(FakeEmu):
         self.mode, self.boxes, self.start_menu_task, self.presses = "text", boxes, start_menu_task, []
 
     def detect_context(self):
-        return GameContext.OVERWORLD if self.boxes == 0 else GameContext.IN_MENU
+        return GameContext.OVERWORLD if self.boxes == 0 else GameContext.IN_MENU if self.start_menu_task else GameContext.DIALOG_OPEN
 
     def read32(self, a):
         return Addr.CB2_OVERWORLD if a == Addr.GMAIN_CALLBACK2 else 0
 
     def read8(self, a):
-        if a == Addr.SCRIPT_RAM:
-            return 2 if self.boxes else 0
         return 0
 
     def read_range(self, a, n):
@@ -164,7 +162,6 @@ class TextBoxEmu(FakeEmu):
 def test_close_menus_presses_a_through_a_scripted_text_box_that_ignores_b():
     e = TextBoxEmu()
     d = MenuDriver(e, e)
-    assert d.script_text_up() is True
     assert d.close_menus() == "Back on the field."
     assert e.boxes == 0 and "A" in e.presses                                                   # advanced with A, not B
 
@@ -173,12 +170,18 @@ def test_the_menu_hint_points_at_advance_dialog_for_a_text_box_but_not_for_the_s
     e = TextBoxEmu()
     assert "advance_dialog" in MenuDriver(e, e).describe()
     s = TextBoxEmu(start_menu_task=True)
-    d = MenuDriver(s, s)
-    assert d.script_text_up() is False and "advance_dialog" not in d.describe()
+    assert "Start-menu row" in MenuDriver(s, s).describe() and "advance_dialog" not in MenuDriver(s, s).describe()
+
+
+def test_the_menu_hint_for_a_choice_is_not_about_the_start_menu():
+    e = FakeEmu()
+    e.mode = "yesno"
+    said = MenuDriver(e, e).describe()
+    assert "answer_prompt" in said and "Start-menu" not in said
 
 
 class ClosingBox(FakeEmu):
-    """An NPC's last text box, already closing: it still reads IN_MENU, and is gone two presses later. On the field an A talks to the NPC again (the Route 4 tutor)."""
+    """An NPC's last text box, already closing: it still reads DIALOG_OPEN, and is gone two presses later. On the field an A talks to the NPC again (the Route 4 tutor)."""
 
     def __init__(self):
         super().__init__()
@@ -197,9 +200,8 @@ class ClosingBox(FakeEmu):
 
 
 @pytest.mark.parametrize("call,done", [("advance_dialog", "back on the field"), ("close_menus", "Back on the field")])
-def test_a_box_that_closes_while_it_is_probed_is_not_reopened(monkeypatch, call, done):
+def test_a_box_that_closes_while_it_is_probed_is_not_reopened(call, done):
     emu = ClosingBox()
     driver = MenuDriver(emu, emu)
-    monkeypatch.setattr(driver, "script_text_up", lambda: emu.mode == "text")
     out = getattr(driver, call)()
     assert done in out and emu.talks == 0, out

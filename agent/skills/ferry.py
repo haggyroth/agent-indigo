@@ -6,6 +6,7 @@ seven) and, from Vermilion, the ship having left (VAR_MAP_SCENE_VERMILION_CITY 3
 
 `go_to` takes the same ferry on its own when the destination is across the sea (`_cross_water`): no road joins an island to another or to Kanto."""
 from game.state import GameContext
+from knowledge.places import place_name
 
 VAR_VERMILION_SCENE, VAR_ONE_ISLAND_SCENE, VAR_CINNABAR_SCENE = 0x407E, 0x4076, 0x4071
 
@@ -75,7 +76,7 @@ class FerryMixin:
         here = tuple(self.reader.read_current_map())
         if here == start_map:
             return f"The ferry did not leave — call {call} again."
-        return f"Sailed from {fy.NAMES[origin]} to {fy.NAMES[dest]} (now at map {here}). " + ("Walk out of the harbor to the island." if dest else "")
+        return f"Sailed from {fy.NAMES[origin]} to {fy.NAMES[dest]} (now at {place_name(here)}). " + ("Walk out of the harbor to the island." if dest else "")
 
     def _cross_water(self, destination: str, mode: str, auto_trainers: bool, resume_call: str | None) -> str | None:
         """Take the Seagallop when go_to's `destination` is on the other side of the sea (go_to answered "No route to Cerulean City" from Five Island). None when there is nothing to

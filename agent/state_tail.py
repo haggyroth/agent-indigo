@@ -15,8 +15,8 @@ UNCHANGED = "[unchanged]"
 
 def _signature_and_text(reader) -> tuple[tuple, str]:
     s = reader.read_state()
-    from knowledge.navigation import MAP_NAMES
-    where = MAP_NAMES.get((s.map_bank, s.map_id)) or f"map {s.map_bank}/{s.map_id}"
+    from knowledge.places import place_name
+    where = place_name((s.map_bank, s.map_id))
     ctx = s.context.name
     party = list(s.party or [])
     lead = party[0] if party else None

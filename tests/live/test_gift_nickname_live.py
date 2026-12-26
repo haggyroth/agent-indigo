@@ -118,10 +118,13 @@ def test_the_model_can_keep_the_species_name(live, stage, species):
 def _fill_party(live):
     """Six in the party, so the game sends the gift to the PC and asks through its box naming screen."""
     from game.constants import Addr
-    first = live.m.read_range(Addr.PARTY_DATA, 100)
+    first = bytes(live.m.read_range(Addr.PARTY_DATA, 100))
+    pid, ot = int.from_bytes(first[:4], "little"), int.from_bytes(first[4:8], "little")
     n = live.m.read8(Addr.PARTY_COUNT)
     for slot in range(n, 6):
-        for i, b in enumerate(first):
+        own = (pid + 24 * slot) & 0xFFFFFFFF              # a personality of its own, as real ones have (a switch is confirmed by it); +24 and the matching OT keep the data readable
+        copy = own.to_bytes(4, "little") + (ot ^ pid ^ own).to_bytes(4, "little") + first[8:]
+        for i, b in enumerate(copy):
             live.m.write8(Addr.PARTY_DATA + slot * 100 + i, b)
     live.m.write8(Addr.PARTY_COUNT, 6)
     assert len(live.r.read_party()) == 6
