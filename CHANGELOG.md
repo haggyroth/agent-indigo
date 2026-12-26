@@ -21,6 +21,10 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **An item missed because of a battle says so.** `pick_up_items` answered "couldn't reach the item" when a wild Pokémon had stopped the walk; it now names the battle (or the scene), and `walk_to` does too. Hidden items that are out of reach say why, as item balls already did.
+- **An action that comes after the battle ended says the battle ended.** When a move that goes on by itself (Rollout) won the battle while `switch_pokemon` was opening the party menu, the field was taken for the menu: the call walked the player about and then blamed the menu. `use_item` and `catch` give the same answer.
+- **Battle results in the log follow the game's numbers.** A battle ended by Whirlwind, Roar or Teleport is "broken off" (it read "teleported"), running out of Safari Balls is no longer "foe teleported", and a foe's Teleport is named.
+- **One side of a split map has a name** ("Route 4 (the part around (58,9))", "Route 20 (east part)") that `go_to` takes back, instead of "Route 4 (0 part)"; quests that travel by map address name the place ("Can't reach map:3,35" → "Route 17").
 - **A menu is only reported when one is open.** The byte taken for "a menu or fade is on screen" is the game's "the player cannot move", so once any menu had been opened, a trainer walking up, a door or a Cut animation read `IN_MENU` and the model closed menus that were not there (60 of 1,420 steps in the last 30 runs read `IN_MENU`). The field context now comes from the game's own menu tasks and script status; text boxes read `DIALOG_OPEN` and choices `IN_MENU` whether or not a menu was opened before. The menu hint for a Yes/No or a list no longer describes the Start menu.
 - **`walk_to` says that a trainer saw you**, and hands over the battle in the same call instead of stopping at "a dialog opened".
 - **Party slots are counted from 1 everywhere.** `read_game_state` and the "Slot 0 took damage" notes counted from 0 while `switch_pokemon` and the other tools count from 1, so the number named the wrong Pokémon. The notes also name the Pokémon now.

@@ -83,7 +83,7 @@ def timeline(recs: list[dict]) -> dict:
     outcomes = Counter()
     for r in recs:
         if r.get("kind") == "ev" and r.get("ev") == "battle_end":
-            m = re.search(r"\b(won|lost|fled|caught|drew|foe fled|teleported)\b", r.get("text", ""))
+            m = re.search(r"\b(won|lost|fled|caught|drew|foe fled|broken off|out of Safari Balls|forfeited|foe teleported|teleported)\b", r.get("text", ""))
             outcomes[m.group(1) if m else "other"] += 1
     start = next((r for r in recs if r.get("kind") == "start"), {})
     end = next((r for r in reversed(recs) if r.get("kind") == "end"), {})

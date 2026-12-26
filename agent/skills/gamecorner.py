@@ -30,6 +30,8 @@ class GameCornerMixin:
 
     def _go_to_map_tuple(self, target: tuple, name: str, call: str, region=None, mode: str = "yield", auto_trainers: bool = False) -> str | None:
         """Travel to the interior `name`; None on arrival, else the message to hand back. `region` (a split map's tag, "map:b,i,R" in `name`): arrival means being in THAT half of the map."""
+        from knowledge.map_graph import part_name
+
         def arrived() -> bool:
             if tuple(self.reader.read_current_map()) != target:
                 return False
@@ -37,6 +39,7 @@ class GameCornerMixin:
                 return True
             from knowledge.map_graph import node_for
             return node_for(*target, *self.reader.read_player_pos()) == (*target, region)
+        shown = part_name(target, region) if name.startswith("map:") else name
         for _ in range(8):
             if arrived():
                 return None
@@ -46,8 +49,8 @@ class GameCornerMixin:
             if self.reader.detect_context() == GameContext.IN_BATTLE:
                 return out
             if "Can't get to" in out or "No route" in out:
-                return f"Can't reach {name}: {out}"
-        return f"Didn't reach {name} yet — call {call} again to continue (it resumes)."
+                return f"Can't reach {shown}: {out}"
+        return f"Didn't reach {shown} yet — call {call} again to continue (it resumes)."
 
     def _open_clerk_menu(self, clerk: tuple) -> bool:
         """Walk to `clerk`, face them and press A until their multichoice list is live."""

@@ -473,7 +473,7 @@ class _RunState:
 # battle is NOT a win (the old rule said "win unless the whole party fainted", so every Run and every Poké Ball
 # padded battles_won).
 _OUTCOME_COUNTER = {"won": "battles_won", "lost": "battles_lost", "caught": "battles_caught", "fled": "battles_fled",
-                    "foe fled": "battles_fled", "teleported": "battles_fled", "foe teleported": "battles_fled"}
+                    "foe fled": "battles_fled", "broken off": "battles_fled", "foe teleported": "battles_fled", "out of Safari Balls": "battles_fled"}
 _JOURNAL_OUTCOME = {"won": "win", "lost": "loss", "drew": "draw"}
 _last_ltm_save = 0.0
 

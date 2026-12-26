@@ -334,6 +334,9 @@ class NavMixin:
     def _walk_to_tool(self, tx: int, ty: int) -> str:
         """The model-facing walk_to: reject a tile outside the current map with the real size instead of handing a
         nonsense goal to A* (internal callers use _walk_to directly — they may aim at edge/warp tiles)."""
+        from game.state import GameContext
+        if self.reader.detect_context() == GameContext.IN_BATTLE:
+            return "You're in a battle, so you can't walk: use_move / switch_pokemon / catch / flee_battle first, then walk_to again."
         self.tilemap.refresh()              # the cache only follows map changes between agent steps; a tool called right after another that left a building has the old size
         w, h = getattr(self.tilemap, "_width", None), getattr(self.tilemap, "_height", None)
         if w and h and not (0 <= tx < w and 0 <= ty < h):
@@ -359,6 +362,9 @@ class NavMixin:
         """A walk that did not get there, with what is in the way (agent.obstacles) — a bare "Stopped at (10,6)" had the model walk round the same boulder until its budget ran out."""
         if not result.startswith(("No walkable path", "Stopped at")):
             return result
+        from game.state import GameContext
+        if self.reader.detect_context() == GameContext.IN_BATTLE:
+            return self._blocker_battle(*target)              # nothing is in the way: the battle stopped the walk
         why = self._blocked_why(target, solid)
         return result.replace("the target may be blocked or off this map.", "the way is blocked.") + f" Why: {why.text}." if why else result
 
@@ -855,7 +861,7 @@ class NavMixin:
         name (exact/partial) or a waypoint (pokemon center / mart / gym, matched
         fuzzily), routing waypoints to the nearest such map from the current spot."""
         from knowledge.ferry import harbor_name
-        from knowledge.map_graph import MAP_KIND, nearest_of_kind, node_for
+        from knowledge.map_graph import MAP_KIND, find_part, nearest_of_kind, node_for, part_name
         # normalise: lowercase, strip, drop accents (é→e) so "Poké Mart" matches.
         dest = str(destination).strip().lower().replace("é", "e").replace("è", "e")
         if dest.startswith("map:"):                  # an exact map, "map:<bank>,<id>" — a Center the heal trip picked itself (Centers have no names)
@@ -867,7 +873,7 @@ class NavMixin:
             if len(goal) == 2 and len(parts) == 3 and parts[2].strip():
                 # "map:3,38,E": one REGION of a split map (Route 20's east sea is sealed from its west corridor) — travel and flight aim at that half, not whichever half is nearest
                 region = parts[2].strip().upper() if parts[2].strip().isalpha() else parts[2].strip()
-                return (*goal, region), place_name(goal) + f" ({region} part)"
+                return (*goal, region), part_name(goal, region)
             if len(goal) == 2:
                 return goal, harbor_name(goal) or place_name(goal)
             return None, f"Unknown destination '{destination}'."
@@ -875,6 +881,8 @@ class NavMixin:
         bank, mid = self.reader.read_current_map()
         px, py = self.reader.read_player_pos()
         cur = node_for(bank, mid, px, py)
+        if (part := find_part(destination)):                # 'Route 4 (the part around (60,8))': as this tool itself names one side of a split map
+            return part, part_name(part[:2], part[2])
         named = find_place(destination)                     # a place's own name means that place; only "Mart", "Pokemon Center" and "gym" mean the nearest / next one
         if named:
             if MAP_KIND.get(named) == "gym":

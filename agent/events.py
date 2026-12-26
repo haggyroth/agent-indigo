@@ -170,8 +170,9 @@ def tool(name: str, args_json: str, result, secs: float) -> dict:
 
 
 # ── outcome classification (shared with the battle accounting) ─────────────────────────────────────────
-OUTCOME_LABELS = {1: "won", 2: "lost", 3: "drew", 4: "fled", 5: "teleported", 6: "foe fled", 7: "caught",
-                  8: "foe teleported"}
+# B_OUTCOME_* (pokefirered include/constants/battle.h). 5 is any wild battle that Teleport, Whirlwind or Roar ended, whoever used it: "teleported" was wrong for a Pidgey's Whirlwind.
+OUTCOME_LABELS = {1: "won", 2: "lost", 3: "drew", 4: "fled", 5: "broken off", 6: "foe fled", 7: "caught",
+                  8: "out of Safari Balls", 9: "forfeited", 10: "foe teleported"}
 
 
 def battle_outcome_label(code: int, all_fainted: bool = False) -> str:
