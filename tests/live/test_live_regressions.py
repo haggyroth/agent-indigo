@@ -27,12 +27,9 @@ def _quest(live, tool, rounds=10, **args):
     for _ in range(rounds):
         live.heal_hp()                      # these tests are about the quest script, not about surviving the trainers
         out = live.c._execute(tool, json.dumps(args))
-        if live.r.detect_context() != GameContext.IN_BATTLE or not ("appeared at" in out or "battle started" in out):
+        if live.r.detect_context() != GameContext.IN_BATTLE or not ("appeared at" in out or "battle started" in out or "Automatic fighting stopped" in out):
             break
-        for _ in range(6):
-            live.c._auto_fight()
-            if live.r.detect_context() != GameContext.IN_BATTLE:
-                break
+        live.fight_on()
     return out
 
 
@@ -47,10 +44,7 @@ def _grind(live, args, rounds=60):
             continue
         if "still going" not in out and ("while grinding" not in out or live.r.detect_context() != GameContext.IN_BATTLE):
             break
-        for _ in range(6):                                  # play the encounter out (it may take several passes)
-            live.c._auto_fight()
-            if live.r.detect_context() != GameContext.IN_BATTLE:
-                break
+        live.fight_on()                                     # play the encounter out (it may take several passes)
     return out
 
 
@@ -410,6 +404,7 @@ def test_two_pokemon_offered_the_same_move_after_one_ko_each_get_their_own_answe
 
 def test_balance_training_keeps_the_ace_from_stealing_xp(live, monkeypatch):
     from agent import budgets
+    from knowledge.party import travel_lead
     monkeypatch.setitem(budgets.BUDGETS, "grind", (90_000, 15_000))
     live.load("threemon")
     # L14 (not 19): the floor is 7 levels under it, which the Viridian Forest wilds (L3-6) can actually train a L5 to — grass on
@@ -419,7 +414,7 @@ def test_balance_training_keeps_the_ace_from_stealing_xp(live, monkeypatch):
     party = live.r.read_party()
     ace = next(p for p in party if p.species_name == "Bulbasaur")
     assert ace.level == 14, (out, [(p.species_name, p.level, p.current_hp) for p in party])                 # the ace did not steal the XP
-    assert party[0].species_name != "Bulbasaur", [p.species_name for p in party]                          # …and the travel lead is a trainee now (lowest viable), not the ace
+    assert travel_lead(party) == 0, [(p.species_name, p.level, p.current_hp) for p in party]              # …and the travel lead is in front: a trainee, unless both ended the session hurt
     assert max(p.level for p in party if p is not ace) > 5, out                                            # the trainees actually levelled
 
 
@@ -1185,13 +1180,14 @@ def test_pokemon_mansion_quest_gets_the_secret_key(live):
     if live.r.read_current_map() != (10, 16):
         pytest.skip("fixture is not at the Celadon gym door")
     c = live.c
+    live.strong_lead()                                       # this is about the route: a lost battle sends the player back to Celadon, which the staged flight left no road from
     c._execute("go_to", json.dumps({"destination": "Celadon City"}))
     live.fly_to("cinnabar island")
     out = ""
     for _ in range(40):
         live.heal_hp()
         if live.r.detect_context().name == "IN_BATTLE":
-            c._auto_fight()
+            live.fight_on()
             continue
         out = c._execute("quest", json.dumps({"name": "pokemon_mansion", "auto_trainers": True}))
         if 351 in live.r.read_key_items():

@@ -35,6 +35,7 @@ class SkillState:
     _learned_budget = 0          # prompt-token ceiling learned from a context-overflow error (0 = none yet); only ever lowered
     # ── nav: travel (go_to / go_to_map / challenge_leader) ───────────────────────────────────────
     _trip = None                 # {"dest", "target", "call"?} of a trip an encounter interrupted; cleared on arrival / a new go_to
+    _tool_call = ""              # the call the model made, as it writes it ('' for go_to itself): what a trip cut short inside that tool says to call again
     _go_depth = 0                # nesting of _go_to (re-entrancy guard, MAX_TRIP_DEPTH); always unwinds to 0
     _flying_ahead = False        # a go_to is already flying (or walking out to fly): its nested travel must not plan a second flight
     _fly_failed = lazy(set)      # maps a flight toward a destination failed from (the Fly user fainted, a menu would not open): walk from there, don't retry the menus every call

@@ -173,6 +173,15 @@ class Live:
             b = Addr.PARTY_DATA + 100 * i
             self.m.write16(b + 0x56, self.m.read16(b + 0x58))
 
+    def fight_on(self) -> None:
+        """Play the open battle to its end. The autopilot hands it back when Sand Attack / Smokescreen has ruined our accuracy (a model would switch out, which resets it): reset the
+        stage and go on, so whether a test about a quest passes does not hang on which wild Pokémon happened to turn up."""
+        for _ in range(6):
+            self.c._auto_fight()
+            if self.r.detect_context() != GameContext.IN_BATTLE:
+                return
+            self.m.write8(Addr.BATTLE_MON0_SPECIES + 0x18 + 6, 6)          # gBattleMons[0].statStages[STAT_ACC], 6 = unchanged
+
     def patch_mon(self, slot, moves=None, pps=None, level=None, exp=None, species=None, fateful=None, item=None) -> None:
         """Rewrite a party member's moves / PP / level / exp / species / fateful-encounter bit / held item in the encrypted struct (and its checksum).
         Keep exp consistent with level, or the game hangs on the 'gained EXP' text."""

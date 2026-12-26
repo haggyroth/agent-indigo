@@ -27,6 +27,9 @@ class _Client(FerryMixin):
     def _resolve_destination(self, destination):
         return CERULEAN, "Cerulean City"
 
+    def _dest_name(self, destination):
+        return destination
+
     def _go_to_map_tuple(self, target, name, call, mode="yield", auto_trainers=False):
         if self.dock_says:                                    # an encounter on the way: go_to saved the DOCK as the trip
             self._trip = {"dest": name, "target": name, "call": call}

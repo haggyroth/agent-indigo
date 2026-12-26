@@ -115,8 +115,8 @@ class OverworldMixin:
         the reason and the others are still collected. Item balls are surfaced in the
         observation so the model knows to call this."""
         from game.state import GameContext
-        if self.reader.detect_context() != GameContext.OVERWORLD:
-            return "Can only pick up items while walking around (not in a menu/battle)."
+        if self.reader.detect_context() != GameContext.OVERWORLD and (now := self._screen_now()):
+            return f"Can only pick up items while walking around. {now}"
         got: list[str] = []
         missed: dict[tuple, str] = {}
         for _ in range(8):                       # bounded: at most 8 balls per call
@@ -411,7 +411,7 @@ class OverworldMixin:
         # Get inside a Pokémon Center first (resumable travel).
         if MAP_KIND.get(self.reader.read_current_map()) not in self._healer_kinds():
             tried = [self._resolve_destination("Pokemon Center")[0]]       # the Center the trip heads for first
-            res = self._go_to("Pokemon Center", mode="flee", resume_call="heal()")
+            res = first = self._go_to("Pokemon Center", mode="flee", resume_call="heal()")
             while (MAP_KIND.get(self.reader.read_current_map()) not in self._healer_kinds() and len(tried) < 3
                    and ("blocked" in res or "stuck at" in res or "Can't reach" in res)):
                 # The nearest Center on paper may not be reachable (Route 23: the graph walks its North edge to the Indigo Plateau's Center, but the way is
@@ -421,6 +421,8 @@ class OverworldMixin:
                     break
                 tried.append(alt)
                 res = self._go_to(f"map:{alt[0]},{alt[1]}", mode="flee", resume_call="heal()")
+                if "Can't get to" in res:
+                    res = first           # what keeps the player HERE, not why a Center further off is shut (from the Rocket Hideout it said "Saffron City's guards want Tea")
             if MAP_KIND.get(self.reader.read_current_map()) not in self._healer_kinds():
                 if "blocked" in res or "stuck at" in res or "Can't reach" in res:
                     used = self._field_heal()          # no Center reachable from here (a cave, a Surf gap): the Bag has to do

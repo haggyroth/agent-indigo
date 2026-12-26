@@ -21,6 +21,11 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **A trip cut short names the call that was made.** When a battle stopped `shop` on its way, the model was told to call `go_to('map:12,7')`: a map number, and not what the trip was for. Every tool that travels (`shop`, `pc`, `daycare`, `rename_pokemon`, `forget_move`, the link trades…) now says to call itself again, with the same arguments.
+- **Escaping from a battle presses nothing on the field.** The A that closed "Got away safely!" came after the field was back: facing a hidden item, it picked the item up unreported and left its text box open. When the escape failed and the Pokémon fainted, the same press landed on the forced party screen. The moment between a battle and the field no longer reads `IN_MENU`.
+- **Tools that need the free field say what is in the way** (a battle, a text box, a menu) and which call clears it, instead of "not in a menu/battle".
+- **`go_to` and `heal` ride the Rocket Hideout's lift** out of Giovanni's half of B4F. They walked at stairs behind a wall, and `heal` blamed Saffron City's guards.
+- **The trip lines in the log name the place** ("trip to Route 17 (Cycling Road) ended: battle") instead of its map number.
 - **An item missed because of a battle says so.** `pick_up_items` answered "couldn't reach the item" when a wild Pokémon had stopped the walk; it now names the battle (or the scene), and `walk_to` does too. Hidden items that are out of reach say why, as item balls already did.
 - **An action that comes after the battle ended says the battle ended.** When a move that goes on by itself (Rollout) won the battle while `switch_pokemon` was opening the party menu, the field was taken for the menu: the call walked the player about and then blamed the menu. `use_item` and `catch` give the same answer.
 - **Battle results in the log follow the game's numbers.** A battle ended by Whirlwind, Roar or Teleport is "broken off" (it read "teleported"), running out of Safari Balls is no longer "foe teleported", and a foe's Teleport is named.

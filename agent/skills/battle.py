@@ -11,12 +11,19 @@ class BattleMixin:
     nuzlocke = None        # a live NuzlockeRun (agent.nuzlocke) in a Nuzlocke run; class default for runs without one
 
 
-    def _battle_press(self, button: str) -> None:
+    def _battle_press(self, button: str) -> bool:
         """A battle-reliable press: wait until the game is idle (text finished /
         menu up), then hold long enough to register. Short taps are silently
-        dropped during battle animations/printing."""
+        dropped during battle animations/printing. False = not pressed: the wait ran on into another screen, and the press was not meant for that one (the A that closes
+        "Got away safely!" landed on the field: it picked up the hidden item the player was facing and left its text box open)."""
+        from game.constants import Addr
+        screen = self.mgba.read32(Addr.GMAIN_CALLBACK2)
         self._wait_idle()
+        now = self.mgba.read32(Addr.GMAIN_CALLBACK2)
+        if (screen == Addr.CB2_BATTLE and now != screen) or now == Addr.CB2_OVERWORLD or now in Addr.CB2_MAP_LOAD_SET:
+            return False
         self.mgba.hold(button, 20)
+        return True
 
     def _active_moves_view(self):
         """(move_ids, names, pp, disabled_slot, disabled_turns) for the ACTIVE battler, with a
@@ -474,6 +481,8 @@ class BattleMixin:
                 self.mgba.tick(15)                                      # a fade (the replacement screen coming up): press nothing into it
                 continue
             self._wait_idle()
+            if self.reader.detect_context() != GameContext.IN_BATTLE:
+                continue                                                # the wait ran on into the field (escaped) or the forced party screen (fainted): the top of the loop says which
             ctrl = self.mgba.read32(Addr.BATTLE_CTRL_FUNC)
             if ctrl in (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, *Addr.SAFARI_MENU):
                 self.mgba.write8(Addr.ACTION_CURSOR, Addr.ACTION_RUN)   # select RUN
@@ -503,6 +512,10 @@ class BattleMixin:
             self._advance_to_control(tries=30)                          # the blackout text, back to a Pokémon Center
             return f"{self.FLEE_FAINTED}, and it was your last one: you blacked out and are back where you last healed, with the party restored."
         if outcome or self.reader.detect_context() == GameContext.OVERWORLD:
+            for _ in range(40):                                         # back to the field without a press: there is no text left to close
+                if self.reader.detect_context() != GameContext.TRANSITIONING:
+                    break
+                self.mgba.tick(8)
             return "Got away safely — fled the wild battle."
         return ""
 

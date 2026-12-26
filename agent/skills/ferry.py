@@ -89,7 +89,7 @@ class FerryMixin:
         want = side_of(tuple(target[:2]))
         if want == side_of(here):
             return None
-        again = resume_call or f"go_to({destination!r})"
+        again = resume_call or f"go_to({self._dest_name(destination)!r})"
         stopped = []                                                  # what the walk to the dock had to say, when it did not get there
 
         def walk(dock: tuple) -> str | None:
@@ -97,7 +97,7 @@ class FerryMixin:
             if msg:
                 stopped.append(msg)
             if msg and self._trip:
-                self._trip = {"dest": destination, "target": name, "call": resume_call}
+                self._trip = {"dest": self._dest_name(destination), "target": name, "call": resume_call}
             return msg
 
         ctx = self.reader.detect_context()
