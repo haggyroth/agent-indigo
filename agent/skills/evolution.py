@@ -21,8 +21,31 @@ class EvolutionMixin:
         for _ in range(200):
             if not self._in_evolution_scene():
                 break
-            self.mgba.tap("A")
+            if not self._answer_evolution_move():
+                self.mgba.tap("A")
             self.mgba.tick(4)
+        return True
+
+    def _answer_evolution_move(self) -> bool:
+        """The new form is offered a move and knows four: answer by the same rule as after a battle's level-up (agent/skills/movelearn.py). A alone said YES and then took the first move of
+        the list, whichever it was. True if a question was waiting."""
+        from game.constants import Addr
+        raw = self.mgba.read_range(Addr.TASKS_BASE, Addr.TASK_COUNT * Addr.TASK_STRIDE)
+        for at in range(0, len(raw), Addr.TASK_STRIDE):
+            if raw[at + 4] and int.from_bytes(raw[at:at + 4], "little") == Addr.EVO_TASK:
+                break
+        else:
+            return False
+
+        def data(i: int) -> int:
+            return int.from_bytes(raw[at + 8 + 2 * i:at + 10 + 2 * i], "little")
+        if data(Addr.EVO_STATE) != Addr.EVO_REPLACE_MOVE or data(Addr.EVO_LEARN_STATE) != Addr.EVO_WAIT_YES_NO:
+            return False
+        idx = self._offer_plan(data(Addr.EVO_PARTY_ID))
+        delete_box = data(Addr.EVO_LEARN_YES) == Addr.EVO_SHOW_MOVES         # else "Stop learning it?"
+        self.mgba.tap("A" if delete_box == (idx is not None) else "B")
+        if delete_box and idx is not None:
+            self._forget_on_summary(idx)
         return True
 
     def _settle_evolution(self) -> bool:
@@ -35,6 +58,7 @@ class EvolutionMixin:
         from game.state import GameContext
         for _ in range(20):
             if self._finish_evolution():
+                self._offer_notes()              # log what became of a move the new form was offered
                 return True
             if self.reader.detect_context() == GameContext.OVERWORLD:
                 return False

@@ -386,6 +386,13 @@ class Addr:
     TMCASE_ROW         = 0x0203B114
     TMCASE_SCROLL      = 0x0203B116
     SUMMARY_CB2        = 0x08137EC1
+    # A new move offered OUTSIDE a battle to a Pokémon that knows four, found by tracing gTasks through a Rare Candy. On the party screen (party_menu.c) each question has its own task while
+    # it waits for an answer; in the evolution scene (evolution_scene.c) one task asks both, told apart by its data (s16 from +8): tState, tLearnMoveState, tLearnMoveYesState.
+    PARTY_LEARN_ASK    = 0x08125D95    # Task_HandleReplaceMoveYesNoInput: "Should a move be deleted and replaced?"
+    PARTY_LEARN_STOP   = 0x08126149    # Task_HandleStopLearningMoveYesNoInput: "Stop trying to teach …?"
+    EVO_TASK           = 0x080CE8B1    # Task_EvolutionScene
+    EVO_STATE, EVO_LEARN_STATE, EVO_LEARN_YES, EVO_PARTY_ID = 0, 6, 7, 10
+    EVO_REPLACE_MOVE, EVO_WAIT_YES_NO, EVO_SHOW_MOVES = 22, 4, 5
     SUMMARY_MOVE_CURSOR = 0x0203B16D
     BAG_POCKET_KEYITEMS = 1
 

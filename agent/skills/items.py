@@ -274,16 +274,17 @@ class FieldItemMixin:
                     break
                 self.mgba.tap("A")
                 self.mgba.tick(40)
-        # Advance the result text, then back out to the field. A stone starts an EVOLUTION scene (B would cancel it:
-        # drive it with A) and a Rare Candy / vitamin prints level-up and stat boxes (B dismisses them).
-        for _ in range(6 if iid in STONES or iid in CANDY_VITAMINS else 4):
+        # Advance the result text, then back out to the field. A stone starts an EVOLUTION scene (B would cancel it) and a Rare Candy prints level-up boxes, may offer a move and may evolve.
+        self._field_offers = []
+        if iid in STONES or iid in CANDY_VITAMINS:
             self.mgba.tick(30)
-            if self._in_evolution_scene():
-                self._finish_evolution()
-                self._settle_evolution()
-                continue
-            self.mgba.tap("B")
+            self._finish_party_screen(slot)
+        else:
+            for _ in range(4):
+                self.mgba.tick(30)
+                self.mgba.tap("B")
         self._menus.close_menus()
+        offers = "".join(f" {n}." for n in self._offer_notes())
         qty1 = dict(self.reader.read_items_pocket()).get(iid, 0)
         after = self.reader.read_party()
         name = ITEM_NAMES[iid]
@@ -302,12 +303,12 @@ class FieldItemMixin:
         if iid in STONES:
             now = next((q for q in after if q.personality == party[slot].personality), p)
             if now is not None and now.species_id != party[slot].species_id:
-                return f"Used {name}: {party[slot].species_name} evolved into {now.species_name}! ({qty1} left)"
+                return f"Used {name}: {party[slot].species_name} evolved into {now.species_name}! ({qty1} left)" + offers
             return f"Used {name} on {party[slot].species_name} but it didn't evolve (the evolution may have been cancelled)."
         if iid in CANDY_VITAMINS:
             now = next((q for q in after if q.personality == party[slot].personality), p)
             if now is not None and now.level != party[slot].level:
-                return f"Used {name} on {now.species_name}: L{party[slot].level}→L{now.level} ({qty1} left)."
+                return f"Used {name} on {now.species_name}: L{party[slot].level}→L{now.level} ({qty1} left)." + offers
             if iid in VITAMINS and now is not None:
                 idx, stat, _kind = VITAMINS[iid]
                 was = party[slot]

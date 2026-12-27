@@ -24,6 +24,9 @@ class _EvoFake:
         assert addr == Addr.GMAIN_CALLBACK2
         return self.cb2
 
+    def read_range(self, _addr, n):
+        return bytes(n)                          # no task running: no question about a new move is open
+
     def tap(self, button):
         self.presses.append(button)
         if button == "A":

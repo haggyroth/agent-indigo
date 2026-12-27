@@ -335,6 +335,14 @@ def _matches(node, goal) -> bool:
 UNWALKABLE_MAPS = frozenset({(3, 11)})
 
 
+# A lift's door leads back to the floor it stands at, which no table can know (MAP_DYNAMIC), so a trip that began inside one had no way out at all: heal() and go_to() said that nothing was
+# reachable. {lift: (its door, a floor to plan from)}: a way out for a trip that STARTS in the lift, never a way through it. The trip is planned again from the floor it comes out on.
+LIFT_DOORS = {(1, 46): ((2, 5), (1, 43)),        # Rocket Hideout (agent/skills/hideout.py picks the floor on its panel)
+              (1, 58): ((2, 5), (1, 47)),        # Silph Co.
+              (2, 11): ((2, 5), (2, 10)),        # Trainer Tower
+              (10, 6): ((2, 5), (10, 0))}        # Celadon Department Store
+
+
 def _search(start, conn, warp, accept, warps=True, avoid_edges=(), avoid_maps=(), blk=None, srf=None):
     """BFS. accept(node) -> truthy ends the search; returns (node, steps) or None.
     avoid_edges: set of (from_node, kind, arg) the runtime has learned are blocked. `blk` (node -> [(x, y, node)]) adds ("cut", (x, y), node) steps:
@@ -346,6 +354,7 @@ def _search(start, conn, warp, accept, warps=True, avoid_edges=(), avoid_maps=()
         cand = [("connection", d, n) for d, n in sorted(conn.get(cur, []), key=str)]
         if warps:
             cand += [("warp", (x, y), n) for (x, y, n) in warp.get(cur, [])]
+            cand += [("warp", *LIFT_DOORS[cur[:2]])] if cur == start and cur[:2] in LIFT_DOORS else []
             cand += [("snorlax", (x, y), n) for (x, y, n) in _R_SNZ.get(cur, [])] if conn is _R_CONN else []
             if blk:
                 cand += [("cut", (x, y), n) for (x, y, n) in blk.get(cur, [])]

@@ -100,7 +100,7 @@ class MenuDriver:
         (Down would walk the player) — guarded."""
         if self.ctx() in (GameContext.OVERWORLD, GameContext.IN_BATTLE):
             return False
-        before = self.menu_cursor()
+        before, opening = self.menu_cursor(), self.ctx() != GameContext.IN_MENU
         self.mgba.tap("Down"); self.mgba.tick(10)
         moved = self.menu_cursor() != before
         if moved:
@@ -111,6 +111,13 @@ class MenuDriver:
             moved = self.menu_cursor() != before
             if moved:
                 self.mgba.tap("Down"); self.mgba.tick(10)
+            elif opening and self.ctx() == GameContext.IN_MENU:
+                # The menu opened BETWEEN the two presses: the Down came too early and the Up did nothing on the first row. Called "not live", the caller's next A picked that row unseen
+                # (the Game Corner clerk sold 50 coins with every round of it).
+                self.mgba.tap("Down"); self.mgba.tick(10)
+                moved = self.menu_cursor() != before
+                if moved:
+                    self.mgba.tap("Up"); self.mgba.tick(10)
         return moved
 
     def describe(self) -> str:
