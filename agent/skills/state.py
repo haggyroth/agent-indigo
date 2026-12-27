@@ -108,6 +108,7 @@ class SkillState:
     _offer_resolved = 0          # last move-offer id already declined/accepted (gMoveToLearn LINGERS after a decline)
     _offer_learner = None        # …and the party slot it was offered to (another Pokémon can be offered the same move)
     _learn_in_battle = False     # this battle's lingering-offer baseline has been taken
+    _field_offers = lazy(list)   # [(party slot, move id, its moves then)]: offers met outside a battle (Rare Candy, evolution), told by _offer_notes
 
     # ── quests / menus ──────────────────────────────────────────────────────────────────────────
     _vermilion_cans = None       # (can1, can2) read once: a gym trainer's battle can interrupt the switch puzzle mid-way

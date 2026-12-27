@@ -74,7 +74,8 @@ class GameCornerMixin:
                 self.mgba.tick(30)
                 if self._menus.choice_live():
                     return True
-            self.mgba.tap("A")
+            if self.reader.detect_context() != GameContext.IN_MENU:         # a list that is up but not taking keys yet: an A would pick from it
+                self.mgba.tap("A")
         return False
 
     def _menu_pick(self, index: int) -> bool:
@@ -137,26 +138,29 @@ class GameCornerMixin:
             return f"{got} coins cost ¥{cost} and you have ¥{self.reader.read_money()}."
         if (msg := self._go_to_map_tuple(GAME_CORNER, "Celadon Game Corner", call)):
             return msg
-        bought = 0
-        for lot_coins, lot_yen in sorted(COIN_LOTS, key=lambda l: -l[0]):
-            while bought + lot_coins <= got and (got - bought) >= lot_coins:
-                before = self.reader.read_coins()
+        yen = self.reader.read_money()
+
+        def bought() -> int:                             # by the Coin Case, never by our own count: what was paid for must be reported, whatever went wrong
+            return self.reader.read_coins() - have
+
+        def so_far() -> str:
+            self._leave_clerk()
+            return f"{bought()} of {got} coins bought for ¥{yen - self.reader.read_money()}; you have {self.reader.read_coins()} coins and ¥{self.reader.read_money()}"
+        for lot_coins, _lot_yen in sorted(COIN_LOTS, key=lambda l: -l[0]):
+            while got - bought() >= lot_coins:
+                before = bought()
                 if not self._open_clerk_menu(COIN_CLERK):
-                    self._leave_clerk()
-                    return f"Couldn't open the coin clerk's menu (bought {bought} so far) — {call} again."
+                    return f"Couldn't open the coin clerk's menu ({so_far()}). game_corner('buy_coins', amount) buys the rest."
                 if not self._menu_pick(next(i for i, l in enumerate(COIN_LOTS) if l[0] == lot_coins)):
-                    self._leave_clerk()
-                    return "Couldn't pick the coin lot."
+                    return f"Couldn't pick the coin lot ({so_far()})."
                 self._leave_clerk()
-                gained = self.reader.read_coins() - before
-                if gained <= 0:
-                    self._leave_clerk()
-                    return f"The clerk didn't sell coins (bought {bought} so far; ¥{self.reader.read_money()} left)."
-                bought += gained
+                if bought() <= before:
+                    return f"The clerk didn't sell coins ({so_far()})."
         self._leave_clerk()
         from agent import events
-        events.emit("shop", f"bought {bought} coins (¥{cost})")
-        return f"Bought {bought} coins for ¥{cost}. Coins: {self.reader.read_coins()}, money ¥{self.reader.read_money()}."
+        paid = yen - self.reader.read_money()
+        events.emit("shop", f"bought {bought()} coins (¥{paid})")
+        return f"Bought {bought()} coins for ¥{paid}. Coins: {self.reader.read_coins()}, money ¥{self.reader.read_money()}."
 
     # ── prizes ───────────────────────────────────────────────────────────────────────────────────
     def _buy_prize(self, prize, auto_coins: bool = False) -> str:

@@ -179,6 +179,7 @@ class Addr:
     # are tasks too; they are what tells a menu from a warp fade when the stale MENU_OPEN byte and FIELD_LOCKED read the same for both.
     TASKS_BASE, TASK_STRIDE, TASK_COUNT = 0x03005090, 0x28, 16
     START_MENU_TASK = 0x0806F1F1                   # present in gTasks only while the Start menu is open
+    STORAGE_MENU_TASK = 0x0808C371                 # Pokémon storage: WITHDRAW / DEPOSIT / MOVE …
     TRAINER_SEES_TASK = 0x08081EB1                 # trainer_see.c: a trainer has spotted the player and is walking up; it always ends in a battle
     # Every task that waits for a choice on the field. Found by scanning the ROM for each caller of the game's menu-input routines (Menu_ProcessInput*, ListMenu_ProcessInput)
     # and checked live: a Down press moves the cursor under these and under no other task. Screens with their own callback2 (Bag, party, Mart list …) are not here.
@@ -189,7 +190,7 @@ class Addr:
         0x0809ABE5,                                # the Mart's BUY / SELL / SEE YA
         0x080BF535,                                # menu_helpers.c: a Yes/No with callbacks
         0x08106EA5,                                # ListMenuDummyTask: exists while any scrolling list does (elevator floors, Day Care, PC items)
-        0x0808C371,                                # Pokémon storage: WITHDRAW / DEPOSIT / MOVE …
+        STORAGE_MENU_TASK,
         0x080EB7F5, 0x080EC0B1, 0x080EC135, 0x080EC2FD,   # the player's PC: top menu, item storage, mail, mail Yes/No
     ))
     WARP_TASKS = (0x0807E6ED, 0x08079D91, 0x0807F1D9, 0x0807F2D1)   # a warp's fade-out, fade-in and the arrival pop-ups (sampled every frame across a Pokémon Center exit)
@@ -386,6 +387,13 @@ class Addr:
     TMCASE_ROW         = 0x0203B114
     TMCASE_SCROLL      = 0x0203B116
     SUMMARY_CB2        = 0x08137EC1
+    # A new move offered OUTSIDE a battle to a Pokémon that knows four, found by tracing gTasks through a Rare Candy. On the party screen (party_menu.c) each question has its own task while
+    # it waits for an answer; in the evolution scene (evolution_scene.c) one task asks both, told apart by its data (s16 from +8): tState, tLearnMoveState, tLearnMoveYesState.
+    PARTY_LEARN_ASK    = 0x08125D95    # Task_HandleReplaceMoveYesNoInput: "Should a move be deleted and replaced?"
+    PARTY_LEARN_STOP   = 0x08126149    # Task_HandleStopLearningMoveYesNoInput: "Stop trying to teach …?"
+    EVO_TASK           = 0x080CE8B1    # Task_EvolutionScene
+    EVO_STATE, EVO_LEARN_STATE, EVO_LEARN_YES, EVO_PARTY_ID = 0, 6, 7, 10
+    EVO_REPLACE_MOVE, EVO_WAIT_YES_NO, EVO_SHOW_MOVES = 22, 4, 5
     SUMMARY_MOVE_CURSOR = 0x0203B16D
     BAG_POCKET_KEYITEMS = 1
 

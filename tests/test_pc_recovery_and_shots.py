@@ -112,7 +112,7 @@ def test_other_errors_are_returned_untouched_and_a_stale_menu_is_cleared_first()
 
 
 def _pc_menu_sim(first_menu_live):
-    """The PC dialogue: dialogue boxes, the 4-entry 'Which PC?' menu, more dialogue, then the 5-entry storage menu (cursor starts on WITHDRAW). A on the storage menu opens
+    """The PC dialogue: dialogue boxes, the 'Which PC?' menu (five entries after the Hall of Fame, like the next one), more dialogue, then the storage menu (cursor starts on WITHDRAW). A on the storage menu opens
     the screen for whichever mode the cursor is on."""
     st = {"i": 0, "cursor": 0, "opened": None, "presses": []}
     screens = ["dialogue", "which_pc", "dialogue", "storage_menu"]
@@ -120,10 +120,10 @@ def _pc_menu_sim(first_menu_live):
     def cur():
         return screens[min(st["i"], len(screens) - 1)]
 
-    def read8(addr):
+    def read_range(_addr, n):                                                 # gTasks: the storage menu runs a task of its own
         from game.constants import Addr
-        assert addr == Addr.MENU_CURSOR + 2
-        return {"which_pc": 3, "storage_menu": 4}.get(cur(), 0)               # sMenu.maxCursorPos
+        func = Addr.STORAGE_MENU_TASK if cur() == "storage_menu" else 0x0809CC6D if cur() == "which_pc" else 0
+        return (func.to_bytes(4, "little") + bytes([bool(func)])).ljust(n, b"\0")
 
     def hold(btn, n):
         if cur() == "storage_menu":
@@ -132,7 +132,7 @@ def _pc_menu_sim(first_menu_live):
             st["i"] += 1
 
     c = client()
-    c.mgba = NS(read8=read8, hold=hold, tick=lambda n: None)
+    c.mgba = NS(read_range=read_range, hold=hold, tick=lambda n: None)
     c._in_storage = lambda: st["opened"] is not None
     c._menu_driver = NS(choice_live=lambda: cur() == "storage_menu" or (cur() == "which_pc" and first_menu_live))
     c._mcur = lambda: st["cursor"]
@@ -150,7 +150,7 @@ def test_the_storage_menu_is_steered_to_the_mode_even_when_the_which_pc_menu_rea
     for mode in (0, 1, 2):
         c, st = _pc_menu_sim(first_menu_live)
         assert c._pc_to_storage(mode) is None and st["opened"] == mode, (mode, st)
-        assert st["presses"] == ["Down"] * mode                                  # and the 4-entry menu before it was never steered
+        assert st["presses"] == ["Down"] * mode                                  # and the menu before it was never steered
 
 
 # ── stall snapshots (agent.failure_shots.note_stall) ──────────────────────────────────────────────

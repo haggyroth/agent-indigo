@@ -66,23 +66,113 @@ class MoveLearnMixin:
 
     def _learn_would_accept(self) -> bool:
         """Would the forget policy learn the offered move (True) or decline it (False)?"""
+        _slot, mon = self._learner()
+        return self._slot_to_forget(mon, self._offered_move()) is not None
+
+    @staticmethod
+    def _slot_to_forget(mon, move_id: int) -> int | None:
+        """The move slot (0-3) of `mon` that move `move_id` should go over, or None to keep the four it has (knowledge.movelearn)."""
         from knowledge.movelearn import choose_move_to_forget
         from knowledge.leafgreen_data import POKEMON_TYPES
         from game.constants import MOVE_NAMES
-        _slot, mon = self._learner()
-        cur = mon.move_names if mon else []
-        if len(cur) != 4:
-            return False
+        if mon is None or len(mon.move_names) != 4:
+            return None
         own = POKEMON_TYPES.get((mon.species_name or "").upper().strip(), ())
-        return choose_move_to_forget(cur, MOVE_NAMES.get(self._offered_move(), ""), own) is not None
+        return choose_move_to_forget(list(mon.move_names), MOVE_NAMES.get(move_id, ""), own)
+
+    # ── the same question outside a battle: after a Rare Candy (party screen) and in an evolution scene ──
+    def _offer_plan(self, slot: int) -> int | None:
+        """The move slot to give up for the move now offered to party `slot` (None: decline), remembering the offer so that _offer_notes can say how it ended."""
+        from game.constants import Addr
+        move = self.mgba.read16(Addr.MOVE_TO_LEARN)
+        party = self.reader.read_party()
+        mon = party[slot] if slot < len(party) else None
+        if mon is not None and (slot, move) not in [o[:2] for o in self._field_offers]:
+            self._field_offers.append((slot, move, tuple(mon.move_names)))
+        return self._slot_to_forget(mon, move)
+
+    def _offer_notes(self) -> list[str]:
+        """What became of the moves offered since the last call, read back from the party (and logged)."""
+        from agent import events
+        from game.constants import MOVE_NAMES
+        notes, party = [], self.reader.read_party()
+        for slot, move, before in self._field_offers:
+            if slot >= len(party):
+                continue
+            who, new, now = party[slot].species_name or f"slot {slot + 1}", MOVE_NAMES.get(move, f"move {move}"), party[slot].move_names
+            gone = [m for m in before if m and m not in now]
+            notes.append(f"{who} learned {new} (forgot {', '.join(gone) or 'nothing'})" if new in now
+                         else f"{who} was offered {new} and kept its moves instead ({', '.join(m for m in now if m)})")
+        self._field_offers = []
+        for note in notes:
+            events.emit("note", note, log=False)
+        return notes
+
+    def _forget_on_summary(self, idx: int) -> None:
+        """On the way to the "which move?" screen, or on it: put the cursor on move `idx` and press A; B (keep them all) if the cursor will not go there."""
+        from game.constants import Addr
+        for _ in range(60):
+            cb2 = self.mgba.read32(Addr.GMAIN_CALLBACK2)
+            if cb2 == Addr.SUMMARY_CB2:
+                break
+            if cb2 == Addr.CB2_PARTY_MENU:
+                self.mgba.tap("A")                       # "Which move should be forgotten?" waits for a key there
+            self.mgba.tick(10)
+        else:
+            return
+        self.mgba.tick(70)
+        self.mgba.tap("Down")                            # the cursor variable is the last visit's until a key moves it (see deleter.py)
+        self.mgba.tick(16)
+        self.mgba.tap("Up")
+        self.mgba.tick(16)
+        for _ in range(10):
+            cur = self.mgba.read8(Addr.SUMMARY_MOVE_CURSOR)
+            if cur == idx:
+                break
+            self.mgba.tap("Down" if cur < idx else "Up")
+            self.mgba.tick(16)
+        self.mgba.tap("A" if self.mgba.read8(Addr.SUMMARY_MOVE_CURSOR) == idx else "B")
+        for _ in range(60):
+            if self.mgba.read32(Addr.GMAIN_CALLBACK2) in (Addr.CB2_PARTY_MENU, Addr.CB2_EVOLUTION):
+                return
+            self.mgba.tick(10)
+
+    def _finish_party_screen(self, slot: int) -> None:
+        """An item was used on party `slot`: see its texts, level-up boxes, new moves and evolution through until the party screen has closed. The question about a new move goes round in
+        circles under B alone ("Stop trying to teach it?" — no — "Should a move be deleted?"), and the screen cannot be left while it is open."""
+        from game.constants import Addr
+        from game.memory_reader import active_task_funcs
+        away = 0
+        for _ in range(200):
+            cb2 = self.mgba.read32(Addr.GMAIN_CALLBACK2)
+            if self._in_evolution_scene():
+                self._finish_evolution()
+                away = 0
+                continue
+            if cb2 != Addr.CB2_PARTY_MENU:               # closing, or loading the evolution: B there would cancel it
+                away += 1
+                if away > 12:
+                    return
+                self.mgba.tick(10)
+                continue
+            away = 0
+            tasks = active_task_funcs(self.mgba)
+            if Addr.PARTY_LEARN_ASK in tasks:
+                idx = self._offer_plan(slot)
+                self.mgba.tap("B" if idx is None else "A")
+                if idx is not None:
+                    self._forget_on_summary(idx)
+            elif Addr.PARTY_LEARN_STOP in tasks:
+                self.mgba.tap("A" if self._offer_plan(slot) is None else "B")
+            else:
+                self.mgba.tap("B")
+            self.mgba.tick(20)
 
     def _resolve_move_learn(self) -> str | None:
         """At a LIVE delete box, apply the value-based forget policy (knowledge.movelearn): learn the new move
         when it clearly beats the cheapest move we may forget, navigating the KNOWN MOVES summary to ANY slot
         (it used to accept only slot 0 and decline everything else — why SolarBeam / Razor Leaf kept being
         refused). Otherwise decline. Returns a short note, which names the Pokémon and is read back from its moves."""
-        from knowledge.movelearn import choose_move_to_forget
-        from knowledge.leafgreen_data import POKEMON_TYPES
         from game.constants import MOVE_NAMES
         idx, mon = self._learner()
         self._offer_learner = idx
@@ -91,8 +181,7 @@ class MoveLearnMixin:
         cur, who = list(mon.move_names), mon.nickname or mon.species_name or f"slot {idx + 1}"
         ml = self._offered_move()
         new_name = MOVE_NAMES.get(ml, f"move {ml}")
-        own = POKEMON_TYPES.get((mon.species_name or "").upper().strip(), ())
-        slot = choose_move_to_forget(cur, new_name, own) if len(cur) == 4 else None
+        slot = self._slot_to_forget(mon, ml)
         if slot is None:
             self._decline_at_box()
             return f"{who} declined {new_name} (not better than what it already knows)"

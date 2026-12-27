@@ -10,6 +10,7 @@ party panel = slot).
 import re
 
 from game.constants import Addr
+from game.memory_reader import active_task_funcs
 from game.state import GameContext, can_battle
 from knowledge.places import place_name
 
@@ -157,14 +158,13 @@ class PCMixin:
 
     def _pc_to_storage(self, mode: int) -> str | None:
         """Press A through the PC dialogue to the storage screen, steering the storage-system menu (WITHDRAW / DEPOSIT / MOVE) onto `mode`.
-        That menu is recognised by its SIZE — five entries, so sMenu.maxCursorPos (MENU_CURSOR + 2) is 4 — not by counting menus: the 'Which PC?' menu before it
-        can read as no menu at all (a stale flag keeps the context on OVERWORLD), which used to make the storage menu 'menu #1', never steered, so A took the default
-        WITHDRAW ('Can't take any more POKéMON.' with a full party) forever."""
+        That menu is recognised by its own task, never by counting menus or by its five entries: once the League is won the 'Which PC?' menu before it has five too
+        (Someone's, the player's, Oak's, HALL OF FAME, LOG OFF), and steering THAT to `mode` opened the player's own PC."""
         steered = False
         for _ in range(60):
             if self._in_storage():
                 break
-            if not steered and self.mgba.read8(Addr.MENU_CURSOR + 2) == 4 and self._menus.choice_live():
+            if not steered and Addr.STORAGE_MENU_TASK in active_task_funcs(self.mgba) and self._menus.choice_live():
                 for _k in range(6):
                     if self._mcur() == mode:
                         break
