@@ -179,6 +179,7 @@ class Addr:
     # are tasks too; they are what tells a menu from a warp fade when the stale MENU_OPEN byte and FIELD_LOCKED read the same for both.
     TASKS_BASE, TASK_STRIDE, TASK_COUNT = 0x03005090, 0x28, 16
     START_MENU_TASK = 0x0806F1F1                   # present in gTasks only while the Start menu is open
+    STORAGE_MENU_TASK = 0x0808C371                 # Pokémon storage: WITHDRAW / DEPOSIT / MOVE …
     TRAINER_SEES_TASK = 0x08081EB1                 # trainer_see.c: a trainer has spotted the player and is walking up; it always ends in a battle
     # Every task that waits for a choice on the field. Found by scanning the ROM for each caller of the game's menu-input routines (Menu_ProcessInput*, ListMenu_ProcessInput)
     # and checked live: a Down press moves the cursor under these and under no other task. Screens with their own callback2 (Bag, party, Mart list …) are not here.
@@ -189,7 +190,7 @@ class Addr:
         0x0809ABE5,                                # the Mart's BUY / SELL / SEE YA
         0x080BF535,                                # menu_helpers.c: a Yes/No with callbacks
         0x08106EA5,                                # ListMenuDummyTask: exists while any scrolling list does (elevator floors, Day Care, PC items)
-        0x0808C371,                                # Pokémon storage: WITHDRAW / DEPOSIT / MOVE …
+        STORAGE_MENU_TASK,
         0x080EB7F5, 0x080EC0B1, 0x080EC135, 0x080EC2FD,   # the player's PC: top menu, item storage, mail, mail Yes/No
     ))
     WARP_TASKS = (0x0807E6ED, 0x08079D91, 0x0807F1D9, 0x0807F2D1)   # a warp's fade-out, fade-in and the arrival pop-ups (sampled every frame across a Pokémon Center exit)
