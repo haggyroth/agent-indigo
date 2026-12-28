@@ -117,7 +117,7 @@ HM_REQUIREMENTS: dict[str, dict] = {
 MILESTONES: tuple[str, ...] = (
     "starter_chosen", "delivered_oaks_parcel",
     "beat_brock", "got_cut", "beat_misty",
-    "beat_surge", "got_flash", "cleared_rock_tunnel",
+    "beat_surge", "got_flash", "cleared_rock_tunnel", "reached_lavender",
     "got_silph_scope", "rescued_mr_fuji", "got_poke_flute",
     "beat_erika", "beat_koga", "beat_sabrina", "beat_blaine", "beat_giovanni",
     "got_surf", "got_strength", "got_fly",

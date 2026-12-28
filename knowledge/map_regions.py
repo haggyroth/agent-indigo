@@ -3771,7 +3771,7 @@ CONN_RANGES: dict[tuple, tuple[int, int]] = {
 # One-way ledge hops between regions of the same map: (from tag, to tag). A region can
 # use any warp/edge reachable from a region it can ledge-hop into.
 LEDGE_LINKS: dict[tuple[int, int], list[tuple[str, str]]] = {
-    (1, 97): [('0', '1')],
+    (1, 97): [('0', '1'), ('1', '2')],
     (1, 103): [('1', '0')],
     (1, 111): [('2', '1'), ('3', '1'), ('4', '1')],
     (1, 115): [('1', '0')],
@@ -3779,7 +3779,7 @@ LEDGE_LINKS: dict[tuple[int, int], list[tuple[str, str]]] = {
     (3, 3): [('1', '0'), ('2', '0'), ('2', '7')],
     (3, 10): [('3', '5')],
     (3, 22): [('0', '3'), ('1', '0')],
-    (3, 23): [('2', '0')],
+    (3, 23): [('1', '2'), ('2', '0')],
     (3, 28): [('2', '1')],
     (3, 32): [('1', '0')],
     (3, 33): [('0', '2')],
@@ -3798,6 +3798,12 @@ BLOCKER_LINKS: dict[tuple[int, int], list[tuple]] = {
     (3, 20): [('0', '1', 11, 12, 11, 14), ('1', '2', 18, 25, 18, 27), ('4', '3', 14, 69, 16, 69), ('4', '3', 15, 62, 17, 62)],
     (3, 32): [('1', '0', 0, 47, 2, 47)],
     (3, 34): [('1', '4', 41, 10, 41, 12)],
+}
+
+# The same, where the way past the tree runs on through a part with no door or edge of its own (and over ledges): (from tag, to tag, x, y of the tile it comes out on).
+# ONE-WAY each, because of the ledges.
+BLOCKER_PATHS: dict[tuple[int, int], list[tuple]] = {
+    (3, 27): [('1', '3', 1, 8), ('3', '1', 63, 5)],
 }
 
 # Land regions of one map that touch the same body of water: (tag a, tag b, a-shore x, y, b-shore x, y). Two-way; Surf crosses. route_to's third pass.

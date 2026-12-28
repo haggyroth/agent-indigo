@@ -88,6 +88,24 @@ def test_trainers_that_vanish_at_a_story_event_are_warned_about_until_it_happens
     assert "Rocket Admin" in sweeps.missable_note("Five Island region", sweeps.progress("Five Island region", lambda f: False), lambda f: False)
 
 
+def test_silph_cos_trainers_all_leave_with_giovanni():
+    """Decomp: SilphCo_11F removes Giovanni and two grunts by `removeobject`, which sets their hide flag — the one of every Rocket and scientist in the building."""
+    (hide, name, members), = AREAS["Silph Co."]["vanish"]
+    assert (hide, name) == (83, "FLAG_HIDE_SILPH_ROCKETS") and set(members) == set(AREAS["Silph Co."]["trainers"])
+    note = sweeps.missable_note("Silph Co.", sweeps.progress("Silph Co.", lambda f: False), lambda f: False)
+    assert "30 of its 30 trainers vanish when you beat Giovanni on Silph Co. 11F" in note
+
+
+def test_trainers_who_left_are_not_left_to_do():
+    beaten = set(AREAS["Silph Co."]["trainers"][:4])
+    items = set(AREAS["Silph Co."]["items"]) | set(AREAS["Silph Co."]["hidden"])
+    def before(f): return f in beaten or f in items
+    def after(f): return before(f) or f == 83
+    assert sweeps.gone_trainers("Silph Co.", before) == [] and len(sweeps.gone_trainers("Silph Co.", after)) == 26
+    assert "Silph Co." in dict(sweeps.started(before)) and "Silph Co." not in dict(sweeps.started(after))
+    assert "4/30 trainers (26 went away unbeaten" in sweeps.line("Silph Co.", sweeps.progress("Silph Co.", after), 26)
+
+
 # ── the generator's helpers (synthetic input) ────────────────────────────────────────────────────
 
 def test_the_generator_resolves_defines_and_trainer_scripts(tmp_path):

@@ -13,6 +13,9 @@ BASE = ["starter_chosen", "delivered_oaks_parcel"]
 LATE = [*BASE, "got_cut", "got_silph_scope", "got_poke_flute", "got_surf"]
 
 
+PAST = [*BASE, "got_cut", "reached_lavender"]
+
+
 def at(map_id, badges):
     return NS(map_bank=map_id[0], map_id=map_id[1], badges=badges)
 
@@ -38,7 +41,7 @@ def test_indoors_and_out_the_objective_is_the_phases_own(badges, milestones, wan
 
 def test_every_phase_has_a_step_and_every_guide_entry_a_real_phase():
     assert {p for d in nav.ROUTE_GUIDE.values() for p in d} <= set(nav.STORY_PATH) and set(nav._LOCAL_BEARING) <= set(nav.STORY_PATH)
-    seen = {nav.derive_phase(at((3, 0), b), m) for b in range(9) for m in ([], BASE[:1], BASE, LATE[:3], LATE[:4], LATE[:5], LATE)}
+    seen = {nav.derive_phase(at((3, 0), b), m) for b in range(9) for m in ([], BASE[:1], BASE, LATE[:3], [*LATE[:3], "reached_lavender"], LATE[:4], LATE[:5], LATE)}
     assert seen == set(nav.STORY_PATH)
 
 
@@ -64,7 +67,7 @@ def test_no_place_is_given_a_hand_written_corner():
 def test_the_bearing_fits_the_map_and_there_is_none_indoors():
     assert nav.get_travel_direction(at(nav.VIRIDIAN, 8), LATE) == "W"        # Route 22 is west of Viridian
     assert nav.get_travel_direction(at((3, 42), 8), LATE) == "N"
-    assert nav.get_travel_direction(at(nav.VERMILION, 3), LATE) == "N" and nav.get_travel_direction(at((3, 26), 3), LATE) == "W"
+    assert nav.get_travel_direction(at(nav.VERMILION, 3), LATE) == "N" and nav.get_travel_direction(at((3, 26), 3), PAST) == "W"
     assert nav.get_travel_direction(at((5, 4), 1), BASE) is None
 
 
@@ -76,3 +79,19 @@ def test_the_journal_records_what_the_cartridge_proves(tmp_path):
     assert ltm.adopt_proven_milestones(lambda s: s in live) == []
     assert nav.derive_phase(at(nav.VERMILION, 3), ltm.data["milestones"]) == "post_surge_heading_east"
     assert ltm.reconcile_model_milestones(lambda s: s != ("flag", 0x237) and s in live) == ["got_cut"]                     # an older save, loaded later
+
+
+@pytest.mark.parametrize("here", [nav.LAVENDER, nav.CELADON, nav.SAFFRON, (3, 26), (3, 25), (10, 12), nav.CERULEAN])
+def test_past_rock_tunnel_the_goal_is_erika_and_not_the_tunnel(here):
+    text = nav.get_route_guidance(at(here, 3), PAST)
+    assert "Rock Tunnel" not in text and "Reach Lavender" not in text and ("Celadon" in text or "Erika" in text), text
+
+
+def test_before_lavender_the_tunnel_is_still_the_way():
+    assert "Rock Tunnel" in nav.get_route_guidance(at(nav.CERULEAN, 3), PAST[:-1])
+
+
+def test_the_visited_flags_prove_that_the_tunnel_is_behind():
+    ltm = LongTermMemory.__new__(LongTermMemory)
+    ltm.data, ltm.save = copy.deepcopy(DEFAULTS), lambda: None
+    assert "reached_lavender" in ltm.adopt_proven_milestones(lambda s: s == ("flag", 0x894))

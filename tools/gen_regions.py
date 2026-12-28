@@ -218,6 +218,37 @@ def pocket_tags(lab, w, h, soft, tags):
     return out
 
 
+def pocket_paths(blk, ledges, tags):
+    """(ledge paths, tree paths) between two TAGGED regions that run through pockets with no tag of their own — [(from, to)] and [(from, to, x, y)], one-way, labels; (x, y) is the tile the
+    last hop lands on. Only regions that touch were linked, so Route 9 (its Cut tree opens into a middle part between ledges, with no door or edge) was two halves with no way between them,
+    and every trip from Lavender back to Cerulean was held to need Saffron and the Tea. `blk` / `ledges`: gen_regions' {(a, b, ax, ay, bx, by)} trees and {(a, b, bx, by)} ledge hops."""
+    hops = {}
+    for a, b, ax, ay, bx, by in blk:
+        hops.setdefault(a, []).append((b, True, bx, by))
+        hops.setdefault(b, []).append((a, True, ax, ay))
+    for a, b, bx, by in ledges:
+        hops.setdefault(a, []).append((b, False, bx, by))
+    by_ledge, by_tree = set(), {}
+    for start in sorted(tags):
+        seen, todo = {(start, False)}, [(start, False)]
+        while todo:                                                         # breadth first; a state is (region, was a tree on the way?)
+            here, cut = todo.pop(0)
+            for there, tree, x, y in sorted(hops.get(here, [])):
+                state = (there, cut or tree)
+                if there in tags:
+                    if here != start and there != start:                    # a direct hop is in LEDGE_LINKS / BLOCKER_LINKS already
+                        if state[1]:
+                            by_tree.setdefault((start, there), (x, y))
+                        else:
+                            by_ledge.add((start, there))
+                elif state not in seen:
+                    seen.add(state)
+                    todo.append(state)
+    direct = {(a, b) for a, b, *_ in ledges} | by_ledge
+    crossed = {(a, b) for a, b, *_ in blk} | {(b, a) for a, b, *_ in blk}
+    return sorted(by_ledge), sorted((a, b, x, y) for (a, b), (x, y) in by_tree.items() if (a, b) not in direct | crossed)
+
+
 def arrival_label(lab, w, h, x, y):
     """Region you stand in after a warp lands on (x, y): the tile itself if walkable, else
     the tile the game walks you out onto (prefer south/the doormat exit)."""
@@ -281,7 +312,7 @@ def main():
             if 0 <= ax < w and 0 <= ay < h and 0 <= bx < w and 0 <= by < h:
                 la, lb = lab[ay][ax], lab[by][bx]
                 if la >= 0 and lb >= 0 and la != lb:
-                    ledges.add((la, lb))          # one-way: hop from region la down to lb
+                    ledges.add((la, lb, bx, by))          # one-way: hop from region la down to lb, landing on (bx, by)
         info[gn] = dict(lab=lab, w=w, h=h, touch=touch, ledges=ledges, blk=blk, soft=soft, surf=surf_links(lab, water_grid(pf, lay), w, h))
     # Incoming connections also make a region interesting on the DESTINATION side.
     for gn, d in maps.items():
@@ -295,6 +326,7 @@ def main():
     def node_tag(gn, lbl):
         return tag[gn].get(lbl) if gn in split else None
 
+    paths = {gn: pocket_paths(info[gn]["blk"], info[gn]["ledges"], tag[gn]) for gn in split}
     pockets = {gn: pocket_tags(info[gn]["lab"], info[gn]["w"], info[gn]["h"], info[gn]["soft"], tag[gn]) for gn in split}
 
     out = sys.stdout
@@ -380,8 +412,8 @@ def main():
     out.write("# use any warp/edge reachable from a region it can ledge-hop into.\n")
     out.write("LEDGE_LINKS: dict[tuple[int, int], list[tuple[str, str]]] = {\n")
     for gn in sorted(split):
-        links = sorted({(tag[gn][a], tag[gn][b]) for (a, b) in info[gn]["ledges"]
-                        if a in tag[gn] and b in tag[gn]})
+        links = sorted({(tag[gn][a], tag[gn][b]) for (a, b, *_at) in info[gn]["ledges"] if a in tag[gn] and b in tag[gn]}
+                       | {(tag[gn][a], tag[gn][b]) for a, b in paths[gn][0]})
         if links:
             out.write(f"    {gn}: {links!r},\n")
     out.write("}\n\n")
@@ -393,6 +425,13 @@ def main():
                         if a in tag[gn] and b in tag[gn]})
         if links:
             out.write(f"    {gn}: {links!r},\n")
+    out.write("}\n\n")
+    out.write("# The same, where the way past the tree runs on through a part with no door or edge of its own (and over ledges): (from tag, to tag, x, y of the tile it comes out on).\n")
+    out.write("# ONE-WAY each, because of the ledges.\n")
+    out.write("BLOCKER_PATHS: dict[tuple[int, int], list[tuple]] = {\n")
+    for gn in sorted(split):
+        if paths[gn][1]:
+            out.write(f"    {gn}: {[(tag[gn][a], tag[gn][b], x, y) for a, b, x, y in paths[gn][1]]!r},\n")
     out.write("}\n\n")
     out.write("# Land regions of one map that touch the same body of water: (tag a, tag b, a-shore x, y, b-shore x, y). Two-way; Surf crosses. route_to's third pass.\n")
     out.write("SURF_LINKS: dict[tuple[int, int], list[tuple]] = {\n")

@@ -16,7 +16,7 @@ from knowledge.leafgreen_data import MILESTONES
 from config import (LLM_BASE_URL, LLM_API_KEY, MODEL_NAME, TEMPERATURE, MAX_TOKENS,
                     ENABLE_THINKING, SCREENSHOT_PATH, LLM_TIMEOUT, LLM_RETRIES, prompt_token_budget)
 from agent import events
-from agent.state_tail import TAIL_TOOLS, state_tail
+from agent.state_tail import TAIL_TOOLS, foe_named, state_tail
 from agent.skills.base import NO_RESUME, SkillBase, call_text
 from knowledge.run_modes import HALL_OF_FAME, NUZLOCKE_HIDDEN, hidden_tools
 from knowledge.places import place_name
@@ -329,7 +329,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
                     log_once("client.step", "client.step: tolerated failure (continuing with a default)")
                     result = self._failure_text(tc.function.name, tc.function.arguments, e)
                 _cost1 = self._cost()
-                result = self._with_state_tail(tc.function.name, result)
+                result = self._with_state_tail(tc.function.name, result, battle_began=not _was_battle and self._in_battle())
                 self._log_tool(tc.function.name, tc.function.arguments, result,
                                time.time() - _t0, cost=(_cost1[0] - _cost0[0], _cost1[1] - _cost0[1]))
                 events.tool(tc.function.name, tc.function.arguments, result, time.time() - _t0)
@@ -367,11 +367,16 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
         except Exception:
             return False
 
-    def _with_state_tail(self, name: str, result):
-        """Terse results (a button press, a wait, a battle that ended) get the new screen state appended, so the model does not spend an LLM round on read_game_state to learn it."""
-        if name != "read_game_state" and name not in TAIL_TOOLS:
+    def _with_state_tail(self, name: str, result, battle_began: bool = False):
+        """Terse results (a button press, a wait, a battle that ended) get the new screen state appended, so the model does not spend an LLM round on read_game_state to learn it.
+        So does any call that ended in a new battle, unless it named the foe itself: "a gym battle started" had the model guess its first move."""
+        covered = name in TAIL_TOOLS
+        if name != "read_game_state" and not covered and not battle_began:
             return result
-        text, self._tail_sig = state_tail(getattr(self, "reader", None), self._tail_sig)
+        text, sig = state_tail(getattr(self, "reader", None), self._tail_sig, battle_began=battle_began)
+        if battle_began and not covered and foe_named(getattr(self, "reader", None), str(result)):
+            return result
+        self._tail_sig = sig
         if name == "read_game_state" or not text:
             return result
         return f"{result} {text}"
@@ -755,11 +760,17 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
                      "status": "fainted" if p.max_hp and not p.current_hp else p.status, "moves": [m for m in p.move_names if m]}
                     for p in s.party
                 ]
-                return json.dumps({
+                out = {
                     "context": s.context.name, "badges": s.badges,
                     "party": party_summary, "map": place_name((s.map_bank, s.map_id)),
                     "pos": [s.player_x, s.player_y],
-                })
+                }
+                foe = self.reader.read_enemy_lead() if s.context.name == "IN_BATTLE" else None
+                if foe:
+                    from game.state import shown_name
+                    out["foe"] = {"species": shown_name(foe), "level": foe.level, "hp": f"{foe.current_hp}/{foe.max_hp}",
+                                  "status": "fainted" if foe.max_hp and not foe.current_hp else foe.status}
+                return json.dumps(out)
             case "save_state":
                 slot = args.get("slot", 0)
                 ok = self.mgba.save_state(slot)

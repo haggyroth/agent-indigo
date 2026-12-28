@@ -34,3 +34,14 @@ def test_surfing_is_reported_and_plain_walking_adds_nothing():
 
 def test_nothing_is_added_off_the_field():
     assert "Travelling" not in lines(biking=True, ctx=GameContext.TRANSITIONING)
+
+
+def test_a_map_change_is_not_told_as_steps():
+    """Each map counts its tiles from its own corner: "moved (+41,-7)" after a door said nothing true."""
+    def moved(prev_map, now_map, prev_pos=(3, 4)):
+        t = tick()
+        t.state.map_bank, t.state.map_id = now_map
+        t.run.prev_state = NS(player_x=prev_pos[0], player_y=prev_pos[1], map_bank=prev_map[0], map_id=prev_map[1])
+        return next(line for line in _header(t) if line.startswith("Movement"))
+    assert moved((3, 1), (5, 4)) == "Movement: changed maps (Viridian City → Viridian City Pokémon Center)"
+    assert moved((3, 1), (3, 1), (1, 4)) == "Movement: moved (+2,+0)" and "none" in moved((3, 1), (3, 1))

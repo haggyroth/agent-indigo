@@ -11,6 +11,7 @@ EVIDENCE: dict[str, tuple] = {
     "starter_chosen": (("party", 1),),
     "delivered_oaks_parcel": (("flag", 0x829),),                 # FLAG_SYS_POKEDEX_GET
     "got_cut": (("flag", 0x237),),                               # the same flags the story beats trust (knowledge/story_beats.py)
+    "reached_lavender": (("flag", 0x894), ("flag", 0x896)),      # visited Lavender Town / Celadon City: Rock Tunnel is behind the player
     "got_flash": (("flag", 0x23B),),
     "got_fly": (("flag", 0x238),),
     "got_surf": (("flag", 0x239),),

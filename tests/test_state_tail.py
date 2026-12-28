@@ -3,7 +3,7 @@ import types
 
 import pytest
 
-from agent.state_tail import TAIL_TOOLS, UNCHANGED, state_tail
+from agent.state_tail import TAIL_TOOLS, UNCHANGED, foe_named, state_tail
 
 
 def _mon(species_id=7, name="Squirtle", hp=20, max_hp=20):
@@ -79,6 +79,23 @@ def test_unreadable_state_gives_no_tail_and_keeps_the_signature():
 def test_the_chatty_tools_are_covered_and_the_self_reporting_ones_are_not():
     assert {"press_button", "wait_frames", "advance_dialog", "use_move"} <= TAIL_TOOLS
     assert not {"go_to", "walk_to", "heal", "shop", "read_game_state"} & TAIL_TOOLS
+
+
+def test_a_new_trainer_battle_names_the_trainer():
+    r = _Reader("IN_BATTLE", foe=_mon(114, "Tangela", 60, 60))
+    r.read_trainer_opponent = lambda: (417, "LEADER", "ERIKA")
+    r.read_enemy_party = lambda: [_mon(70, "Victreebel"), _mon(114, "Tangela"), _mon(45, "Vileplume")]
+    text, sig = state_tail(r, None, battle_began=True)
+    assert "foe Tangela 60/60" in text and "GYM LEADER Erika of Celadon" in text and "3 of 3" in text
+    assert "Erika" in state_tail(r, sig, battle_began=True)[0]           # never "unchanged" for a battle that has just begun
+    r.read_trainer_opponent = lambda: None
+    assert "You are battling" not in state_tail(r, None, battle_began=True)[0]
+
+
+def test_a_result_that_names_the_foe_needs_no_tail():
+    r = _Reader("IN_BATTLE", foe=_mon(41, "Zubat"))
+    assert foe_named(r, "A wild Zubat L8 (HP 25/25) appeared.") and not foe_named(r, "A gym battle started — play it.")
+    assert not foe_named(_Reader(), "anything") and not foe_named(None, "anything")
 
 
 # ── wired into the step loop ─────────────────────────────────────────────────────────────────────

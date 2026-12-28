@@ -50,6 +50,7 @@ class PokemonStatus:
     evs: tuple = ()       # same order, effort values 0-255
     friendship: int = 0
     ability_slot: int = 0
+    ability: int = 0      # ability id, only where a reader looked it up (the trainer's next Pokémon); 0 = unknown
     held_item: int = 0    # item id the Pokémon is holding (0 = none)
     stats: tuple = ()     # the game's own computed (maxHP, Atk, Def, Spe, SpA, SpD) — party Pokémon only
     valid: bool = True    # the struct passed the game's own integrity check (Gen III checksum, not a Bad Egg); False = decoded garbage (a mid-write frame)

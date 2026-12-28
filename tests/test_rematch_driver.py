@@ -62,7 +62,7 @@ def _client(have_item=True, ctx=GameContext.OVERWORLD, state=None):
     c = AgentClient.__new__(AgentClient)
     st = state or {"bag_steps": 100, "charge_steps": 0, "ready": {}}
     c.reader = SimpleNamespace(read_flag=lambda f: False, read_key_items=lambda: [362] if have_item else [], detect_context=lambda: ctx,
-                               read_vs_seeker=lambda: st, read_objects_by_local=lambda: {}, read_party=lambda: [])
+                               read_vs_seeker=lambda: st, vs_seeker_allowed=lambda: True, read_current_map=lambda: (3, 21), read_objects_by_local=lambda: {}, read_party=lambda: [])
     c.mgba = SimpleNamespace(tap=lambda b: None, tick=lambda n=1: None)
     return c
 
@@ -85,3 +85,29 @@ def test_quest_routes_rematch_to_the_driver():
     c = _client()
     c._rematch = lambda arg="": f"driver:{arg}"
     assert c._quest_tool("rematch status") == "driver:status"
+
+
+@pytest.mark.parametrize("kind,here,ok", [(1, (3, 1), True), (3, (3, 21), True), (4, (1, 1), False), (8, (9, 1), False), (3, (1, 0), False), (3, (1, 97), False)])
+def test_the_vs_seeker_works_on_routes_and_in_towns_only(kind, here, ok):
+    r = _reader(SimpleNamespace(read8=lambda a: kind if a == Addr.MAP_HEADER + Addr.MAP_HEADER_TYPE else 0))
+    r.read_current_map = lambda: here
+    assert r.vs_seeker_allowed() is ok
+
+
+def test_indoors_it_says_so_and_names_where_to_go_without_touching_the_bag():
+    c = _client()
+    c.reader.vs_seeker_allowed, c.reader.read_current_map = (lambda: False), (lambda: (5, 4))
+    c.reader.read_flag = lambda f: f in (1369, 0x292)                    # Youngster Ben of Route 3, beaten once
+    c._use_vs_seeker = lambda *a: pytest.fail("the item was used")
+    out = c._rematch("")
+    assert "does not work in Viridian City Pokémon Center" in out and "Route 3 (1)" in out and "nobody" not in out
+
+
+def test_a_refused_item_leaves_no_menu_open():
+    c = _client(state={"bag_steps": 100, "charge_steps": 0, "ready": {}})
+    shut = []
+    c.reader.detect_context = lambda: GameContext.OVERWORLD if shut else GameContext.IN_MENU
+    c._menu_driver = SimpleNamespace(open_menu=lambda name: "Bag screen open", close_menus=lambda: shut.append(1))
+    c._bag_pocket_open = c._bag_cursor_to = lambda *a, **k: True
+    c._advance_to_control = lambda tries=10: None
+    assert "would not let" in c._use_vs_seeker() and shut

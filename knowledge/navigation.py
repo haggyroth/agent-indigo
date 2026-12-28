@@ -227,6 +227,11 @@ STORY_PATH: dict[str, tuple[str, str, str | None]] = {
         "From Cerulean go east on Route 9, south on Route 10 through Rock Tunnel (bring Repels — it is dark without Flash) to Lavender Town, then west on Route 8, the Underground Path and Route 7 to "
         f"Celadon City. The Gym is in the {_door(CELADON, 'gym')}.",
         "E"),
+    "past_rock_tunnel_to_erika": (
+        "Go to Celadon City and defeat Erika, Gym 4 (Grass type) — use Fire, Ice, Flying, or Poison",
+        "From Lavender Town go west on Route 8, through the Underground Path and Route 7 to Celadon City; go_to('Celadon City') finds the way from anywhere. The Gym is in the "
+        f"{_door(CELADON, 'gym')}.",
+        None),
     "post_erika_need_silph_scope": (
         "Clear the Rocket Hideout under the Game Corner in Celadon to get the Silph Scope",
         "quest('rocket_hideout') does it: Game Corner → beat the Grunt, press the poster switch → down the Hideout (spinner mazes, Lift Key, elevator) → Giovanni on B4F gives the Silph Scope.",
@@ -268,12 +273,12 @@ STORY_PATH: dict[str, tuple[str, str, str | None]] = {
 }
 
 # Where a phase's general bearing is wrong: {phase: {outdoor map: bearing}}.
-_WEST_OF_TUNNEL = {LAVENDER: "W", (3, 26): "W", (3, 25): "W", SAFFRON: "W", CELADON: None}
 _LOCAL_BEARING: dict[str, dict[tuple[int, int], str | None]] = {
     "pre_brock": {PEWTER: None},
     "post_brock_heading_east": {CERULEAN: None},
     "post_misty_heading_south": {VERMILION: None},
-    "post_surge_heading_east": {VERMILION: "N", (3, 24): "N", (3, 23): "N", (3, 28): "S", **_WEST_OF_TUNNEL},
+    "post_surge_heading_east": {VERMILION: "N", (3, 24): "N", (3, 23): "N", (3, 28): "S"},
+    "past_rock_tunnel_to_erika": {LAVENDER: "W", (3, 26): "W", (3, 25): "W", SAFFRON: "W", (3, 28): "S"},
     "post_silph_scope_clear_tower": {LAVENDER: None},
     "post_flute_heading_south": {FUCHSIA: None, CELADON: None},
     "post_sabrina_to_cinnabar": {CINNABAR: None},
@@ -313,7 +318,7 @@ def derive_phase(state: GameState, milestones) -> str:
     if b == 3:
         if "got_cut" not in m:
             return "post_surge_need_cut"
-        return "post_surge_heading_east"
+        return "past_rock_tunnel_to_erika" if "reached_lavender" in m else "post_surge_heading_east"
     koga_left = b == 4 or (b in (5, 6) and "beat_koga" not in m and m & {"beat_sabrina", "beat_blaine"})       # the fifth badge need not be Koga's
     if koga_left:
         if "got_silph_scope" not in m and "got_poke_flute" not in m:
@@ -390,12 +395,12 @@ ROUTE_GUIDE: dict[tuple[int, int], dict[str, str]] = {
         "post_surge_heading_east": "Exit NORTH back to Cerulean, then head EAST via Route 9 (a tree blocks the path — use Cut).",
     },
     LAVENDER: {
-        "post_surge_heading_east":      "Small town. Pokemon Tower is here but you need the Silph Scope (from Celadon Rocket Hideout) to clear it. Continue WEST on Route 8 → Underground Path → Route 7 → Celadon City for Gym 4.",
+        "past_rock_tunnel_to_erika":      "Small town. Pokemon Tower is here but you need the Silph Scope (from Celadon Rocket Hideout) to clear it. Continue WEST on Route 8 → Underground Path → Route 7 → Celadon City for Gym 4.",
         "post_silph_scope_clear_tower": f"Go to the Pokemon Tower, in the {where_is(LAVENDER, (1, 88))}. quest('pokemon_tower') climbs it and rescues Mr. Fuji on 7F; then quest('poke_flute') at his house in the {where_is(LAVENDER, (8, 2))}.",
         "post_flute_heading_south":     "Exit SOUTH onto Route 12. A Snorlax blocks the path — use the Poke Flute. Continue SOUTH to Fuchsia via Routes 12-15.",
     },
     CELADON: {
-        "post_surge_heading_east":      f"The Gym is in the {_door(CELADON, 'gym')}, behind a tree you Cut. Erika uses Grass — Flying/Fire/Ice moves win. The Game Corner is in the {where_is(CELADON, (10, 14))}: the Rocket Hideout under it is the next step after the badge.",
+        "past_rock_tunnel_to_erika":      f"The Gym is in the {_door(CELADON, 'gym')}, behind a tree you Cut. Erika uses Grass — Flying/Fire/Ice moves win. The Game Corner is in the {where_is(CELADON, (10, 14))}: the Rocket Hideout under it is the next step after the badge.",
         "post_erika_need_silph_scope":  "quest('rocket_hideout') does it: the Game Corner Grunt + poster switch, the hideout's four floors (spinner mazes, Lift Key, elevator) and Giovanni on B4F, who drops the Silph Scope.",
         "post_silph_scope_clear_tower": "Head EAST via Route 7 → Underground Path → Route 8 → Lavender Town. Use the Silph Scope in Pokemon Tower.",
     },

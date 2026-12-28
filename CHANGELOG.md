@@ -21,6 +21,15 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **A battle that follows another in the same step has its own label.** Wild or trainer was read when a battle began, and a step that ended one battle and started the next kept the old answer. It is now read from the game on every battle tick.
+- **`go_to` finds the road from Lavender Town back to Cerulean City.** Route 9's middle part, between a Cut tree and ledges, has no door or edge, so the route planner took its two ends for separate places, planned through Saffron City and refused for want of the Tea.
+- **Trainers who have left are not "to do".** All thirty of Silph Co.'s Rockets and scientists leave when Giovanni falls there. The area lists now say so beforehand, and count the unbeaten ones as gone afterwards; a completionist run is told once before `quest('silph_co')` faces him.
+- **`quest('rematch')` says where the VS Seeker works.** Indoors, in caves and in a few woods it blamed the trainers ("found nobody who wants a rematch") and left the Bag open. It now names the routes where beaten trainers have a rematch ready.
+- **A trainer's next Pokémon is judged with its ability.** The advice for the free switch suggested Ground moves against Levitate.
+- **The start of a battle names the opponent**, whatever tool ran into it: `challenge_leader` said only that "a gym battle started". `read_game_state` shows the foe too.
+- **Poké Balls that hold a Pokémon are not items.** The starter left on Oak's table was listed as an item to pick up; the Eevee in Celadon and the Dojo's Hitmonlee and Hitmonchan now name the quest that takes them.
+- **The goal moves on once Rock Tunnel is behind you.** It said "Reach Lavender Town via Rock Tunnel" until the fourth badge, also in Celadon City.
+- **A change of map is reported as one.** "Movement: moved (+41,-7)" compared tiles of two different maps.
 - **A Rare Candy sees the question about a new move through.** When the new level offered a move and the Pokémon knew four, `use_item` said it was done with "Stop trying to teach it?" still open, and neither `close_menus` nor any other tool got past it. It is now answered by the same rule as a level-up in a battle, and the result says what was learned, forgotten or turned down. An evolution that offers a move follows that rule too, instead of A pressed blindly.
 - **The Game Corner's coin clerk sells what was asked for.** At the middle text speed 100 coins became 200 while the tool reported "bought 0". The check for an open menu presses Down, then Up; a menu that opened between the two was taken for text and the next A picked its first row. The check is shared, so every tool that waits for a menu gains from it. The purchase is now reported from the Coin Case and the money.
 - **The PC opens the storage system after the Hall of Fame, by design and not by luck.** The storage menu was recognised by its five rows; once the League is won the "Which PC?" menu has five as well.

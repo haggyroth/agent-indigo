@@ -40,7 +40,7 @@ import re  # noqa: E402
 from collections import deque  # noqa: E402
 from functools import cache  # noqa: E402
 
-from knowledge.map_regions import BLOCKER_LINKS, CONN_LINKS, LEDGE_LINKS, REGION_GRIDS, SURF_LINKS, WARP_ARRIVAL  # noqa: E402
+from knowledge.map_regions import BLOCKER_LINKS, BLOCKER_PATHS, CONN_LINKS, LEDGE_LINKS, REGION_GRIDS, SURF_LINKS, WARP_ARRIVAL  # noqa: E402
 
 SPLIT_MAPS: frozenset = frozenset(REGION_GRIDS)
 
@@ -229,6 +229,9 @@ def _build_blocker_graph():
             na, nb = (mp[0], mp[1], ta), (mp[0], mp[1], tb)
             blk.setdefault(na, []).append((bx, by, nb))
             blk.setdefault(nb, []).append((ax, ay, na))
+    for mp, paths in BLOCKER_PATHS.items():                                       # past the tree, on through a part between ledges (Route 9), one way at a time
+        for ta, tb, x, y in paths:
+            blk.setdefault((mp[0], mp[1], ta), []).append((x, y, (mp[0], mp[1], tb)))
     return blk
 
 
