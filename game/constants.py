@@ -34,6 +34,8 @@ class Addr:
     # timer counted 5→0 then the field cleared).
     STATUS2_TRANSFORMED = 1 << 21      # in BATTLE_MON_STATUS2: Transform copied the opponent's species, stats, moves and types over the battler's
     BATTLE_MON_STATUS2 = 0x50          # u32 within a BattlePokemon (gBattleMons[n] at BATTLE_MON0_SPECIES + 0x58*n)
+    BATTLE_MON_SIZE = 0x58             # gBattleMons[0..3]: ours at 0 (and 2 in a double battle), the foe's at 1 (and 3)
+    ABSENT_BATTLERS = 0x02023D70       # gAbsentBattlerFlags: bit n = battler n's place stays empty (fainted, nobody left to send)
     DISABLE_STRUCTS = 0x02023E0C
     DISABLE_STRUCT_SIZE = 0x1C
     # Live cursor (slotId) in the in-battle party menu, 0-based over party slots.

@@ -9,6 +9,7 @@ from rich.console import Console
 
 from agent.skills.base import log_once
 from knowledge.distance import PLATEAU_CENTER
+from knowledge.gym_pads import SABRINA_PADS, SAFFRON_GYM
 from knowledge.navigation import MAP_NAMES, nearest_mart
 from knowledge.places import find_place, normal, place_name, similar_places
 from knowledge.travel_rules import PC_TOWNS, no_walk_reason
@@ -354,7 +355,11 @@ class NavMixin:
         door = self._doorway_that_works((tx, ty))
         if door != (tx, ty):
             return f"({tx},{ty}) is part of a doorway but does nothing; its working tile is ({door[0]},{door[1]}). {self._walk_to(*door)}"
-        return self._with_reason(self._walk_to(tx, ty), (tx, ty))
+        out = self._walk_to(tx, ty)
+        if tuple(self.reader.read_current_map()) == SAFFRON_GYM and (tx, ty) in SABRINA_PADS and tuple(self.reader.read_player_pos()) == SABRINA_PADS[(tx, ty)]:
+            x, y = SABRINA_PADS[(tx, ty)]
+            return f"You stepped on the teleport pad at ({tx},{ty}); it took you to ({x},{y})."        # (it read "Stopped at …", as if the walk had failed)
+        return self._with_reason(out, (tx, ty))
 
     def _pokemon_balls_seen(self) -> dict:
         try:
@@ -1318,8 +1323,10 @@ class NavMixin:
                 banned_maps.add(tuple(route[idx][2][:2]))
             alt = None
             for _try in range(4):
-                alt = route_to(cur_node, target_map, avoid_edges=blocked, avoid_maps=banned_maps, coarse=False) \
-                    or route_to(cur_node, target_map, avoid_edges=blocked, avoid_maps=banned_maps)
+                alt = route_to(cur_node, target_map, avoid_edges=blocked, avoid_maps=banned_maps, coarse=False)
+                if alt:
+                    break                       # the exact graph knows where the Snorlax lie: a plan of its past Route 16's Cut tree walks round the sleeper
+                alt = route_to(cur_node, target_map, avoid_edges=blocked, avoid_maps=banned_maps)
                 if not alt or any(st[0] == "snorlax" for st in alt):
                     break
                 # The region-blind fallback cannot see a Snorlax in the road: a plan through Route 12 / 16 with the Snorlax still asleep would stall ("could not cross"). Ban those maps and look again.
@@ -1968,6 +1975,24 @@ class NavMixin:
         return (f"NUZLOCKE level cap L{cap}: " + ", ".join(f"{p.nickname or p.species_name} L{p.level}" for p in over)
                 + " may not fight this. pc('deposit') them (or pc('swap') someone under the cap in) first.")
 
+    def _gym_losses(self) -> dict:
+        """{"bank/id": the team's level total when it blacked out in that gym} (recorded by main._handle_blackout)."""
+        return (getattr(getattr(self, "ltm", None), "data", None) or {}).get("gym_losses") or {}
+
+    def _rematch_floor(self, party) -> int:
+        """The level grind() has to lift everybody to before challenge_leader() lets the team back to a Leader it lost to (0: no such rematch is waiting). A run was told nine times to
+        grind() for Misty while grind() answered that the party was balanced."""
+        from knowledge.leafgreen_data import GYM_MAP_LEADER, GYMS
+        from knowledge.party import rematch_floor
+        losses = self._gym_losses()
+        if not losses:
+            return 0
+        bits = self.reader.read_badges()[1]
+        won = {g["leader"] for g in GYMS if bits >> g["badge_bit"] & 1}
+        total = sum(p.level for p in party)
+        needs = [need for (b, m), who in GYM_MAP_LEADER.items() if (k := f"{b}/{m}") in losses and who not in won and (need := losses[k] + self._GYM_RETRY_LEVELS) > total]
+        return rematch_floor([p.level for p in party], min(needs)) if needs else 0
+
     def _challenge_leader(self) -> str:
         """Start the fight with the current gym's Leader. Walks to the tile below
         the Leader (GYM_LEADER_APPROACH) and TALKS to them (face up + A) — the model
@@ -1991,13 +2016,16 @@ class NavMixin:
             return first
         # A previous loss in THIS gym (a blackout inside it, recorded by main._handle_blackout): do not walk in again until the team
         # has actually grown. A watched run lost to Erika, reloaded its pre-gym save and could only have repeated the same fight.
-        lost_at = ((getattr(getattr(self, "ltm", None), "data", None) or {}).get("gym_losses") or {}).get(f"{cur[0]}/{cur[1]}")
+        lost_at = self._gym_losses().get(f"{cur[0]}/{cur[1]}")
         if lost_at:
-            now = sum(p.level for p in self.reader.read_party())
+            party = self.reader.read_party()
+            now = sum(p.level for p in party)
             if now < lost_at + self._GYM_RETRY_LEVELS:
+                from knowledge.party import rematch_floor
+                goal = rematch_floor([p.level for p in party], lost_at + self._GYM_RETRY_LEVELS)
                 return (f"You blacked out in this gym when your team's levels totalled {lost_at} (now {now}). Don't walk back into "
-                        f"the same fight: train first — grind() with no level lifts the weaker members — until the total reaches "
-                        f"{lost_at + self._GYM_RETRY_LEVELS}, then call challenge_leader() again.")
+                        f"the same fight: train until the total reaches {lost_at + self._GYM_RETRY_LEVELS} — grind() with no level does it (it now lifts everybody under L{goal} to L{goal}) — "
+                        f"then call challenge_leader() again.")
         # Under-levelled guard: a gym loss costs half your money and a long walk back.
         # Warn once per gym (a second consecutive call proceeds — the agent may judge
         # that it can win with type advantage).

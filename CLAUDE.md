@@ -167,7 +167,8 @@ ones:
 | `gEnemyParty[0]` | `0x0202402C` | opponent's active Pokémon — same 100-byte Gen III struct as gPlayerParty; fixed global. `read_enemy_lead()` |
 | `gObjectEvents` | `0x02036E38` (= OW slot 0) | NPCs on screen; 36-byte stride, `currentCoords` at +0x10/+0x12 = grid coord **+7**. walk_to routes around them |
 | `gBattlerControllerFuncs[0]` | `0x03004FE0` | `== 0x0802EA11` (HandleInputChooseMove) ⇒ FIGHT move menu is open (use_move gate) |
-| `gMoveSelectionCursor` | `0x02023FFC` | move slot A commits (2×2 grid); use_move writes the target slot here, then presses A |
+| `gMoveSelectionCursor` | `0x02023FFC` | move slot A commits (2×2 grid); use_move writes the target slot here, then presses A (+2 for our second Pokémon) |
+| Double battles | `reader.our_battler()` / `foe_battler()` | ours are battlers 0 and 2, the foe's 1 and 3: read battler data through `memory_reader.sides(reader)`, never a fixed 0 / 1. Each of ours gets its own choice from the model |
 
 ### Context Detection (verified live — implemented in `memory_reader.detect_context`)
 

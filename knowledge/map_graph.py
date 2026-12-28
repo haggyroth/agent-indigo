@@ -206,9 +206,10 @@ _R_CONN = _drop_one_way(_R_CONN)
 
 def _patch_route_20() -> None:
     """Split Route 20's sea into its two sealed halves (see ROUTE_20): the east sea (Route 19's) and the west corridor (Cinnabar's) are different nodes with no edge between them.
-    The island and the sandbar are deliberately NOT linked to either sea: crossing by the cave means solving Seafoam's boulders / currents, which go_to cannot drive (a live attempt
-    walked into B2F with no walkable path to the far warp and ended wandering B3F). Until a crossing driver exists, Fuchsia <-> Cinnabar goes the long way round through Pallet and
-    Route 21 (or Fly to Pallet) — as the watched run ended up doing after three failed tries at Route 20's east end."""
+    The sandbar (region 1: the last trainer, and Seafoam's east door) is washed by the west corridor, so from Cinnabar one surfs right up to it; from the east sea nothing leads there.
+    Its cave door is left out of the region graph, and the island (region 0) is linked to neither sea: crossing by the cave means solving Seafoam's boulders / currents, which go_to
+    cannot drive (a live attempt walked into B2F with no walkable path to the far warp and ended wandering B3F). Until a crossing driver exists, Fuchsia <-> Cinnabar goes the long way
+    round through Pallet and Route 21 (or Fly) — as the watched run ended up doing after three failed tries at Route 20's east end."""
     e, w = (3, 38, "E"), (3, 38, "W")
     _R_CONN.pop(ROUTE_20, None)                                   # the plain node's East / West edges would still join the halves
     _R_CONN[e] = [("East", (3, 37))]
@@ -274,8 +275,19 @@ def _patch_cerulean_lake() -> None:
     _R_SRF[_LAKE_CERULEAN] = [(3, 13, (3, 3, "4"))]                                  # onto the beach below the cave door
 
 
+def _patch_sandbar() -> None:
+    """Route 20's sandbar and the west corridor's water, both ways (see _patch_route_20): the last trainer at (73,16) stands there, and a sweep that came from Fuchsia kept failing on him."""
+    west, bar = ROUTE_20 + ("W",), ROUTE_20 + ("1",)
+    _R_SRF.setdefault(west, []).append((72, 16, bar))
+    _R_SRF.setdefault(bar, []).append((72, 17, west))
+    _R_WARP.pop(bar, None)                                       # the cave's east door: no way through for go_to
+    for node, doors in _R_WARP.items():
+        _R_WARP[node] = [d for d in doors if tuple(d[2]) != bar]
+
+
 _patch_cerulean_lake()
 _patch_mt_ember()
+_patch_sandbar()
 def _patch_outcast_island() -> None:
     """Outcast Island is reached over WATER from Green Path's western shore only (region 1, the side the Pattern Bush's west door comes out on): from the eastern one the way there is through the
     Bush. The region grids cover land, so the strict graph had no edge at all and route_to fell back to a plain 'North', which the eastern shore does not have."""

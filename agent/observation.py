@@ -16,8 +16,8 @@ from agent.obstacles import item_lines, obstacle_line
 from agent.skills.base import log_once
 from agent.skills.newgame import env_chosen, env_defaults
 from config import IV_PEEK_BEFORE_CATCH
-from game.constants import Addr  # noqa: F401  (kept for callers that patch it)
-from game.memory_reader import active_slot
+from game.constants import SPECIES_NAMES, Addr  # noqa: F401  (Addr kept for callers that patch it)
+from game.memory_reader import active_slot, sides
 from game.menu import MenuDriver
 from game.state import GameContext, can_battle, true_species
 from knowledge.area_guide import guide_for as area_guide
@@ -512,9 +512,12 @@ def _battle(t: Tick) -> list[str]:
     if r.client.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_SAFARI:
         return _safari_battle(t)
     out = []
+    ours, theirs = sides(r)
     active = r.read_active_battle_species()
     at = active_slot(r, party)
+    partner = _safe("double_partner", lambda: r.read_party_slot_of(2 - ours, party) if r.is_double_battle() else None, None)
     me = party[at or 0]      # the ACTIVE battler, not necessarily slot 1
+    out.extend(_safe("two_on_two", lambda: _two_on_two(r, ours, theirs), []))
     _ids, a_names, a_pp, d_slot, d_turns = r.read_active_battle_usable_pp()
     if any(a_names):
         move_names, pp_view = list(a_names), a_pp
@@ -525,13 +528,13 @@ def _battle(t: Tick) -> list[str]:
     if enemy and enemy.max_hp and not enemy.current_hp:
         return _foe_down(t, enemy, active)      # no best move, matchup or catch advice against a Pokémon that is already out
     backups = [f"{p.species_name} (slot {i + 1})" for i, p in enumerate(party)
-               if i != at and healthy_enough(p, 0.3) and can_attack(p)]
-    vol = _safe("volatiles", lambda: r.read_battle_volatiles(0), {})
+               if i not in (at, partner) and healthy_enough(p, 0.3) and can_attack(p)]
+    vol = _safe("volatiles", lambda: r.read_battle_volatiles(ours), {})
     held = _safe("held_by_ability", lambda: _held_by_ability(r, lead_types), "")
     trapped = bool(held or vol.get("wrapped") or vol.get("escape_prevention"))      # the game refuses switch AND run: advice to do either only makes the model try (a watched run failed 6 switches)
     hint = ("Teammates that can still attack: " + ", ".join(backups) + " — switch_pokemon to one.") if backups and not trapped else ""
     catching = _safe("catch_kind", lambda: _catch_kind(t, enemy), "")
-    mine_st, foe_st = _safe("stages_mine", lambda: r.read_stat_stages(0), {}), _safe("stages_foe", lambda: r.read_stat_stages(1), {})
+    mine_st, foe_st = _safe("stages_mine", lambda: r.read_stat_stages(ours), {}), _safe("stages_foe", lambda: r.read_stat_stages(theirs), {})
     acc_stage = net_accuracy(mine_st, foe_st)
     out.append(battle_summary(move_names, run.current_enemy, me.hp_percent, pp_view, attacker_types=lead_types, catching=bool(catching),
                               opponent_status=enemy.status if enemy else "", disabled_slot=d_slot, disabled_turns=d_turns,
@@ -602,6 +605,19 @@ def _battle(t: Tick) -> list[str]:
     return out
 
 
+def _two_on_two(r, ours: int, theirs: int) -> list[str]:
+    """A double battle: who the choice is for, and all four on the field — everything below this line is about ONE of ours and ONE foe."""
+    if not r.is_double_battle():
+        return []
+
+    def named(b: int) -> str:
+        mon = r.read_battler(b) if r.battler_hp(b) else {}
+        return f"{SPECIES_NAMES.get(mon['species'], '?')} L{mon['level']} (HP {mon['hp']}/{mon['max_hp']})" if mon else ""
+    me, other, foe, foe2 = named(ours), named(2 - ours), named(theirs), named(4 - theirs)
+    return [f"TWO-ON-TWO battle: choose for {me or 'your Pokémon'} now" + (f"; {other}, beside it, " + ("has made its choice, so the turn plays after this one" if ours else "gets its own choice after that, then the turn plays") if other else " (it fights alone)")
+            + f". Foes: {foe}" + (f" and {foe2}; an attack on one foe goes for {foe.split(' L')[0]} while it stands" if foe2 else "") + "."]
+
+
 def _foe_down(t: Tick, enemy, active: int) -> list[str]:
     """The foe on record is at 0 HP: the KO text, the next send-out or the win is still playing."""
     r, party = t.reader, t.state.party
@@ -656,7 +672,7 @@ def _catch_kind(t: Tick, enemy) -> str:
 def _catch_moves(t: Tick, kind: str, enemy, move_names, pp_view, my_types, foe_types, me) -> str:
     """Which moves use_move will refuse against a catch target, and which are safe."""
     from knowledge.catch_guard import observation_line, split_moves
-    user, foe = t.reader.read_battler(0), t.reader.read_battler(1)
+    user, foe = (t.reader.read_battler(b) for b in sides(t.reader))
     if not user or not foe:
         return ""
     user["types"], foe["types"] = my_types, foe_types
@@ -698,7 +714,7 @@ def _one_shot(t: Tick, enemy, move_names, pp_view) -> str:
 def _held_by_ability(r, my_types: tuple) -> str:
     """The foe's Shadow Tag / Arena Trap / Magnet Pull when it holds our battler ('' = free to switch)."""
     from knowledge.run_away import holding_ability
-    foe, me = r.read_battler(1), r.read_battler(0)
+    me, foe = (r.read_battler(b) for b in sides(r))
     return holding_ability(foe["ability"], me["ability"], my_types) if foe and me else ""
 
 

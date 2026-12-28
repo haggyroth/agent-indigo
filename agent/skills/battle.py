@@ -2,7 +2,7 @@
 best-move auto-fight driver. See agent.lm_studio_client.AgentClient
 (which inherits BattleMixin)."""
 from agent.skills.base import log_once
-from game.memory_reader import active_slot
+from game.memory_reader import active_slot, sides
 from game.state import can_battle, shown_name, true_species
 import re
 
@@ -25,12 +25,78 @@ class BattleMixin:
         self.mgba.hold(button, 20)
         return True
 
+    # ── a double battle: two of ours choose, one after the other ─────────────────────
+    def _our(self) -> int:
+        """The battler of ours the game is dealing with: 0, or in a double battle 0 / 2 (reader.our_battler)."""
+        return sides(getattr(self, "reader", None))[0]
+
+    def _double(self) -> bool:
+        return getattr(getattr(self, "reader", None), "is_double_battle", lambda: False)()
+
+    def _menu_ctrl(self) -> int:
+        """gBattlerControllerFuncs of that battler: which menu it is at."""
+        from game.constants import Addr
+        return self.mgba.read32(Addr.BATTLE_CTRL_FUNC + 4 * self._our())
+
+    def _field(self) -> dict[int, tuple[int, str, int, int]]:
+        """{battler: (personality, name, HP, max HP)} of everybody standing in a double battle (0 / 2 ours, 1 / 3 the foe's)."""
+        from game.constants import SPECIES_NAMES
+        out = {}
+        for b in range(4):
+            mon = self.reader.read_battler(b)
+            if mon and self.reader.battler_hp(b):
+                out[b] = (mon["personality"], SPECIES_NAMES.get(mon["species"], "?"), mon["hp"], mon["max_hp"])
+        return out
+
+    def _double_turn_line(self) -> str:
+        """Whose choice it is, for the model."""
+        field, b = self._field(), self._our()
+        me = field.get(b, (0, "your Pokémon", 0, 0))[1]
+        foes = ", ".join(f"{n} {hp}/{mx}" for i, (_p, n, hp, mx) in sorted(field.items()) if i & 1)
+        return (f"Two-on-two battle — now choose for {me}" + (f" ({field[2][1]}, beside it, chooses after that)" if b == 0 and 2 in field else "")
+                + (f". Foes: {foes}" if foes else "") + ". Call use_move / switch_pokemon / use_item.")
+
+    def _double_summary(self) -> str:
+        """Play the turn of a double battle on to the next choice (or the end) and say what became of the four."""
+        from game.state import GameContext
+        before = self._field()
+        after = self._battle_settle()
+        fainted = {p.personality for p in [*self.reader.read_party(), *self.reader.read_enemy_party()] if p.current_hp == 0}
+        bits = [f"{'foe' if b & 1 else 'your'} {name} fainted" for b, (pid, name, _hp, _mx) in sorted(before.items(), key=lambda kv: (not kv[0] & 1, kv[0])) if pid in fainted]
+        if self.reader.detect_context() == GameContext.IN_BATTLE:
+            bits += [f"{'foe' if b & 1 else 'your'} {name} {hp}/{mx}" for b, (_p, name, hp, mx) in sorted(self._field().items(), key=lambda kv: (not kv[0] & 1, kv[0]))]
+        return (f" [{'; '.join(bits)}]" if bits else "") + f" {after}"
+
+    def _double_chosen(self, what: str, note: str, battler: int) -> str:
+        """`what` has just been chosen for `battler` in a double battle. If the partner chooses next, hand that choice over; else the turn plays: report it.
+        `note` is the event stream's name for a move ('' for a switch). A target question gets the game's own default (the left-hand foe while it stands)."""
+        from agent import events
+        from game.constants import Addr
+        from game.menu import forced_party_screen
+        from game.state import GameContext
+        name = self._field().get(battler, (0, "your Pokémon", 0, 0))[1]
+        for _ in range(30):
+            self._wait_idle()
+            self.mgba.tick(10)
+            if self.reader.detect_context() != GameContext.IN_BATTLE and (forced_party_screen(self.mgba, self.reader) or self._battle_truly_over()):
+                break
+            if self.mgba.read32(Addr.BATTLE_MAIN_FUNC) != Addr.BATTLE_MAIN_ACTION_SELECT:
+                break                                        # both have chosen: the turn is playing
+            if battler == 0 and self.reader.battler_choosing(2):
+                if note:
+                    events.note_move(note)
+                return f"{what} for {name}; the turn plays once both have chosen. {self._double_turn_line()}"
+            self.mgba.hold("A", 20)
+        else:
+            return f"{what} for {name}, but the battle menu did not respond as expected — call advance_dialog."
+        return (f"Used {note} with {name}." if note else f"{what} for {name}.") + self._double_summary()
+
     def _active_moves_view(self):
         """(move_ids, names, pp, disabled_slot, disabled_turns) for the ACTIVE battler, with a
         Disabled move's PP zeroed (so ranking/validation skip it). Tolerates readers that predate
         the Disable fields."""
         ids, names, pp = self.reader.read_active_battle_moves()
-        dmove, turns = self.reader.read_disabled_move(0)
+        dmove, turns = self.reader.read_disabled_move(self._our())
         slot = ids.index(dmove) if dmove and dmove in ids else None
         eff = list(pp)
         if slot is not None:
@@ -85,7 +151,8 @@ class BattleMixin:
         commit, then let the turn RESOLVE (the move executes and PP decrements only
         after both sides have chosen and the turn plays out — checking sooner is
         why this looked broken before). Success = that move's PP dropped (or the
-        battle ended). Single-battle scope (player = battler 0)."""
+        battle ended). In a double battle the move is for the one of ours that is choosing (_our), and
+        the call ends when the other one's choice is up (_double_chosen)."""
         from game.constants import Addr
         from game.state import GameContext
         from game.menu import _healthy_roster, forced_party_screen
@@ -93,6 +160,10 @@ class BattleMixin:
         if forced_party_screen(self.mgba, self.reader):
             return (f"Your Pokémon fainted — the game is forcing a replacement. Call "
                     f"switch_pokemon('<name or slot>') first. Healthy: {_healthy_roster(self.reader)}.")
+        if self._double() and self.reader.detect_context() == GameContext.IN_BATTLE and not self.reader.battler_choosing(self._our()):
+            said = self._battle_settle()                     # a turn is still playing: whose move this would be is only known at the next choice
+            if self.reader.detect_context() != GameContext.IN_BATTLE or not self.reader.battler_choosing(self._our()):
+                return said
         party = self.reader.read_party()
         if not party:
             return "No active Pokémon."
@@ -123,7 +194,7 @@ class BattleMixin:
             choosing = (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE)        # already at a choice: the battler is current, press nothing
             unknown = wanted != "struggle" and wanted not in [m.lower() for m in move_names]
             unread = guard and not self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER      # the catch guard judges this battle's numbers
-            if (unknown or unread) and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in choosing:
+            if (unknown or unread) and self._menu_ctrl() not in choosing:
                 self._advance_dialog()
                 _ids, move_names, pp, dslot, dturns = self._active_moves_view()
         else:
@@ -167,7 +238,8 @@ class BattleMixin:
         # drops and the naive success check would mash A blindly through the forced
         # send-out prompt. 0 means Tier-2 decryption gave us nothing usable — don't
         # arm the identity guard on it (only the HP==0 faint signal is trustworthy then).
-        species_before = self.reader.read_active_battle_species() if in_battle else party[0].species_id
+        was_out = self._who_is_out() if in_battle else (0, 0)
+        self._own_switch = False
 
         # A prior level-up may have left a move-learn prompt pending — resolve it
         # before attacking (else committing a move would mash it into an overwrite).
@@ -177,6 +249,7 @@ class BattleMixin:
 
         forced_msg = ("Your Pokémon fainted — the game is forcing a replacement. Call "
                       "switch_pokemon('<name or slot>'). Healthy: {}.")
+        battler = self._our()
         refused = 0
         commits = 0                         # times we pressed A on the move menu for this call (a landed move ends the call, so >3 means it is being refused)
         for _ in range(60):                 # the rival's first fight plays Oak's battle tutorial (~35 text boxes) before the action menu: 20 was not enough
@@ -190,7 +263,7 @@ class BattleMixin:
                 self._battle_advance()
                 continue
             self._wait_idle()
-            if self.mgba.read32(Addr.BATTLE_CTRL_FUNC) != Addr.CTRL_CHOOSE_MOVE:
+            if self._menu_ctrl() != Addr.CTRL_CHOOSE_MOVE:
                 # A level-up delete box (offered move pending) hides behind the same
                 # "advance text" path — resolve it instead of pressing A through it.
                 learn = self._maybe_drive_learn()
@@ -198,6 +271,8 @@ class BattleMixin:
                     return learn
                 self._battle_advance()    # advance intro/result text, or open FIGHT
                 continue
+            if self._other_is_out(was_out, move_label):      # the slot was looked up in ANOTHER Pokémon's moves: pressing it here would use whatever sits in that place
+                return self._swapped_out(move_label, slot, was_out)
             # Move menu is up: pick the slot and commit. PP is read from the ACTIVE
             # battler (gBattleMons[0]) — the live in-battle PP that decrements when the
             # move lands, and matches the slot the cursor indexes.
@@ -219,13 +294,13 @@ class BattleMixin:
             from agent import events
             events.observe(self.reader)          # the move menu is up: the foe reads cleanly now (battle start)
             foe_before = self._foe_mark()
-            self.mgba.write8(Addr.MOVE_CURSOR, slot)
+            self.mgba.write8(Addr.MOVE_CURSOR + self._our(), slot)
             self.mgba.hold("A", 20)       # A edge → commits gMoveSelectionCursor
             # A committed move leaves the move menu at once. If it is STILL up after settling,
             # the game refused the choice (Disabled, Taunted, Torment, ...): never loop on it.
             self._wait_idle()
             self.mgba.tick(20)
-            if (self.mgba.read32(Addr.BATTLE_CTRL_FUNC) == Addr.CTRL_CHOOSE_MOVE
+            if (self._menu_ctrl() == Addr.CTRL_CHOOSE_MOVE
                     and self.reader.read_active_battle_moves()[2][slot] == pp_before):
                 refused += 1
                 if refused >= 2:
@@ -233,14 +308,22 @@ class BattleMixin:
                     alt = ", ".join(m for m, q in zip(move_names, pp) if m and q > 0 and m != move_label)
                     return (f"The game refused {move_label} (it is disabled or otherwise blocked) — it "
                             f"will not work this turn. Use a different move: {alt or 'none'}.")
+                if self._double():
+                    continue
+            if self._double():
+                return self._double_chosen(f"{move_label} is chosen", move_label, battler)
             # Let the turn resolve — advance result text until OUR move's PP drops,
             # the battle truly ends, or the next action menu appears.
             for _ in range(24):
                 if forced_party_screen(self.mgba, self.reader):
                     return (f"Used {move_label}, but your Pokémon fainted — " +
                             forced_msg.format(_healthy_roster(self.reader)))
+                if self.reader.read_active_battle_hp() and self._other_is_out(was_out, move_label):       # (before the PP look: these would be the other one's)
+                    return self._swapped_out(move_label, slot, was_out, pp_before)
                 if self.reader.read_active_battle_moves()[2][slot] < pp_before:
                     summary = self._turn_summary()             # (plays the turn out: the foe's HP is final after it)
+                    if self.reader.detect_context() == GameContext.IN_BATTLE and self.reader.read_active_battle_hp() and self._other_is_out(was_out, move_label):
+                        return self._swapped_out(move_label, slot, was_out, pp_before)
                     return f"Used {move_label}.{self._no_effect_note(move_label, foe_before)}{summary}{self._status_streak_note(move_label)}"
                 # A KO can trigger a level-up move-learn while we're still advancing
                 # result text — catch it (offered set ~16 frames before the box) and
@@ -255,8 +338,7 @@ class BattleMixin:
                 # confirm a switch blind (#68). Stop and hand the model a truthful obs so it
                 # can pick who to send out next (switch_pokemon), rather than a misleading
                 # "Could not use…". Read the ACTIVE battler (gBattleMons[0]), not the lead.
-                if (self.reader.read_active_battle_hp() == 0
-                        or (species_before and self.reader.read_active_battle_species() != species_before)):
+                if self.reader.read_active_battle_hp() == 0:
                     return (f"Your lead fainted before {move_label} could resolve — "
                             f"the foe was faster. Send out your next Pokémon with "
                             f"switch_pokemon.")
@@ -265,6 +347,33 @@ class BattleMixin:
         if forced_party_screen(self.mgba, self.reader):
             return forced_msg.format(_healthy_roster(self.reader))
         return f"Could not use {name} — the battle menu did not respond as expected."
+
+    def _who_is_out(self) -> tuple[int, int]:
+        """(species, personality) of our battler: one value to see whether the same Pokémon is still out."""
+        return self.reader.read_active_battle_species(), getattr(self.reader, "read_active_battle_personality", lambda: 0)()
+
+    def _other_is_out(self, was: tuple[int, int], move_label: str) -> bool:
+        """Another Pokémon stands there than `was` (_who_is_out before the move), not by our own Baton Pass or free switch. A species that changed under our own Transform is still the same Pokémon."""
+        from game.constants import Addr
+        species, personality = self._who_is_out()
+        if move_label == "Baton Pass" or self._own_switch or not was[0] or (species, personality) == was:
+            return False
+        turned = self.mgba.read32(Addr.BATTLE_MON0_SPECIES + Addr.BATTLE_MON_SIZE * self._our() + Addr.BATTLE_MON_STATUS2) & Addr.STATUS2_TRANSFORMED
+        return personality != was[1] or not turned
+
+    def _swapped_out(self, move_label: str, slot: int, was: tuple[int, int], pp_before: int | None = None) -> str:
+        """Another Pokémon of ours is out than the one the move was meant for, and no replacement was asked for: the foe's Whirlwind / Roar dragged it in.
+        `pp_before`: the move had been committed (its PP then); None = it was never pressed."""
+        from game.constants import SPECIES_NAMES
+        after = self._battle_settle()
+        party = self.reader.read_party()
+        old = next((p for p in party if p.species_id == was[0] and was[1] in (0, p.personality)), None) or next((p for p in party if was[1] and p.personality == was[1]), None)     # (it had transformed)
+        name, now = SPECIES_NAMES.get(old.species_id if old is not None else was[0], "Your Pokémon"), SPECIES_NAMES.get(self.reader.read_active_battle_species(), "another Pokémon")
+        if old is not None and old.current_hp == 0:
+            return f"{name} fainted before {move_label} could resolve; {now} is out now. {after}"
+        used = pp_before is not None and old is not None and slot < len(old.pp) and old.pp[slot] < pp_before
+        return ((f"Used {move_label}. Then the foe" if used else f"{move_label} was NOT used: the foe") + f" sent {name} back to your team (Whirlwind / Roar do that) and dragged {now} out. "
+                f"Nobody fainted; pick one of {now}'s moves, or switch_pokemon. {after}")
 
     def _foe_mark(self) -> tuple | None:
         """(which Pokémon the foe is, its HP): taken before a move and again after the turn to see whether the move did anything. None when it cannot be read, or in a
@@ -296,7 +405,7 @@ class BattleMixin:
             ability, types = self.reader.read_foe_battler().get("ability", 0), self._battle_types()[1]
             mt = MOVE_TYPE.get(move_label)
             immune = kind != "hidden_power" and bool(mt) and (bool(ability_blocks(mt, ability)) or bool(types) and effectiveness_vs(mt, types) == 0)
-            stage = net_accuracy(self.reader.read_stat_stages(0), self.reader.read_stat_stages(1))
+            stage = net_accuracy(*(self.reader.read_stat_stages(b) for b in sides(self.reader)))
             party = self.reader.read_party()
             _ids, names, pp, _d, _t = self._active_moves_view()
             if not self.reader.read_active_battle_hp():
@@ -332,6 +441,10 @@ class BattleMixin:
         from game.constants import Addr
         from game.state import GameContext
         from game.menu import _healthy_roster, forced_party_screen
+        if self._double():
+            battler = self._our()
+            self._battle_advance()                       # FIGHT: with nothing usable the game picks Struggle itself
+            return self._double_chosen("Struggle is chosen", "Struggle", battler)
         foe0 = self.reader.read_enemy_lead()
         foe_hp0 = foe0.current_hp if foe0 else None
         my_hp0 = self.reader.read_active_battle_hp()
@@ -344,7 +457,7 @@ class BattleMixin:
                     return f"Used Struggle (battle ended). {self._after_battle()}".rstrip()
                 self._battle_advance()
                 continue
-            if self.mgba.read32(Addr.BATTLE_CTRL_FUNC) == Addr.CTRL_CHOOSE_MOVE:
+            if self._menu_ctrl() == Addr.CTRL_CHOOSE_MOVE:
                 self._battle_press("B")              # never sit in the move menu
                 continue
             foe = self.reader.read_enemy_lead()
@@ -394,11 +507,11 @@ class BattleMixin:
         from game.constants import Addr
         from knowledge.run_away import escape_refusal, trapping_ability
         try:
-            foe, me = self.reader.read_battler(1), self.reader.read_battler(0)
+            me, foe = (self.reader.read_battler(b) for b in sides(self.reader))
             if not foe or not me:
                 return ""
             mine, _theirs = self._battle_types()
-            ability = trapping_ability(foe["ability"], me["ability"], mine, self.mgba.read16(Addr.BATTLE_MON0_SPECIES + 0x2E))
+            ability = trapping_ability(foe["ability"], me["ability"], mine, self.mgba.read16(Addr.BATTLE_MON0_SPECIES + Addr.BATTLE_MON_SIZE * self._our() + 0x2E))
             if not ability:
                 return ""
             en = self.reader.read_enemy_lead()
@@ -413,7 +526,7 @@ class BattleMixin:
         from knowledge.run_away import holding_ability, switch_refusal
 
         def held() -> str:
-            foe, me = self.reader.read_battler(1), self.reader.read_battler(0)
+            me, foe = (self.reader.read_battler(b) for b in sides(self.reader))
             return holding_ability(foe["ability"], me["ability"], self._battle_types()[0]) if foe and me else ""
         try:
             if held() and self.mgba.read32(Addr.BATTLE_MAIN_FUNC) != Addr.BATTLE_MAIN_ACTION_SELECT:
@@ -428,7 +541,7 @@ class BattleMixin:
     def _trapped_message(self, what: str) -> str:
         v = {}
         try:
-            v = self.reader.read_battle_volatiles(0)
+            v = self.reader.read_battle_volatiles(self._our())
         except Exception:
             log_once("battle._trapped_message", "battle._trapped_message: tolerated failure (continuing with a default)")
             pass
@@ -451,7 +564,7 @@ class BattleMixin:
             return "Can't run from a trainer battle — win it or switch Pokémon."
         if not self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_SAFARI and self._battle_trapped():
             return self._trapped_message("run")
-        if not self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_SAFARI and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in (
+        if not self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_SAFARI and self._menu_ctrl() not in (
                 Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE):
             self._advance_dialog()           # the intro is still up: the foe's species reads as garbage, so a legendary would pass for an ordinary Pokémon and be run from
         held = None if self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_SAFARI else self._escape_blocker()
@@ -483,9 +596,9 @@ class BattleMixin:
             self._wait_idle()
             if self.reader.detect_context() != GameContext.IN_BATTLE:
                 continue                                                # the wait ran on into the field (escaped) or the forced party screen (fainted): the top of the loop says which
-            ctrl = self.mgba.read32(Addr.BATTLE_CTRL_FUNC)
+            ctrl = self._menu_ctrl()
             if ctrl in (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, *Addr.SAFARI_MENU):
-                self.mgba.write8(Addr.ACTION_CURSOR, Addr.ACTION_RUN)   # select RUN
+                self.mgba.write8(Addr.ACTION_CURSOR + self._our(), Addr.ACTION_RUN)   # select RUN
                 self.mgba.hold("A", 20)                                 # commit
             elif ctrl == Addr.CTRL_CHOOSE_MOVE:
                 # The FIGHT move menu is up (a zero-PP move was picked: "There's no PP left for this move!"
@@ -549,7 +662,7 @@ class BattleMixin:
         kind = self._catch_kind()
         if not kind:
             return ""
-        user, foe = self.reader.read_battler(0), self.reader.read_battler(1)
+        user, foe = (self.reader.read_battler(b) for b in sides(self.reader))
         lead = self.reader.read_enemy_lead()
         if not user or not foe or not lead:
             return ""
@@ -606,10 +719,10 @@ class BattleMixin:
             # back out with B (never attack); otherwise write the BAG cursor and press
             # A — at the action menu that opens the bag, and on intro/result text it
             # just advances (the cursor write is ignored there).
-            if self.mgba.read32(Addr.BATTLE_CTRL_FUNC) == Addr.CTRL_CHOOSE_MOVE:
+            if self._menu_ctrl() == Addr.CTRL_CHOOSE_MOVE:
                 self._battle_press("B")
             else:
-                self.mgba.write8(Addr.ACTION_CURSOR, Addr.ACTION_BAG)
+                self.mgba.write8(Addr.ACTION_CURSOR + self._our(), Addr.ACTION_BAG)
                 self.mgba.hold("A", 20)
             self.mgba.tick(6)
         return self._battle_bag_open()
@@ -741,7 +854,7 @@ class BattleMixin:
         # The action menu REMEMBERS its cursor: after a Potion/Bag turn it sits on BAG, so the next A
         # would reopen the Bag instead of FIGHT (this stalled every fight that followed a mid-fight Potion).
         # Point it at FIGHT first; harmless when no action menu is up.
-        self.mgba.write8(Addr.ACTION_CURSOR, 0)
+        self.mgba.write8(Addr.ACTION_CURSOR + self._our(), 0)
         self._battle_press("A")
 
     def _after_battle(self) -> str:
@@ -791,12 +904,17 @@ class BattleMixin:
                     return offer
                 self._decline_shift_prompt()
                 continue
+            if self._double():                   # each of our two is asked in turn; the engine's own phase says when (a fainted foe's place may stay empty while the other fights on)
+                if self.reader.battler_choosing(self._our()):
+                    return self._double_turn_line()
+                self._battle_advance()
+                continue
             foe = self.reader.read_enemy_lead()
             foe_down = bool(foe and foe.max_hp and foe.current_hp == 0)
             # The controller value reads CHOOSE_ACTION even while the victory / next-send-out text
             # plays (it goes stale), so with the foe down it proves nothing: keep advancing until a
             # live foe is out again or the battle ends. The same goes for our own faint: the replacement screen is still to come.
-            if not foe_down and not self._ours_is_down() and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) in (
+            if not foe_down and not self._ours_is_down() and self._menu_ctrl() in (
                     Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE, *Addr.SAFARI_MENU):
                 who = (f" Opponent: {foe.species_name} {foe.current_hp}/{foe.max_hp}."
                        if foe and foe.max_hp and foe.current_hp > 0 else "")
@@ -1065,7 +1183,7 @@ class BattleMixin:
             # which at the battle ACTION menu moves its cursor (BAG <-> RUN): after a broken-free ball
             # that bounced the cursor between Bag and Run for ~120 iterations. So skip it whenever the
             # action/move menu is actually up (a broken-free ball returns there).
-            ctrl = self.mgba.read32(Addr.BATTLE_CTRL_FUNC)
+            ctrl = self._menu_ctrl()
             at_menu = ctrl in (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE, *Addr.SAFARI_MENU)
             # A ball that broke free drops back to the REAL action menu (0x0802E439 / the move menu / the Safari menu) and stays there. A successful catch parks the controller on
             # the turn-1 action value (0x08030611) while the ball wobbles — 7 iterations at the usual pace, 9+ when an iteration is a little shorter (live-traced: the watched Gastly catch
@@ -1082,7 +1200,7 @@ class BattleMixin:
                 continue
             # Safari battle text waits for A (B does nothing there), but the post-catch "nickname?" box must still be declined with B. A goes ONLY to the text controller, read
             # NOW: the probe above ran frames, and an A decided on the old reading met the Safari menu and threw a second ball.
-            text = safari and not box and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) == Addr.CTRL_SAFARI_TEXT
+            text = safari and not box and self._menu_ctrl() == Addr.CTRL_SAFARI_TEXT
             self.mgba.tap("A" if text else "B")
         if not caught and forced_party_screen(self.mgba, self.reader):
             return ("It broke free — and your Pokémon fainted. The game is forcing a replacement: call "
@@ -1112,7 +1230,7 @@ class BattleMixin:
                         f"box — see pc('list'), and pc('swap') / pc('withdraw') to bring it into the team.{extra}")
             return f"Gotcha! Caught the wild Pokémon — it's on your team now.{extra}"
         if (self.reader.detect_context() == GameContext.IN_BATTLE and not self.mgba.read8(OUTCOME)
-                and self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE, *Addr.SAFARI_MENU)):
+                and self._menu_ctrl() not in (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE, *Addr.SAFARI_MENU)):
             return ("The ball's result is still playing out — the game is not back at the action menu yet, so it did NOT break free (so far). Call advance_dialog() until it finishes "
                     "(if it asks 'Give a nickname?', answer_prompt('yes') then enter_name('<name>'); or answer_prompt('no')). Do NOT use_move yet: its A presses would type into the prompt.")
         if self.reader.detect_context() != GameContext.IN_BATTLE:
@@ -1148,21 +1266,21 @@ class BattleMixin:
                 if over():
                     return True
                 self._wait_idle()
-                ctrl = self.mgba.read32(Addr.BATTLE_CTRL_FUNC)
+                ctrl = self._menu_ctrl()
                 if ctrl in Addr.SAFARI_MENU:
                     break
                 waiting = waiting + 1 if ctrl == Addr.CTRL_SAFARI_TEXT else 0
                 if waiting >= 8:                 # long enough to be waiting for a button, not printing
-                    self.mgba.write8(Addr.ACTION_CURSOR, Addr.SAFARI_CURSOR[action])      # so an A that meets the menu does what was asked
+                    self.mgba.write8(Addr.ACTION_CURSOR + self._our(), Addr.SAFARI_CURSOR[action])      # so an A that meets the menu does what was asked
                     self.mgba.tap("A")
                     waiting = 0
                 self.mgba.tick(10)
             else:
                 return False
-            self.mgba.write8(Addr.ACTION_CURSOR, Addr.SAFARI_CURSOR[action])
+            self.mgba.write8(Addr.ACTION_CURSOR + self._our(), Addr.SAFARI_CURSOR[action])
             self.mgba.hold("A", 20)
             for _ in range(25):                  # the turn shows as the controller leaving the menu values for a while
-                if over() or self.mgba.read32(Addr.BATTLE_CTRL_FUNC) not in Addr.SAFARI_MENU:
+                if over() or self._menu_ctrl() not in Addr.SAFARI_MENU:
                     return True
                 self.mgba.tick(2)
         return False
@@ -1194,12 +1312,12 @@ class BattleMixin:
                     self.mgba.tick(20)
                 self._advance_to_control(tries=12)          # the fade back to the field
                 return f"{name} ran away (the battle is over) — carry on."
-            ctrl = self.mgba.read32(Addr.BATTLE_CTRL_FUNC)
+            ctrl = self._menu_ctrl()
             if ctrl in Addr.SAFARI_MENU:
                 break
             waiting = waiting + 1 if ctrl == Addr.CTRL_SAFARI_TEXT else 0
             if waiting >= 12:                     # the reaction text waits for A
-                self.mgba.write8(Addr.ACTION_CURSOR, Addr.SAFARI_CURSOR[action])
+                self.mgba.write8(Addr.ACTION_CURSOR + self._our(), Addr.SAFARI_CURSOR[action])
                 self.mgba.tap("A")
                 waiting = 0
             self.mgba.tick(10)
@@ -1256,10 +1374,10 @@ class BattleMixin:
                 opened = True
                 break                             # the party screen is coming up
             self._wait_idle()
-            if self.mgba.read32(Addr.BATTLE_CTRL_FUNC) == Addr.CTRL_CHOOSE_MOVE:
+            if self._menu_ctrl() == Addr.CTRL_CHOOSE_MOVE:
                 self._battle_press("B")           # back out of the move menu; never attack
             else:
-                self.mgba.write8(Addr.ACTION_CURSOR, Addr.ACTION_POKEMON)
+                self.mgba.write8(Addr.ACTION_CURSOR + self._our(), Addr.ACTION_POKEMON)
                 self.mgba.hold("A", 20)
             self.mgba.tick(6)
         if not opened:
@@ -1343,7 +1461,7 @@ class BattleMixin:
                 return
             if self.mgba.read32(Addr.BATTLE_MAIN_FUNC) == Addr.BATTLE_MAIN_ACTION_SELECT:
                 return
-            if self.mgba.read32(Addr.BATTLE_CTRL_FUNC) in Addr.SAFARI_MENU:
+            if self._menu_ctrl() in Addr.SAFARI_MENU:
                 return
             foe = self.reader.read_enemy_lead()
             down = bool(foe and foe.max_hp and foe.current_hp == 0) or (
@@ -1376,6 +1494,8 @@ class BattleMixin:
         burn ~20 calls idling instead of attacking again."""
         from game.constants import Addr
         from game.state import GameContext
+        if self._double():
+            return self._double_summary()
         try:
             # Let the whole turn play out (our hit, the foe's reply) — until the next action menu
             # is up — so the HP numbers reflect it rather than lagging one exchange behind.
@@ -1453,6 +1573,7 @@ class BattleMixin:
         from game.constants import Addr
         from game.state import GameContext
         from game.menu import forced_party_screen
+        from game.constants import SPECIES_NAMES
         from knowledge.matchup import switch_options
         forced = forced_party_screen(self.mgba, self.reader)
         if not forced and self.reader.detect_context() != GameContext.IN_BATTLE:
@@ -1476,21 +1597,26 @@ class BattleMixin:
         mon = party[slot]
         if getattr(mon, "is_egg", False):
             return ("That is an Egg — it cannot battle. "
-                    f"{switch_options(party, self.mgba.read16(Addr.BATTLE_MON0_SPECIES), active_slot(self.reader, party))}")
+                    f"{switch_options(party, self.reader.read_active_battle_species(), active_slot(self.reader, party))}")
         if mon.current_hp == 0:
             return (f"{mon.species_name} has fainted — it cannot be sent out. "
-                    f"{switch_options(party, self.mgba.read16(Addr.BATTLE_MON0_SPECIES), active_slot(self.reader, party))}")
+                    f"{switch_options(party, self.reader.read_active_battle_species(), active_slot(self.reader, party))}")
         if self._nuzlocke_dead(mon) and any(q.current_hp > 0 and not self._nuzlocke_dead(q) for q in party):
             return f"NUZLOCKE: {mon.nickname or mon.species_name} died — it cannot fight again. Send out someone else."
-        active_species = self.mgba.read16(Addr.BATTLE_MON0_SPECIES)
+        battler = self._our()
+        mon_at = Addr.BATTLE_MON0_SPECIES + Addr.BATTLE_MON_SIZE * battler
+        active_species = self.mgba.read16(mon_at)
+        double = self._double()
+        if double and slot == self.reader.read_party_slot_of(2 - battler, party):
+            return f"{mon.species_name} is already on the field: in a two-on-two battle it fights beside this one. {switch_options(party, active_species, active_slot(self.reader, party))}"
         out_slot = active_slot(self.reader, party)
         if slot == out_slot and not forced:
             return f"{mon.species_name} is already the one battling. {switch_options(party, active_species, out_slot)}"
         twin = mon.species_id == active_species          # the species alone would read as "already in": the personality value has to change too
 
         def is_out() -> bool:
-            return (self.mgba.read16(Addr.BATTLE_MON0_SPECIES) == mon.species_id
-                    and (not twin or self.reader.read_active_battle_personality() == mon.personality))
+            return (self.mgba.read16(mon_at) == mon.species_id
+                    and (not twin or self.mgba.read32(mon_at + 0x48) == mon.personality))
         if forced:
             # A on the fainted lead leaves "<mon> has no energy left to battle!" on screen (live: a run pressed A 300×), and
             # while that box is up Down/Up do not move the party cursor. B dismisses it and is harmless at the root screen
@@ -1549,20 +1675,33 @@ class BattleMixin:
         for _ in range(10):
             if is_out():
                 break
+            if double and not forced and self.mgba.read32(Addr.GMAIN_CALLBACK2) == Addr.CB2_BATTLE:
+                return self._double_chosen(f"A switch to {mon.species_name} is chosen", "", battler)      # it happens when the turn plays, after the other one's choice
             self.mgba.tap("A")
             self._wait_idle()
             self.mgba.tick(16)
         if not is_out():
             self._exit_battle_menus()
             return f"Couldn't switch to {mon.species_name} — try switch_pokemon again."
+        self._own_switch = True
+        if double:
+            return f"Switched in {mon.species_name} (L{mon.level}). {self._battle_settle()}"
         # Advance the "come back! / go!" send-out text so the caller lands cleanly.
         for _ in range(6):
-            if self.mgba.read32(Addr.BATTLE_CTRL_FUNC) in (
+            if self._menu_ctrl() in (
                     Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE, *Addr.SAFARI_MENU):
                 break
             self._battle_press("A")
         free = " It was a FREE switch (Battle Style SHIFT): no turn was spent." if shift else ""
-        return f"Switched in {mon.species_name} (L{mon.level}). It's now your active Pokémon.{free}"
+        done = f"Switched in {mon.species_name} (L{mon.level}). It's now your active Pokémon.{free}"
+        if forced or shift:
+            return done
+        # A switch costs the turn: play the foe's reply out before answering, or the next call meets it half-way (its Whirlwind had already dragged somebody else in).
+        after = self._item_turn_summary()
+        if self.reader.detect_context() == GameContext.IN_BATTLE and self.reader.read_active_battle_hp() and not is_out():
+            now = SPECIES_NAMES.get(self.reader.read_active_battle_species(), "another Pokémon")
+            return f"Switched in {mon.species_name} (L{mon.level}), but the foe sent it straight back (Whirlwind / Roar do that): {now} is out now.{after}"
+        return done + after
 
     def _item_needs_replacement(self) -> str:
         """'' or the answer to use_item while the game is forcing a replacement: the Bag cannot open until someone is sent out."""
@@ -1826,7 +1965,7 @@ class BattleMixin:
         if len(used) >= self._POTIONS_PER_BATTLE or (self.nuzlocke and not self.nuzlocke.options.battle_items):
             return False
         hp = self.reader.read_active_battle_hp()
-        mx = self.mgba.read16(Addr.BATTLE_MON0_SPECIES + 0x2C)
+        mx = self.mgba.read16(Addr.BATTLE_MON0_SPECIES + Addr.BATTLE_MON_SIZE * self._our() + 0x2C)
         if not mx or hp <= 0 or hp / mx >= self._POTION_HP_FLOOR:
             return False
         # Cross-check against the party data: a stale/odd battle struct must not make us drink a Potion
@@ -1877,7 +2016,7 @@ class BattleMixin:
         try:
             if self.reader.detect_context() != GameContext.IN_BATTLE or self.mgba.read32(Addr.BATTLE_MAIN_FUNC) != Addr.BATTLE_MAIN_ACTION_SELECT:
                 return ""                # only at a turn: until ours is sent out, the stages are still the last battle's
-            if self.reader.read_stat_stages(0).get("accuracy", 0) > self._AUTO_ACCURACY_FLOOR:
+            if self.reader.read_stat_stages(self._our()).get("accuracy", 0) > self._AUTO_ACCURACY_FLOOR:
                 return ""
             wild = not self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER
             who = self._on_field_label(self.reader.read_party())
@@ -1901,7 +2040,7 @@ class BattleMixin:
         if foe and self._wild_shiny():
             return                             # a SHINY: same — it must be caught, never knocked out (a watched run ice-beamed one)
         potions_used: list = []
-        for _ in range(24):
+        for _ in range(48 if self._double() else 24):          # (a double battle: two choices a turn)
             if self._send_next_mon():          # lead fainted: the game forces a replacement
                 continue
             if self.reader.detect_context() == GameContext.IN_BATTLE \

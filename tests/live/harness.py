@@ -263,13 +263,14 @@ class Live:
         self.heal_hp()
         return n
 
-    def boost_party(self, hp: int = 400, stat: int = 220) -> None:
+    def boost_party(self, hp: int | None = 400, stat: int = 220) -> None:
         """Stage: raise every party member's stored battle stats (HP, Atk, Def, Spe, SpA, SpD) and refill HP, so a test about a long dungeon is not
-        decided by a fixture party that is 10-20 levels under the trainers (the level and exp are left alone: the exp text stays consistent)."""
+        decided by a fixture party that is 10-20 levels under the trainers (the level and exp are left alone: the exp text stays consistent). `hp` None: the
+        real maximum. Use that where low levels fight on: a level-up takes a staged maximum back (400 -> 49) off the HP that is left, and below zero the HP bar never ends."""
         for slot in range(len(self.r.read_party())):
             b = Addr.PARTY_DATA + 100 * slot
-            self.m.write16(b + 0x56, hp)
-            self.m.write16(b + 0x58, hp)
+            for off in (0x56, 0x58):
+                self.m.write16(b + off, hp or self.m.read16(b + 0x58))
             for off in (0x5A, 0x5C, 0x5E, 0x60, 0x62):
                 self.m.write16(b + off, stat)
 

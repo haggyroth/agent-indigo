@@ -166,7 +166,9 @@ def facts_line(map_key) -> str:
     if items:
         bits.append("items: " + ", ".join(f"{_label(n)} ({x},{y})" for n, x, y in items[:5]) + ("…" if len(items) > 5 else ""))
     if pads:
-        bits.append("warp pads (from → to): " + ", ".join(f"({a},{b})→({c},{d})" for a, b, c, d in pads[:8]) + ("…" if len(pads) > 8 else ""))
+        both = {tuple(p) for p in pads}                          # a pair that works both ways is said once: every pad of Saffron Gym fits (it used to stop after 8 of 30)
+        once = [(p, (*p[2:], *p[:2]) in both) for p in pads if (*p[2:], *p[:2]) not in both or tuple(p[:2]) < tuple(p[2:])]
+        bits.append("warp pads: " + ", ".join(f"({a},{b}){'↔' if two else '→'}({c},{d})" for (a, b, c, d), two in once))
     return "; ".join(bits)
 
 

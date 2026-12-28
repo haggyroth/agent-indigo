@@ -6,6 +6,8 @@ again). Sabrina stands at (14,11); the entrance room is the bottom strip. `plan`
 pad tile is a teleport edge (pads are never walked across by accident)."""
 from collections import deque
 
+SAFFRON_GYM = (14, 3)
+
 # pad tile -> its partner tile (SaffronCity_Gym warps 3..32; warps 0..2 are the exit to Saffron City)
 SABRINA_PADS: dict = {
     (18, 20): (28, 23), (0, 4): (20, 7), (0, 7): (18, 15), (0, 12): (28, 15), (0, 15): (8, 7), (0, 20): (28, 7), (0, 23): (16, 7),

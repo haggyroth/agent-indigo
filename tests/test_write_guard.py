@@ -15,6 +15,7 @@ SB2 = 0x02025000
 def test_the_sanctioned_cursors_are_allowed():
     assert check(Addr.MOVE_CURSOR, 1) == "MOVE_CURSOR"
     assert check(Addr.ACTION_CURSOR, 1) == "ACTION_CURSOR"
+    assert check(Addr.MOVE_CURSOR + 2, 1) == "MOVE_CURSOR_2" and check(Addr.ACTION_CURSOR + 2, 1) == "ACTION_CURSOR_2"      # our second Pokémon in a double battle
     for off in range(4):
         assert check(Addr.SHOP_DATA + Addr.SHOP_ITEMLIST + off, 1) == "SHOP_ITEMLIST_PTR"
 
@@ -36,6 +37,8 @@ def test_the_battle_style_option_is_allowed_only_through_the_live_pointer():
     ("RNG (gRngValue)", 0x03005D80, 4),
     ("SaveBlock1 pointer", Addr.SAVEBLOCK1_PTR, 4),
     ("a cursor written too wide", Addr.MOVE_CURSOR, 2),
+    ("the foe's move cursor", Addr.MOVE_CURSOR + 1, 1),
+    ("the foe's action cursor", Addr.ACTION_CURSOR + 3, 1),
     ("a cursor straddled", Addr.MOVE_CURSOR - 1, 2),
     ("ROM", 0x08000000, 1),
 ])
@@ -84,8 +87,8 @@ def test_staging_code_can_opt_out_explicitly(monkeypatch):
 ROOT = Path(__file__).resolve().parent.parent
 # (file, first argument as written) — adding a site means adding its range to game/write_guard.py AND a line here.
 ALLOWED_SITES = {
-    ("agent/skills/battle.py", "Addr.MOVE_CURSOR"),
-    ("agent/skills/battle.py", "Addr.ACTION_CURSOR"),
+    ("agent/skills/battle.py", "Addr.MOVE_CURSOR + self._our()"),
+    ("agent/skills/battle.py", "Addr.ACTION_CURSOR + self._our()"),
     ("agent/skills/overworld.py", "Addr.SHOP_DATA + Addr.SHOP_ITEMLIST + off"),
     ("game/options.py", "a"),
 }

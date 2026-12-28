@@ -3,9 +3,9 @@
 Saffron (14,3): 30 pads, each teleporting to a partner pad of the same map (knowledge.gym_pads); the plan is a short chain of "walk beside a pad,
 step on it". Cinnabar (12,0): six quiz machines — answering one correctly (YES / NO per the decomp) opens a door; a wrong answer starts a trainer
 fight. Fuchsia's invisible walls and Viridian's spinners need nothing extra (real collisions; walk_to's spinner planner)."""
-from knowledge.gym_pads import SABRINA_PADS, plan
+from knowledge.gym_pads import SABRINA_PADS, SAFFRON_GYM, plan
 
-SAFFRON_GYM, CINNABAR_GYM = (14, 3), (12, 0)
+CINNABAR_GYM = (12, 0)
 _STEP = {(0, -1): "Up", (0, 1): "Down", (-1, 0): "Left", (1, 0): "Right"}
 # (machine tile left, machine tile right, answer YES?, FLAG_CINNABAR_GYM_QUIZ_n) from CinnabarIsland_Gym scripts; pressed from the tile SOUTH, facing up
 BLAINE_QUIZ = (((22, 10), (23, 10), True, 0x265), ((15, 2), (16, 2), False, 0x267), ((13, 10), (14, 10), False, 0x268),
