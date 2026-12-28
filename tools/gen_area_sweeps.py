@@ -135,6 +135,23 @@ def hidden_table(pf: str) -> dict:
     return out
 
 
+def shared_removals(pf: str) -> set:
+    """FLAG_HIDE_* flags that `removeobject` sets for OTHER objects too. Removing an object sets its hide flag (RemoveObjectEventByLocalIdAndMap), and every object with that flag goes with it:
+    when Giovanni falls, Silph Co.'s 11F script removes him and two grunts, whose flag is the one of all thirty trainers in the building. A flag only the removed object has says no more
+    than that this one is gone."""
+    users, removed = {}, {}
+    for mj in glob.glob(f"{pf}/data/maps/*/map.json"):
+        sp = os.path.join(os.path.dirname(mj), "scripts.inc")
+        names = set(re.findall(r"removeobject\s+(LOCALID_\w+)", open(sp, errors="ignore").read())) if os.path.exists(sp) else set()
+        for i, o in enumerate(json.load(open(mj)).get("object_events", [])):
+            hf = o.get("flag", "0")
+            if hf.startswith("FLAG_HIDE_"):
+                users.setdefault(hf, set()).add((mj, i))
+                if o.get("local_id") in names:
+                    removed.setdefault(hf, set()).add((mj, i))
+    return {hf for hf, gone in removed.items() if users[hf] - gone}
+
+
 def build(pf: str):
     flags = parse_defines(f"{pf}/include/constants/flags.h")
     trainers = parse_defines(f"{pf}/include/constants/opponents.h")
@@ -150,6 +167,7 @@ def build(pf: str):
     script_set = set()                                                                  # FLAG_HIDE_* flags some script SETS (a story event that makes the object vanish)
     for sp in glob.glob(f"{pf}/data/**/*.inc", recursive=True):
         script_set.update(re.findall(r"setflag (FLAG_HIDE_\w+)", open(sp, errors="ignore").read()))
+    script_set |= shared_removals(pf)
     per_map, unresolved = {}, []
     for mj in sorted(glob.glob(f"{pf}/data/maps/*/map.json")):
         folder = os.path.basename(os.path.dirname(mj))

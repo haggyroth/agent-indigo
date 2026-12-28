@@ -12,6 +12,7 @@ MISSABLE = {
 # Trainers that VANISH when a script sets their hide flag (the generated `vanish` rows: the decomp's map JSON object flag + the script that sets it): flag name -> the event, in the player's terms.
 VANISH_WHEN = {
     "FLAG_HIDE_MISC_KANTO_ROCKETS": "you beat Giovanni in the Viridian Gym (the last Gym) — the Rocket Grunts in the Rocket Hideout and on Mt. Moon's B2F go home",
+    "FLAG_HIDE_SILPH_ROCKETS": "you beat Giovanni on Silph Co. 11F — every Rocket and scientist in the building leaves",
     "FLAG_HIDE_FIVE_ISLAND_ROCKETS": "you beat the Rocket Admin in Five Island's warehouse — the Rockets on Five Island and Outcast Island leave",
 }
 
@@ -65,9 +66,16 @@ def complete(prog: dict, hidden: bool = True) -> bool:
     return remaining(prog, hidden) == 0
 
 
-def line(area: str, prog: dict) -> str:
-    """'Mt. Moon: 11/11 trainers, 6/10 items, 2/8 hidden items (an Itemfinder finds most)' — kinds the area does not have are left out."""
-    parts = [f"{done}/{total} {label}" for (kind, label) in (("trainers", "trainers"), ("items", "items"), ("hidden", "hidden items")) for done, total in [prog[kind]] if total]
+def gone_trainers(area: str, flag_set) -> list[int]:
+    """Trainers of `area` never beaten who left at a story event: nobody is there to fight, so they are not "left to do"."""
+    return sorted({f for hide_flag, _name, members in AREAS[area].get("vanish", []) if flag_set(hide_flag) for f in members if not flag_set(f)})
+
+
+def line(area: str, prog: dict, gone: int = 0) -> str:
+    """'Mt. Moon: 11/11 trainers, 6/10 items, 2/8 hidden items (an Itemfinder finds most)' — kinds the area does not have are left out. `gone`: how many trainers left unbeaten."""
+    lost = f" ({gone} went away unbeaten and can no longer be fought)" if gone else ""
+    parts = [f"{done}/{total} {label}" + (lost if kind == "trainers" else "")
+             for (kind, label) in (("trainers", "trainers"), ("items", "items"), ("hidden", "hidden items")) for done, total in [prog[kind]] if total]
     return f"{area}: " + ", ".join(parts)
 
 
@@ -92,12 +100,12 @@ def missable_note(area: str, prog: dict, flag_set) -> str:
 
 
 def started(flag_set) -> list[tuple[str, dict]]:
-    """Areas with some progress but not all of it, most complete first — the half-finished ones."""
+    """Areas with some progress but not all of it, most complete first — the half-finished ones. An area whose only open trainers have gone away is as finished as it can be."""
     out = []
     for area in AREAS:
         p = progress(area, flag_set)
         done = sum(d for d, _t in p.values())
         total = sum(t for _d, t in p.values())
-        if 0 < done < total:
+        if 0 < done < total - len(gone_trainers(area, flag_set)):
             out.append((done / total, area, p))
     return [(a, p) for _r, a, p in sorted(out, reverse=True)]

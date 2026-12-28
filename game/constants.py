@@ -263,6 +263,10 @@ class Addr:
     # exactly 1 each time); the only way to CONFIRM a cartridge save, since the screen text is not readable.
     SAVE_COUNTER        = 0x0203AA34
     BATTLE_TYPE_FLAGS   = 0x02022B4C
+    # gSpeciesInfo (ROM, US v1.0; found by Bulbasaur's base-stat bytes): 28 bytes per internal species index, abilities[2] at +0x16. The Pokémon's ability slot picks one.
+    SPECIES_INFO        = 0x08254760
+    SPECIES_INFO_SIZE   = 28
+    SPECIES_ABILITIES   = 0x16
     BATTLE_TYPE_DOUBLE = 0x01    # gBattleTypeFlags & this != 0 → two Pokémon a side (Victory Road 3F's Ray & Tyra)
     BATTLE_TYPE_TRAINER = 0x08   # gBattleTypeFlags & this != 0 → a trainer battle
     BATTLE_TYPE_GHOST   = 0x8000  # BATTLE_TYPE_GHOST (1 << 15): Pokémon Tower's ghosts — and the unveiled Marowak on 6F: every ball is dodged ("can't be caught")
@@ -402,6 +406,7 @@ class Addr:
     # The struct MapHeader sits directly at this address (not a pointer to it).
     # First 4 bytes are the mapLayout ROM pointer (0x08xxxxxx).
     MAP_HEADER   = 0x02036DFC   # struct MapHeader in EWRAM
+    MAP_HEADER_TYPE = 0x17      # its mapType byte: 1 town, 2 city, 3 route, 4 underground, 8 indoors
 
     # ⚠ These absolute addresses are the PARENT OUTDOOR map, NOT the current map:
     # they stay on the town (e.g. Pallet 3/0) the whole time you are inside its
@@ -455,6 +460,8 @@ class Addr:
     # id lists exactly the UNcollected balls currently on screen (pick_up_items).
     OBJECT_GFX_OFFSET   = 0x05
     OBJ_GFX_ITEM_BALL   = 92
+    # Objects with the item-ball sprite that hold a Pokémon: {map: {tile: species}}. Oak's Lab (the starters left on the table), the Celadon roof room's Eevee, the Saffron Dojo's two.
+    POKEMON_BALLS = {(4, 3): {(8, 4): "Bulbasaur", (9, 4): "Squirtle", (10, 4): "Charmander"}, (10, 11): {(7, 3): "Eevee"}, (14, 2): {(5, 3): "Hitmonlee", (7, 3): "Hitmonchan"}}
     OBJECT_LOCALID_OFFSET = 0x08      # u8 localId (the NPC's number on its map: what the VS Seeker's rematch table is indexed by)
     # VS Seeker state, in gSaveBlock1 (deref SAVEBLOCK1_PTR): u16 trainerRematchStepCounter (low byte = steps carried in the bag, 100 = ready to use; high byte = steps since a
     # use that found rematches, at 100 every rematch is withdrawn) then u8 trainerRematches[100] indexed by localId (0 = none, else the ladder rung that trainer will fight).

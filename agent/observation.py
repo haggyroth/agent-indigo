@@ -116,8 +116,12 @@ def _header(t: Tick) -> list[str]:
     prev = t.run.prev_state
     if prev is not None:
         dx, dy = t.state.player_x - prev.player_x, t.state.player_y - prev.player_y
-        out.append("Movement: none (position unchanged since last step)" if dx == 0 and dy == 0
-                   else f"Movement: moved ({dx:+d},{dy:+d})")
+        was, now = (prev.map_bank, prev.map_id), (t.state.map_bank, t.state.map_id)
+        if was != now:                                                                  # every map counts its tiles from its own corner: a difference between two maps means nothing
+            out.append(f"Movement: changed maps ({place_name(was)} → {place_name(now)})")
+        else:
+            out.append("Movement: none (position unchanged since last step)" if dx == 0 and dy == 0
+                       else f"Movement: moved ({dx:+d},{dy:+d})")
     return out
 
 
@@ -155,13 +159,14 @@ def _sweep_line(t: Tick) -> list[str]:
     flag = t.reader.read_flag
     prog = sweeps.progress(area, flag)
     note = sweeps.missable_note(area, prog, flag)
-    sig = (area, tuple(prog.values()), bool(note))
+    gone = len(sweeps.gone_trainers(area, flag))
+    sig = (area, tuple(prog.values()), bool(note), gone)
     if sig == t.run.sweep_sig:
         return []
     t.run.sweep_sig = sig
     if sweeps.complete(prog) and not note:
         return [f"AREA COMPLETE: {sweeps.line(area, prog)}"]
-    return [f"AREA PROGRESS: {sweeps.line(area, prog)}" + (f"\n{note}" if note else "")]
+    return [f"AREA PROGRESS: {sweeps.line(area, prog, gone)}" + (f"\n{note}" if note else "")]
 
 
 def _objective_line(t: Tick) -> list[str]:
@@ -609,7 +614,7 @@ def _foe_down(t: Tick, enemy, active: int) -> list[str]:
     if nxt and nxt.species_id != enemy.species_id:
         types = POKEMON_TYPES.get((nxt.species_name or "").upper().strip(), ())
         out.append(f"NEXT FOE: {nxt.species_name} L{nxt.level}" + (f" [{'/'.join(types)}]" if types else "") + ".")
-        foe = Foe(nxt.species_name or "", nxt.level or 0, types)
+        foe = Foe(nxt.species_name or "", nxt.level or 0, ability=nxt.ability)
     out.append("Call advance_dialog() to go on to the next Pokémon or the end of the battle (if the game is offering a change of Pokémon, "
                "switch_pokemon('<name>') takes it for free).")
     line = _safe("foe_down_roster", lambda: roster(party, active, foe=foe, active_i=active_slot(t.reader, party)), "") if foe else ""
@@ -830,6 +835,14 @@ def _gym(t: Tick) -> list[str]:
             "save_state first.) Do NOT use go_to inside a gym." + (f"\nLeader: {gym_brief(leader)}" if leader else "")]
 
 
+_BALL_QUEST = {"Eevee": "quest('eevee') takes it", "Hitmonlee": "quest('hitmon') takes ONE of the two", "Hitmonchan": "quest('hitmon') takes ONE of the two"}
+
+
+def _pokemon_ball_lines(held: dict) -> list[str]:
+    """The Poké Balls in view that hold a gift Pokémon, and what takes it. The starters left on Oak's table are nobody's to take: no line for them."""
+    return [f"Poké Ball at ({x},{y}): a gift {name}, not an item — {_BALL_QUEST[name]}." for (x, y), name in sorted(held.items()) if name in _BALL_QUEST]
+
+
 def _field(t: Tick) -> list[str]:
     """Map size, surrounding tiles, item balls and the suggested direction (overworld with a ready tilemap)."""
     state, tm, out = t.state, t.tilemap, []
@@ -840,6 +853,7 @@ def _field(t: Tick) -> list[str]:
     out.append(f"Tiles: {tm.surroundings_str(state.player_x, state.player_y)}")
     balls = t.reader.read_item_ball_tiles()
     out += item_lines(t.reader, tm, balls[:5])
+    out += _pokemon_ball_lines(_safe("pokemon balls", t.reader.read_pokemon_balls, {}))
     obstacles = _safe("obstacles", lambda: obstacle_line(t.reader), "")
     if obstacles:
         out.append(obstacles)

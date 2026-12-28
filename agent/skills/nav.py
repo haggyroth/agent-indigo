@@ -342,6 +342,10 @@ class NavMixin:
         if w and h and not (0 <= tx < w and 0 <= ty < h):
             return (f"({tx},{ty}) is outside this map — valid tiles are x 0-{w - 1}, y 0-{h - 1}. "
                     "Use go_to / go_to_map to leave the map.")
+        held = self._pokemon_balls_seen()
+        if (tx, ty) in held and self._approach_adjacent(tx, ty):
+            x, y = self.reader.read_player_pos()
+            return f"Arrived at ({x},{y}), next to the Poké Ball at ({tx},{ty}): it holds a {held[(tx, ty)]}, not an item."
         if (tx, ty) in self._balls_seen():                  # an item ball is solid: walk up to it, and say what takes it
             if self._approach_adjacent(tx, ty):
                 x, y = self.reader.read_player_pos()
@@ -351,6 +355,12 @@ class NavMixin:
         if door != (tx, ty):
             return f"({tx},{ty}) is part of a doorway but does nothing; its working tile is ({door[0]},{door[1]}). {self._walk_to(*door)}"
         return self._with_reason(self._walk_to(tx, ty), (tx, ty))
+
+    def _pokemon_balls_seen(self) -> dict:
+        try:
+            return self.reader.read_pokemon_balls()
+        except Exception:
+            return {}
 
     def _balls_seen(self) -> set:
         try:
@@ -2020,7 +2030,7 @@ class NavMixin:
         # Face the Leader (they stand just NORTH of the approach tile) and talk.
         for _ in range(5):
             if self.reader.detect_context() == GameContext.IN_BATTLE:
-                return f"A gym battle started (a gym trainer on the way, or {leader} himself) — attack with use_move, preferring a super-effective move. After winning, call challenge_leader() again until you hold the badge."
+                return f"A gym battle started (a gym trainer on the way, or {leader}) — attack with use_move, preferring a super-effective move. After winning, call challenge_leader() again until you hold the badge."
             self.mgba.tap("Up")     # face the Leader
             self.mgba.tap("A")      # talk → challenge
             self.mgba.tick(15)

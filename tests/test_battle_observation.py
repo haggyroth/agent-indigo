@@ -77,6 +77,19 @@ def test_the_next_foe_is_named_when_the_game_has_announced_it():
     assert "NEXT FOE: Onix L53 [ROC/GRD]" in text
 
 
+def test_the_next_foes_ability_counts():
+    """Weezing (Levitate): the advice was Earthquake, and the switch-in simply floated above it."""
+    t = tick([mon("SANDSLASH", 40, 100, 100, ["Earthquake", "Slash"], (89, 163, 0, 0), level=40)])
+    t.run.battle_is_trainer = True
+    t.reader.read_enemy_lead = lambda: PokemonStatus(slot=0, level=20, current_hp=0, max_hp=40, status="healthy", species_id=20, species_name="RATICATE")
+    t.state.party.append(mon("PIDGEOT", 18, 100, 100, ["Wing Attack"], (100, 80, 75, 70, 70, 91), level=40))
+
+    def text(ability):
+        t.reader.read_next_foe = lambda: PokemonStatus(slot=1, level=40, current_hp=90, max_hp=90, status="healthy", species_id=110, species_name="Weezing", ability=ability)
+        return " | ".join(_battle(t))
+    assert "Earthquake" in text(0) and "Earthquake" not in text(26)
+
+
 def test_a_fainted_wild_foe_gets_no_catch_or_move_advice():
     text = _downed(False)
     assert "wild RATICATE has FAINTED" in text and "catch" not in text.lower() and "Best move" not in text

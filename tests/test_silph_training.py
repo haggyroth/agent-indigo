@@ -106,3 +106,22 @@ def test_training_goal_is_every_unbeaten_trainer_and_never_a_boss():
     assert c._silph_boss_tiles() == route.GIOVANNI_TILES
     every = [f for f, *_ in AREAS["Silph Co."]["trainer_pos"]]
     assert c._silph_goal(True, train=True, skip=set(every)) == (None, None)
+
+
+def test_a_completionist_is_told_once_that_the_building_empties_when_giovanni_falls():
+    from agent.skills import silph
+    from game.state import GameContext
+    from knowledge.run_modes import COMPLETIONIST
+    c = client([60], beaten_flags={silph.FLAG_LAPRAS, silph.FLAG_RESCUED_FUJI})
+    c.reader.read_key_items, c.reader.detect_context = (lambda: [355]), (lambda: GameContext.OVERWORLD)
+    c.reader.read_current_map, c.reader.read_player_pos = (lambda: route.SILPH_11F), (lambda: (5, 12))
+    c._advance_to_control = lambda **k: None
+    met = []
+    c._set_story_boss_lead = lambda who: met.append(who)
+    c._silph_open_flags = lambda: pytest.fail("on to Giovanni") if met else frozenset()
+    c.run_mode = COMPLETIONIST
+    out = c._silph_run()
+    assert "Giovanni is next" in out and "30 of Silph Co.'s trainers" in out and "quest('sweep Silph Co.')" in out and not met
+    with pytest.raises(pytest.fail.Exception):
+        c._silph_run()                                       # the second call goes on to him
+    assert met == ["giovanni_silph"]

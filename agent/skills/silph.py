@@ -31,6 +31,8 @@ class SilphMixin:
     def _silph_trainers_left(self, skip=()) -> list:
         """[(flag, floor, x, y)] of Silph Co.'s floor trainers not beaten yet (the Rocket grunts and scientists — not the rival or Giovanni, who are scripted scenes)."""
         from knowledge.area_sweeps import AREAS
+        from knowledge.sweeps import gone_trainers
+        skip = {*skip, *gone_trainers("Silph Co.", self.reader.read_flag)}               # they all leave when Giovanni falls
         return [(f, tuple(m), x, y) for f, m, x, y in AREAS["Silph Co."]["trainer_pos"] if f not in skip and not self.reader.read_flag(f)]
 
     def _silph_boss_tiles(self) -> dict:
@@ -148,6 +150,11 @@ class SilphMixin:
                 led.add("rival")
                 self._set_story_boss_lead("rival_silph")                      # the rival's trigger tiles sit beside the Lapras worker: the best matchup meets him, not the XP-share laggard
             elif stage == "Giovanni" and here == route.SILPH_11F and "giovanni" not in led:
+                left = len(self._silph_trainers_left())
+                if left and self._completion_run() and not self._silph_order_told:
+                    self._silph_order_told = True                             # said once, never a wall: the next call goes on to him
+                    return (f"Giovanni is next, and {left} of Silph Co.'s trainers are still unbeaten: they all leave the building when he falls. quest('sweep Silph Co.') fights them first; "
+                            f"call {call} again to face him now (your call).")
                 led.add("giovanni")
                 self._set_story_boss_lead("giovanni_silph")
             pos = tuple(self.reader.read_player_pos())

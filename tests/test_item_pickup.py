@@ -86,6 +86,19 @@ def test_multiple_balls():
     assert set(_reader(objs).read_item_ball_tiles()) == {(1, 1), (20, 14)}
 
 
+@pytest.mark.parametrize("here,tile,name", [((4, 3), (9, 4), "Squirtle"), ((10, 11), (7, 3), "Eevee"), ((14, 2), (5, 3), "Hitmonlee")])
+def test_a_ball_that_holds_a_pokemon_is_not_an_item(here, tile, name):
+    r = _reader([(True, 1, 5, 5), (True, BALL, *tile), (True, BALL, 12, 9)])
+    r.read_current_map = lambda: here
+    assert r.read_item_ball_tiles() == [(12, 9)] and r.read_pokemon_balls() == {tile: name}
+
+
+def test_the_same_tile_on_another_map_is_an_ordinary_item():
+    r = _reader([(True, 1, 5, 5), (True, BALL, 7, 3)])
+    r.read_current_map = lambda: (1, 95)
+    assert r.read_item_ball_tiles() == [(7, 3)] and r.read_pokemon_balls() == {}
+
+
 # ── facing helper (pure) ──────────────────────────────────────────────────────
 requires_openai = pytest.mark.skipif(
     importlib.util.find_spec("openai") is None, reason="openai not installed")

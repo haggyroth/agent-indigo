@@ -508,6 +508,15 @@ class LeafGreenReader:
         raw = self.client.read_range(Addr.ENEMY_PARTY, 600)
         return any(raw[i + 0x54] and int.from_bytes(bytes(raw[i:i + 4]), "little") == personality for i in range(0, 600, 100))
 
+    def ability_of(self, mon: PokemonStatus) -> int:
+        """The ability id of a Pokémon that is not out yet (the live battler carries its own): the ROM's species table and the Pokémon's ability slot, as the game picks it. 0 when unknown."""
+        if not 0 < mon.species_id <= self._MAX_SPECIES:
+            return 0
+        try:
+            return self.client.read8(Addr.SPECIES_INFO + Addr.SPECIES_INFO_SIZE * mon.species_id + Addr.SPECIES_ABILITIES + (1 if mon.ability_slot else 0))
+        except Exception:
+            return 0
+
     def read_next_foe(self) -> "PokemonStatus | None":
         """The trainer's NEXT Pokémon — the one the 'X is about to use Y! Will you change POKéMON?' box (Battle Style SHIFT) names. The game has already picked it
         when the box is up (gBattleTextBuff2 = [0xFD, 7, battler, gEnemyParty index, 0xFF]); the party index decodes it from gEnemyParty. None when the buffer
@@ -520,6 +529,7 @@ class LeafGreenReader:
             if len(raw) < 100 or raw[0x54] == 0:
                 return None
             mon = self._decode_mon(raw, 0)
+            mon.ability = self.ability_of(mon)
             return mon if mon.current_hp > 0 else None
         except Exception:
             return None
@@ -661,8 +671,22 @@ class LeafGreenReader:
 
     def read_item_ball_tiles(self) -> list[tuple[int, int]]:
         """Grid coords of item balls currently on screen — loaded object events whose graphicsId is the item-ball sprite. A collected ball's flag suppresses
-        its spawn, so this lists exactly the UNcollected balls nearby (the pickup skill walks to each and presses A)."""
-        return self.read_objects_by_gfx((Addr.OBJ_GFX_ITEM_BALL,))
+        its spawn, so this lists exactly the UNcollected balls nearby (the pickup skill walks to each and presses A). Balls that hold a Pokémon are not items (read_pokemon_balls)."""
+        balls = self.read_objects_by_gfx((Addr.OBJ_GFX_ITEM_BALL,))
+        held = self._pokemon_ball_tiles(balls)
+        return [b for b in balls if tuple(b) not in held]
+
+    def _pokemon_ball_tiles(self, balls) -> dict:
+        """{tile: species} of the balls on this map that hold a Pokémon. The map is only read when a ball lies on one of the few tiles in question."""
+        if not any(tuple(b) in tiles for tiles in Addr.POKEMON_BALLS.values() for b in balls):
+            return {}
+        return Addr.POKEMON_BALLS.get(tuple(self.read_current_map()), {})
+
+    def read_pokemon_balls(self) -> dict[tuple[int, int], str]:
+        """{tile: species} of the balls in view that hold a Pokémon: a starter in Oak's Lab, the Celadon Eevee, the Dojo's Hitmonlee and Hitmonchan."""
+        balls = self.read_objects_by_gfx((Addr.OBJ_GFX_ITEM_BALL,))
+        held = self._pokemon_ball_tiles(balls)
+        return {tuple(b): held[tuple(b)] for b in balls if tuple(b) in held}
 
     def _read_pocket(self, offset: int, slots: int) -> list[tuple[int, int]]:
         sb1 = self.client.read32(Addr.SAVEBLOCK1_PTR)
@@ -947,6 +971,13 @@ class LeafGreenReader:
             logger.warning("object read failed", exc_info=True)
             return []
         return out
+
+    # Wild places the game types as routes but refuses the VS Seeker in by name (FieldUseFunc_VsSeeker): Viridian Forest, Mt. Ember, Berry Forest, Pattern Bush.
+    _NO_VS_SEEKER = frozenset({(1, 0), (1, 97), (1, 109), (1, 121)})
+
+    def vs_seeker_allowed(self) -> bool:
+        """Does the game let the VS Seeker be used on this map (a route or a town, never indoors or in a cave)?"""
+        return self.client.read8(Addr.MAP_HEADER + Addr.MAP_HEADER_TYPE) in (1, 2, 3) and tuple(self.read_current_map()) not in self._NO_VS_SEEKER
 
     def read_vs_seeker(self) -> dict:
         """The VS Seeker's state from gSaveBlock1: {'bag_steps': 0-100 (100 = charged, usable), 'charge_steps': 0-100 (steps since a use that found rematches; at 100 they are withdrawn),

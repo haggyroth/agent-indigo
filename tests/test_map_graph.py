@@ -183,12 +183,33 @@ def test_a_pocket_behind_a_smashed_rock_belongs_to_the_side_the_rock_was_on():
     assert route_to(node, (1, 72))[0][:2] == ("warp", (7, 14))           # the only ladder of that part, not the nearer-looking (13,4)
 
 
-def test_pocket_tags_follow_rocks_to_one_region_only():
+def _gen_regions():
     import importlib.util
     from pathlib import Path
     spec = importlib.util.spec_from_file_location("gen_regions", Path(__file__).resolve().parents[1] / "tools" / "gen_regions.py")
     gen = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(gen)
+    return gen
+
+
+def test_a_path_through_untagged_ground_joins_the_two_ends_it_runs_between():
+    paths = _gen_regions().pocket_paths
+    tree = {(4, 5, 1, 8, 3, 8)}
+    assert paths(tree, {(5, 2, 63, 5)}, {4: "3", 2: "1"}) == ([], [(4, 2, 63, 5)])                       # past the tree, over a ledge: one way only
+    assert paths(set(), {(1, 5, 9, 9), (5, 2, 63, 5)}, {1: "0", 2: "1"}) == ([(1, 2)], [])                # ledges alone need no HM
+    assert paths(tree, set(), {4: "3", 5: "1"}) == ([], [])                                                # a direct link is BLOCKER_LINKS' business
+
+
+def test_lavender_and_cerulean_are_joined_by_route_9_without_saffron():
+    """Without Fly every way back west was planned through Saffron, so it was refused for want of the Tea; the road over Route 9 was open all the time."""
+    saffron = {(3, 10)}
+    for start, end in ((node_for(3, 4, 10, 10), (3, 3)), (node_for(3, 3, 22, 20), (3, 4))):
+        way = route_to(start, end, avoid_maps=saffron, coarse=False)
+        assert way and any(kind == "cut" and to[:2] == (3, 27) for kind, _arg, to in way), way
+
+
+def test_pocket_tags_follow_rocks_to_one_region_only():
+    gen = _gen_regions()
 
     def tags(row: str) -> dict:
         """One-row map: letters are floor (a region per run), '*' a rock, '#' a wall. Upper-case runs have a ladder."""

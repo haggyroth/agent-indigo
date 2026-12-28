@@ -328,7 +328,7 @@ def _next_foe_note(party, me, next_foe) -> str:
         return ""
     from knowledge.matchup import Foe, better_matchup, roster
     foe = Foe(name=next_foe.species_name, level=next_foe.level, hp=next_foe.current_hp, max_hp=next_foe.max_hp,
-              moves=tuple(m for m in next_foe.move_names if m))
+              moves=tuple(m for m in next_foe.move_names if m), ability=getattr(next_foe, "ability", 0))
     types = "/".join(_type_label(t) for t in foe.types)
     knows = f"; knows {', '.join(foe.moves)}" if foe.moves else ""
     out = f" NEXT FOE: the trainer has already chosen {foe.name.title()} (L{foe.level}{f', {types}' if types else ''}{knows})."

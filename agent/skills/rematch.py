@@ -5,6 +5,7 @@ call ends, `quest('rematch')` again resumes (the game's own rematch table says w
 it is in the bag (100 steps, read from SaveBlock1); a use makes every beaten trainer in range ready with a 70 % chance each, and the flagged ones are withdrawn after 100 more steps or on leaving
 the map — so the driver goes straight to the trainers it finds. It stops on a hurt lead instead of walking into the next fight."""
 from game.state import GameContext
+from knowledge.places import place_name
 
 VS_SEEKER = 362                  # the key item
 REMATCH_FIGHTS = 6               # trainers walked up to per call: bounded, resumable
@@ -25,6 +26,12 @@ class RematchMixin:
             return self._rematch_status(st)
         if self.reader.detect_context() != GameContext.OVERWORLD:
             return "A rematch loop works from the open field — finish what is on screen first (advance_dialog / close_menus / the battle)."
+        if not self.reader.vs_seeker_allowed():                   # indoors, in caves and in a few woods the game only says "not the time to use that" (it read as "nobody wants a rematch")
+            best = rematches.ready_places(flag)
+            where = "; ".join(f"{place} ({n})" for place, n in best)
+            return (f"The VS Seeker does not work in {place_name(self.reader.read_current_map())}: only outdoors, on a route or in a town. "
+                    + (f"Trainers with a rematch ready: {where}. go_to one of them, then call {call} again." if best
+                       else "No trainer you have beaten has a rematch ready yet.") + " " + rematches.line(flag))
         notes: list[str] = []
         fought = 0
         used = False
@@ -145,6 +152,9 @@ class RematchMixin:
                 break
         self.mgba.tick(90)
         self._advance_to_control(tries=10)
+        if self.reader.detect_context() == GameContext.IN_MENU:   # the game turned the item down and the Bag is still open
+            self._menus.close_menus()
+            return "The game would not let the VS Seeker be used here."
         return ""
 
     def _rematch_wrap(self, lead: str, notes: list, call: str) -> str:

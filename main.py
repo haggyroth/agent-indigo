@@ -524,6 +524,18 @@ def _record_battle(s: dict, run: "_RunState", reader: LeafGreenReader,
         ltm.save()
 
 
+def _identify_foe(run: _RunState, client, mgba, reader: LeafGreenReader, began: bool) -> None:
+    """Who the battle is against and whether it is a trainer's, from memory (gEnemyParty / gBattleMons, gBattleTypeFlags) — never from the model's reading of the screen.
+
+    Asked on EVERY battle tick: the foe can load a frame or two after the battle callback, the lead changes when a trainer sends out the next Pokémon, and one step can end a battle and
+    start another. `battle_was_active` never drops between those two, and the new battle kept the old one's label (a wild Pokémon that "can't be fled", a trainer's that could be caught)."""
+    run.battle_is_trainer = bool(mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER)
+    enemy = reader.read_enemy_lead()
+    name = (enemy.species_name or "").upper().strip() if enemy else ""
+    if name or began:
+        run.current_enemy = client._current_opponent = name
+
+
 def _handle_battle_end(run: _RunState) -> None:
     """The tick where `in_battle` flips False: the battle itself was booked by _record_battle (event stream);
     here only the loop's per-battle scratch is reset."""
@@ -790,25 +802,10 @@ def run_episode(rt: AgentRuntime, *, goal: Optional[Goal] = None, goal_desc: str
                 return _result(hit[0], False, state)
 
             in_battle = state.context == GameContext.IN_BATTLE
-            if in_battle and not run.battle_was_active:
-                stm.reset_for_new_battle()
-                # Classify the battle from gBattleTypeFlags (set at battle init).
-                run.battle_is_trainer = bool(mgba.read32(Addr.BATTLE_TYPE_FLAGS)
-                                             & Addr.BATTLE_TYPE_TRAINER)
-                # Identify the opponent from memory (gEnemyParty[0]) — do NOT rely
-                # on the model to read the species off the screen (it guessed wrong).
-                enemy = reader.read_enemy_lead()
-                run.current_enemy = (enemy.species_name or "").upper().strip() if enemy else ""
-                client._current_opponent = run.current_enemy
-
-            # Keep the opponent identity fresh from memory every battle tick (it
-            # can load a frame or two after the battle callback, and the lead
-            # changes when a trainer sends out its next Pokémon). Memory is
-            # authoritative — never let the model's guess override it.
             if in_battle:
-                enemy = reader.read_enemy_lead()
-                if enemy and enemy.species_name:
-                    run.current_enemy = enemy.species_name.upper().strip()
+                _identify_foe(run, client, mgba, reader, began=not run.battle_was_active)
+                if not run.battle_was_active:
+                    stm.reset_for_new_battle()
 
             # ── Battle end detection ────────────────────────────────────────
             if run.battle_was_active and not in_battle:

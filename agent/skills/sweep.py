@@ -372,10 +372,12 @@ class SweepMixin(SweepRoutesMixin):
             parts.append("Picked up: " + ", ".join(done) + ".")
         if notes:
             parts.append("Skipped / note: " + "; ".join(notes) + ".")
-        left = sweeps.remaining(prog, hidden=every)
-        done_text = " — every trainer, item ball and hidden item is done." if every else " — every trainer and item ball is done."
+        gone = len(sweeps.gone_trainers(area, self.reader.read_flag))
+        left = sweeps.remaining(prog, hidden=every) - gone
+        done_text = (" — nothing else is left to do here." if gone else " — every trainer, item ball and hidden item is done." if every
+                     else " — every trainer and item ball is done.")
         left_text = f" — {left} left." if every else f" — {left} left (hidden items need the Itemfinder)."
-        parts.append(sweeps.line(area, prog) + (left_text if left else done_text))
+        parts.append(sweeps.line(area, prog, gone) + (left_text if left else done_text))
         if left and not lead:
             parts.append(f"Call {call} again to continue.")
         note = sweeps.missable_note(area, prog, self.reader.read_flag)

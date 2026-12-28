@@ -39,8 +39,33 @@ def _signature_and_text(reader) -> tuple[tuple, str]:
     return sig, "[" + " · ".join(parts) + "]"
 
 
-def state_tail(reader, last_sig) -> tuple[str, tuple | None]:
-    """`(text, signature)` for a tool result: the state line when it differs from `last_sig`, UNCHANGED when it matches, "" when the state can't be read.
+def foe_named(reader, text: str) -> bool:
+    """Does a result that ended in a battle already say who the foe is ("A wild Zubat L8 (HP 25/25) appeared …")?"""
+    try:
+        from game.state import shown_name
+        name = shown_name(reader.read_enemy_lead())
+        return bool(name) and any(f"{w} {name}".lower() in text.lower() for w in ("wild", "foe"))
+    except Exception:
+        return False
+
+
+def _against(reader) -> str:
+    """' You are battling GYM LEADER Erika …' for a trainer battle that has just begun, '' for a wild one."""
+    try:
+        who = reader.read_trainer_opponent()
+        if not who:
+            return ""
+        from knowledge.battle import trainer_intro
+        team = reader.read_enemy_party()
+        line = trainer_intro(who[1], who[2], sum(1 for m in team if m.current_hp > 0), len(team))
+        return f" {line}" if line else ""
+    except Exception:
+        return ""
+
+
+def state_tail(reader, last_sig, battle_began: bool = False) -> tuple[str, tuple | None]:
+    """`(text, signature)` for a tool result: the state line when it differs from `last_sig`, UNCHANGED when it matches, "" when the state can't be read. When this call began a
+    trainer battle, the trainer is named too.
 
     Never raises — a tail is a convenience and must not turn a finished tool call into a failure.
     """
@@ -50,4 +75,6 @@ def state_tail(reader, last_sig) -> tuple[str, tuple | None]:
         sig, text = _signature_and_text(reader)
     except Exception:
         return "", last_sig
+    if battle_began:
+        return text + _against(reader), sig
     return (UNCHANGED if sig == last_sig else text), sig
