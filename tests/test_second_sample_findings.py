@@ -37,6 +37,7 @@ def test_grind_aims_at_what_the_lost_gym_asks_and_only_while_it_is_unbeaten():
     assert _nav({"7/5": 73})._rematch_floor(party) == rematch_floor([24, 24, 25], 81) > 25
     assert _nav({"7/5": 73}, bits=0b11)._rematch_floor(party) == 0                    # Misty has been beaten since
     assert _nav({"7/5": 60})._rematch_floor(party) == 0 and _nav({})._rematch_floor(party) == 0
+    assert _nav({"7/5": 60, "10/16": 73})._rematch_floor(party) == rematch_floor([24, 24, 25], 81)      # one of two lost gyms is met: the other one still counts
 
 
 def test_every_sold_item_is_found_by_both_of_its_names():

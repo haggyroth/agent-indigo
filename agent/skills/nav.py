@@ -1989,7 +1989,8 @@ class NavMixin:
             return 0
         bits = self.reader.read_badges()[1]
         won = {g["leader"] for g in GYMS if bits >> g["badge_bit"] & 1}
-        needs = [losses[k] + self._GYM_RETRY_LEVELS for (b, m), who in GYM_MAP_LEADER.items() if (k := f"{b}/{m}") in losses and who not in won]
+        total = sum(p.level for p in party)
+        needs = [need for (b, m), who in GYM_MAP_LEADER.items() if (k := f"{b}/{m}") in losses and who not in won and (need := losses[k] + self._GYM_RETRY_LEVELS) > total]
         return rematch_floor([p.level for p in party], min(needs)) if needs else 0
 
     def _challenge_leader(self) -> str:

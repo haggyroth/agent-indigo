@@ -502,7 +502,8 @@ class LeafGreenReader:
     def read_party_slot_of(self, battler: int, party) -> int | None:
         """Index in `party` of one of our battlers (0 / 2), or None."""
         sp, pid = self.read_active_battle_species(battler), self.read_active_battle_personality(battler)
-        return next((i for i, p in enumerate(party) if sp and p.species_id == sp and p.personality == pid), None)
+        hits = [i for i, p in enumerate(party) if sp and p.personality == pid]
+        return next((i for i in hits if party[i].species_id == sp), hits[0] if hits else None)          # (Transform changes the species of the one that is out)
 
     def read_foe_battler(self) -> dict:
         """The foe's LIVE battler (gBattleMons[1], in a double battle [3] once that one is down; layout per pokefirered BattlePokemon): its moves (names), computed Atk /

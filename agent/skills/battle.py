@@ -270,7 +270,7 @@ class BattleMixin:
                     return learn
                 self._battle_advance()    # advance intro/result text, or open FIGHT
                 continue
-            if was_out[0] and self._who_is_out() != was_out:      # the slot was looked up in ANOTHER Pokémon's moves: pressing it here would use whatever sits in that place
+            if self._other_is_out(was_out, move_label):      # the slot was looked up in ANOTHER Pokémon's moves: pressing it here would use whatever sits in that place
                 return self._swapped_out(move_label, slot, was_out)
             # Move menu is up: pick the slot and commit. PP is read from the ACTIVE
             # battler (gBattleMons[0]) — the live in-battle PP that decrements when the
@@ -317,11 +317,11 @@ class BattleMixin:
                 if forced_party_screen(self.mgba, self.reader):
                     return (f"Used {move_label}, but your Pokémon fainted — " +
                             forced_msg.format(_healthy_roster(self.reader)))
-                if was_out[0] and self.reader.read_active_battle_hp() and self._who_is_out() != was_out:       # (before the PP look: these would be the other one's)
+                if self.reader.read_active_battle_hp() and self._other_is_out(was_out, move_label):       # (before the PP look: these would be the other one's)
                     return self._swapped_out(move_label, slot, was_out, pp_before)
                 if self.reader.read_active_battle_moves()[2][slot] < pp_before:
                     summary = self._turn_summary()             # (plays the turn out: the foe's HP is final after it)
-                    if move_label != "Baton Pass" and self.reader.detect_context() == GameContext.IN_BATTLE and self.reader.read_active_battle_hp() and was_out[0] and self._who_is_out() != was_out:
+                    if self.reader.detect_context() == GameContext.IN_BATTLE and self.reader.read_active_battle_hp() and self._other_is_out(was_out, move_label):
                         return self._swapped_out(move_label, slot, was_out, pp_before)
                     return f"Used {move_label}.{self._no_effect_note(move_label, foe_before)}{summary}{self._status_streak_note(move_label)}"
                 # A KO can trigger a level-up move-learn while we're still advancing
@@ -351,13 +351,23 @@ class BattleMixin:
         """(species, personality) of our battler: one value to see whether the same Pokémon is still out."""
         return self.reader.read_active_battle_species(), getattr(self.reader, "read_active_battle_personality", lambda: 0)()
 
+    def _other_is_out(self, was: tuple[int, int], move_label: str) -> bool:
+        """Another Pokémon stands there than `was` (_who_is_out before the move), not by our own Baton Pass. A species that changed under our own Transform is still the same Pokémon."""
+        from game.constants import Addr
+        species, personality = self._who_is_out()
+        if move_label == "Baton Pass" or not was[0] or (species, personality) == was:
+            return False
+        turned = self.mgba.read32(Addr.BATTLE_MON0_SPECIES + Addr.BATTLE_MON_SIZE * self._our() + Addr.BATTLE_MON_STATUS2) & Addr.STATUS2_TRANSFORMED
+        return personality != was[1] or not turned
+
     def _swapped_out(self, move_label: str, slot: int, was: tuple[int, int], pp_before: int | None = None) -> str:
         """Another Pokémon of ours is out than the one the move was meant for, and no replacement was asked for: the foe's Whirlwind / Roar dragged it in.
         `pp_before`: the move had been committed (its PP then); None = it was never pressed."""
         from game.constants import SPECIES_NAMES
         after = self._battle_settle()
-        old = next((p for p in self.reader.read_party() if p.species_id == was[0] and was[1] in (0, p.personality)), None)
-        name, now = SPECIES_NAMES.get(was[0], "Your Pokémon"), SPECIES_NAMES.get(self.reader.read_active_battle_species(), "another Pokémon")
+        party = self.reader.read_party()
+        old = next((p for p in party if p.species_id == was[0] and was[1] in (0, p.personality)), None) or next((p for p in party if was[1] and p.personality == was[1]), None)     # (it had transformed)
+        name, now = SPECIES_NAMES.get(old.species_id if old is not None else was[0], "Your Pokémon"), SPECIES_NAMES.get(self.reader.read_active_battle_species(), "another Pokémon")
         if old is not None and old.current_hp == 0:
             return f"{name} fainted before {move_label} could resolve; {now} is out now. {after}"
         used = pp_before is not None and old is not None and slot < len(old.pp) and old.pp[slot] < pp_before

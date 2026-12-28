@@ -124,6 +124,35 @@ def test_a_switch_and_a_faint_in_a_two_on_two(live):
     assert "Switched in Venusaur" in out and live.r.read_active_battle_species(2) == 3
 
 
+def test_an_item_is_one_of_the_two_choices(live):
+    _twins(live)
+    _hp(live, 1, 300, 300), _hp(live, 3, 300, 300)
+    live.give_item(13, 3)                                                                                 # Potion
+    slot = next(i for i, p in enumerate(live.r.read_party()) if p.species_id == 3)
+    live.m.write16(Addr.PARTY_DATA + 100 * slot + 0x56, 40), _hp(live, 0, 40)
+    pp = sum(live.r.read_active_battle_moves(0)[2])
+    out = _call(live, "use_item", item="Potion")
+    assert "now choose for Pidgeotto" in out, out
+    out = _call(live, "use_move", move="Gust")
+    assert "Used Gust with Pidgeotto" in out and "now choose for Venusaur" in out, out
+    assert live.r.count_item(13) == 2 and sum(live.r.read_active_battle_moves(0)[2]) == pp                # the Potion was its turn: no move of its own
+
+
+def test_transform_is_not_taken_for_somebody_else_coming_in(live):
+    _team(live)
+    live.patch_mon(1, moves=[144, 0, 0, 0], pps=[10, 0, 0, 0], species=132, level=40)                      # Ditto: the Pokémon that is out changes its species
+    live.heal_hp()
+    live.defeat_all_trainers()
+    live.warp_to((3, 26), 40, 6)
+    assert live.wild_battle()
+    _call(live, "advance_dialog")
+    _hp(live, 1, 300, 300)
+    _foe_knows(live, 1, 33)
+    _call(live, "switch_pokemon", target="2")
+    out = _call(live, "use_move", move="Transform")
+    assert "Used Transform" in out and "sent" not in out and live.r.read_active_battle_species() != 132, out
+
+
 @pytest.mark.parametrize("move", [18, 46])                                    # Whirlwind, Roar
 def test_a_pokemon_blown_away_has_not_fainted_and_nobody_elses_move_is_pressed(live, move):
     """The foe answers a switch by blowing the new one away: the next use_move looked its slot up in one Pokémon and pressed it in another, then said "Your lead fainted"."""
