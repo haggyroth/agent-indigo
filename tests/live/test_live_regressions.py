@@ -1296,7 +1296,7 @@ def test_silph_co_trains_on_the_floors_first(live):
     flags = [f for f, *_ in AREAS["Silph Co."]["trainer_pos"]]
     out = ""
     for _ in range(40):
-        live.boost_party()                                           # survive the Rockets; the LEVELS stay short of the bar, so it keeps training
+        live.boost_party(hp=None)                                    # survive the Rockets; the LEVELS stay short of the bar, so it keeps training
         if live.r.detect_context().name == "IN_BATTLE":
             c._auto_fight()
             continue

@@ -5,6 +5,7 @@ The walking, the routing and the pick-ups are the real thing. Fights are not the
 are kept off with Repel, and the story flags that shut a road (Snorlax, the thirsty guards, a sailed S.S. Anne) are set to their open state."""
 import json
 
+from game.constants import Addr
 from game.state import GameContext
 from knowledge import sweeps
 from knowledge.area_sweeps import AREAS
@@ -102,6 +103,8 @@ def win_battle(live) -> bool:
             break
         live.heal_hp()
         live.set_foe_hp(1)
+        if live.r.is_double_battle():                                  # the right-hand foe too
+            live.m.write16(Addr.BATTLE_MON0_SPECIES + 3 * Addr.BATTLE_MON_SIZE + 0x28, 1 if live.r.battler_hp(3) else 0)
         live.m.tick(30)                                                # a fight just started: the battle structs fill a moment after the screen changes
         moves = [m for m in live.r.read_active_battle_moves()[1] if m] or [m for m in live.r.read_party()[0].move_names if m]     # the free switch may have sent in another member
         out = live.c._execute("use_move", json.dumps({"move": moves[turn % len(moves)]}))
@@ -111,7 +114,7 @@ def win_battle(live) -> bool:
                 if live.r.detect_context() == GameContext.IN_BATTLE:
                     break
             continue
-        if "used" not in out.lower():                                  # a move-learn or switch prompt is up
+        if "used" not in out.lower() and "is chosen" not in out:       # a move-learn or switch prompt is up ("is chosen": the first of two choices in a two-on-two battle)
             for button in ("B", "B", "A"):
                 if live.r.detect_context() != GameContext.IN_BATTLE:
                     break

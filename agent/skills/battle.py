@@ -239,6 +239,7 @@ class BattleMixin:
         # send-out prompt. 0 means Tier-2 decryption gave us nothing usable — don't
         # arm the identity guard on it (only the HP==0 faint signal is trustworthy then).
         was_out = self._who_is_out() if in_battle else (0, 0)
+        self._own_switch = False
 
         # A prior level-up may have left a move-learn prompt pending — resolve it
         # before attacking (else committing a move would mash it into an overwrite).
@@ -352,10 +353,10 @@ class BattleMixin:
         return self.reader.read_active_battle_species(), getattr(self.reader, "read_active_battle_personality", lambda: 0)()
 
     def _other_is_out(self, was: tuple[int, int], move_label: str) -> bool:
-        """Another Pokémon stands there than `was` (_who_is_out before the move), not by our own Baton Pass. A species that changed under our own Transform is still the same Pokémon."""
+        """Another Pokémon stands there than `was` (_who_is_out before the move), not by our own Baton Pass or free switch. A species that changed under our own Transform is still the same Pokémon."""
         from game.constants import Addr
         species, personality = self._who_is_out()
-        if move_label == "Baton Pass" or not was[0] or (species, personality) == was:
+        if move_label == "Baton Pass" or self._own_switch or not was[0] or (species, personality) == was:
             return False
         turned = self.mgba.read32(Addr.BATTLE_MON0_SPECIES + Addr.BATTLE_MON_SIZE * self._our() + Addr.BATTLE_MON_STATUS2) & Addr.STATUS2_TRANSFORMED
         return personality != was[1] or not turned
@@ -1682,6 +1683,7 @@ class BattleMixin:
         if not is_out():
             self._exit_battle_menus()
             return f"Couldn't switch to {mon.species_name} — try switch_pokemon again."
+        self._own_switch = True
         if double:
             return f"Switched in {mon.species_name} (L{mon.level}). {self._battle_settle()}"
         # Advance the "come back! / go!" send-out text so the caller lands cleanly.
