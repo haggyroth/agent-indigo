@@ -38,6 +38,14 @@ def grind_floor(top: int, gym_target: int | None = None, balance: bool = True) -
     return floor
 
 
+def rematch_floor(levels, need: int) -> int:
+    """The lowest level L such that lifting everybody under L up to it brings the team's level total to `need` — what grind() must aim at when challenge_leader() asks for that
+    total before a rematch. 0 when the total is there already."""
+    if not levels or sum(levels) >= need:
+        return 0
+    return next((lv for lv in range(min(levels) + 1, 101) if sum(max(lv, x) for x in levels) >= need), 100)
+
+
 def ace_index(party) -> int | None:
     """Index of the highest-level living member (the 'ace': first on ties), or None."""
     alive = [(p.level, -i) for i, p in enumerate(party) if can_battle(p)]

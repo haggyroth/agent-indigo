@@ -153,9 +153,14 @@ def resolve_item(text: str) -> tuple[int | None, list[str]]:
     tm = resolve_tmhm(key)
     if tm in sold:
         return tm, []
-    names = {i: item_label(i).lower().replace("é", "e") for i in sold}
-    exact = [i for i, n in names.items() if n == key]
-    partial = exact or [i for i, n in names.items() if key and key in n]
+
+    def plain(name: str) -> str:
+        return "".join(c for c in name.lower().replace("é", "e") if c.isalnum())
+    key = plain(key)
+    # The clerk's sign says "Thunderstone" / "Parlyz Heal"; the rest of the agent says "Thunder Stone" / "Paralyze Heal": both mean the same item.
+    names = {i: {plain(item_label(i)), plain(ITEM_NAMES.get(i, item_label(i)))} for i in sold}
+    exact = [i for i, n in names.items() if key in n]
+    partial = exact or [i for i, n in names.items() if key and any(key in one for one in n)]
     if len(partial) == 1:
         return partial[0], []
     return None, sorted(item_label(i) for i in (partial or [])[:6])

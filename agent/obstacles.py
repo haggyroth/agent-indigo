@@ -12,6 +12,7 @@ from itertools import combinations
 
 from agent.skills.base import log_once
 from game.constants import Addr
+from knowledge.gym_pads import SABRINA_PADS, SAFFRON_GYM, plan
 from knowledge.map_graph import node_for, route_to
 from knowledge.places import place_name
 
@@ -45,6 +46,10 @@ _PUZZLE_FLOORS = {
     **{(1, m): "a closed barrier is in the way: the Mansion's statue switches open and shut them (quest('pokemon_mansion') works them)" for m in range(59, 63)},
     **{(1, m): "this floor opens with its boulder puzzle: quest('victory_road') plans every push" for m in range(39, 42)},
 }
+
+
+# Someone who stands on a tile worth reaching: when it becomes free.
+_STANDS_ON = {((5, 1), (2, 2)): "Giovanni stands on (2,2) itself; he leaves the gym for good once you beat him (challenge_leader())"}
 
 
 def _puzzle(here: tuple) -> str:
@@ -192,8 +197,25 @@ class Survey:
         lack = missing(KINDS["water"], self.reader)
         if lack and self._island(ends):                       # a little patch of land ringed by water (Route 12's TM48), whatever else is in the way: only Surf lands there
             return Blocked(f"it is across water — that needs {lack}", True)
+        if (pads := self._by_pads(ends)):
+            return Blocked(pads, False)
         shut = _puzzle(self.here)
         return Blocked(shut, False, opens=not tried) if shut else Blocked(self._other_side(target), False)
+
+    def _by_pads(self, ends: set) -> str:
+        """Saffron Gym: its rooms are joined by teleport pads only, which no walk uses: name the pads that lead to the target ('' elsewhere, or when none do)."""
+        grid = self._grid(False)[0]
+        if self.here != SAFFRON_GYM or grid is None:
+            return ""
+
+        def floor(x, y):
+            return 0 <= x < self.w and 0 <= y < self.h and bool(grid[y][x]) and (x, y) not in self.people
+        ways = [[tile for kind, tile in acts if kind == "pad"] for e in ends if (acts := plan(self.pos, e, floor, SABRINA_PADS))]
+        if not any(ways):
+            return ""
+        way = min((w for w in ways if w), key=len)
+        return ("the rooms here are joined only by teleport pads. From where you stand take the pad" + ("s " if len(way) > 1 else " ")
+                + ", then ".join(f"({x},{y})" for x, y in way) + ": walk_to each of them, then your target")
 
     def _island(self, ends: set) -> bool:
         land, wet = self._grid(False)[0], self._grid(True)[0]
@@ -207,6 +229,9 @@ class Survey:
         for k in combo:
             if k == "people":
                 at = next((t for t in way if t in self.people), None)
+                if at and at == way[-1]:                                       # not in the way: ON it
+                    parts.append(_STANDS_ON.get((self.here, at)) or f"someone or something stands on ({at[0]},{at[1]}) itself, so nobody else can")
+                    continue
                 parts.append(f"someone or something at ({at[0]},{at[1]}) stands in the only way" if at else "someone stands in the only way")
                 continue
             kind = KINDS[k]

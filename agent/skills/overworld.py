@@ -78,9 +78,9 @@ class OverworldMixin:
         kind = "TRAINER" if self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER else "wild"
         return f"a {kind} battle started before you got to the item at ({item[0]},{item[1]})"
 
-    def _with_why(self, problem: str, item: tuple) -> str:
-        """An item that could not be reached, with what is in the way when that is known (agent.obstacles)."""
-        why = self._blocked_why(item, solid=True) if problem.startswith("couldn't reach") else None
+    def _with_why(self, problem: str, item: tuple, underfoot: bool = False) -> str:
+        """An item that could not be reached, with what is in the way when that is known (agent.obstacles). `underfoot`: standing beside it is not enough."""
+        why = self._blocked_why(item, solid=not underfoot) if problem.startswith("couldn't reach") else None
         return problem + (f": {why.text}" if why else "")
 
     def _pick_ball_here(self, bx: int, by: int, hidden: bool, flag: int | None) -> tuple[str, str]:
@@ -177,7 +177,7 @@ class OverworldMixin:
             if problem and self.reader.detect_context() != GameContext.OVERWORLD:
                 problems.append(f"{problem} — deal with that, then call pick_up_items() again")
             elif problem:
-                problems.append(self._with_why(problem, (x, y)))
+                problems.append(self._with_why(problem, (x, y), under))
             else:
                 got.append(f"{names} (hidden)")
         return got, problems
@@ -1509,7 +1509,7 @@ class OverworldMixin:
         tgt = next_gym_target(self.ltm.data.get("gyms_beaten", []))
         top = max(p.level for p in party)
         floor = grind_floor(top, tgt[1] if tgt else None)
-        return max(floor, self._league_floor(), self._beat_floor(top))
+        return max(floor, self._league_floor(), self._beat_floor(top), self._rematch_floor(party))
 
     def _beat_floor(self, top: int) -> int:
         """The depth floor of the next story beat that has a level Need (Silph Co.'s rival fields five L35-40 Pokémon), kept under `top` so the session can end: a team "balanced" at top − 7 met
@@ -1683,6 +1683,8 @@ class OverworldMixin:
                 "key": key, "balance": balance, "target": target_level, "floor": floor, "catch": bool(catch),
                 "start": {p.species_id: p.level for p in party}, "battles": 0, "heals": 0, "ace_fought": 0,
                 "lvl": 0, "fit_moves": 0, "stuck": 0, "reloc": 0, "focus": focus, "query": str(pokemon or "").strip().lower()}
+        elif balance:
+            run["floor"] = max(run["floor"], self._rematch_floor(party))       # lost to a Leader since the session began
         run["catch"] = bool(catch)
         # A BALANCING session (grind() with no level: train the weakest) plays its boring wild fights itself unless told
         # otherwise — a watched run spent ~30 s and ~60k tokens of LLM turns per L13 Spearow, so the trainees gained about

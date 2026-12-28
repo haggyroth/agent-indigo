@@ -36,7 +36,7 @@ def test_every_dungeon_the_game_names_has_a_guide_on_every_floor():
 def test_facts_come_from_the_decomp():
     assert "Card Key (22,21)" in facts_line(MAP_IDS["SilphCo_5F"])
     assert "Secret Key" in facts_line(MAP_IDS["PokemonMansion_B1F"])
-    assert "warp pads" in facts_line(MAP_IDS["SaffronCity_Gym"]) and "(18,20)→(28,23)" in facts_line(MAP_IDS["SaffronCity_Gym"])
+    assert "warp pads" in facts_line(MAP_IDS["SaffronCity_Gym"]) and "(18,20)↔(28,23)" in facts_line(MAP_IDS["SaffronCity_Gym"])
     assert re.search(r"TM\d\d \w", facts_line(MAP_IDS["VictoryRoad_2F"]))
 
 
