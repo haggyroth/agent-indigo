@@ -122,7 +122,16 @@ def active_slot(reader, party) -> int | None:
     return hits[0] if hits else None
 
 
+def sides(reader) -> tuple[int, int]:
+    """(our battler, the foe's battler) that the battle is about right now, as gBattleMons indexes: (0, 1) in every single battle; in a double battle ours is the one
+    choosing (0 or 2) and the foe's the one an attack goes for (1 while it stands, then 3)."""
+    ours, foe = getattr(reader, "our_battler", None), getattr(reader, "foe_battler", None)
+    return (ours() if ours else 0), (foe() if foe else 1)
+
+
 class LeafGreenReader:
+    _acting = 0                    # a double battle: which of our two battlers chose last (see our_battler)
+
     def __init__(self, client: "NativeMGBAClient", decrypt: bool = True):
         self.client  = client
         self.decrypt = decrypt
@@ -333,14 +342,60 @@ class LeafGreenReader:
             self._last_good_party = out
         return out
 
-    def read_active_battle_moves(self) -> tuple[list[int], list[str], list[int]]:
-        """The ACTIVE player battler's moves + PP from gBattleMons[0] — the exact set the
+    # ── who is who in a battle ──────────────────────────────────────────────────────
+    _CHOOSING = (Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE)
+
+    def is_double_battle(self) -> bool:
+        return bool(self.client.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_DOUBLE)
+
+    def battler_hp(self, index: int) -> int | None:
+        """HP of gBattleMons[index]; None when nobody is there (an empty slot, or a place that stays empty because nobody is left to send)."""
+        base = Addr.BATTLE_MON0_SPECIES + Addr.BATTLE_MON_SIZE * index
+        if not self.client.read16(base) or not self.client.read16(base + 0x2C) or self.client.read8(Addr.ABSENT_BATTLERS) >> index & 1:
+            return None
+        return self.client.read16(base + 0x28)
+
+    def battlers_down(self, side: int | None = None) -> list[int]:
+        """Battlers of a DOUBLE battle at 0 HP whose faint is still playing or whose replacement is still to come. `side`: 0 = ours, 1 = the foe's."""
+        return [b for b in range(4) if side in (None, b & 1) and self.battler_hp(b) == 0]
+
+    def battler_choosing(self, index: int) -> bool:
+        """The action / move menu is up for this battler of ours, and the engine is waiting for it (the controller alone goes stale)."""
+        return (self.client.read32(Addr.BATTLE_MAIN_FUNC) == Addr.BATTLE_MAIN_ACTION_SELECT
+                and self.client.read32(Addr.BATTLE_CTRL_FUNC + 4 * index) in self._CHOOSING and bool(self.battler_hp(index)))
+
+    def our_battler(self) -> int:
+        """Which of our battlers the game is dealing with: 0 in a single battle; in a double battle the one whose menu is up, the one a replacement is asked for, or the one
+        that chose last (its Bag / party screen, the turn playing out)."""
+        if not self.is_double_battle():
+            self._acting = 0
+            return 0
+        if self.client.read32(Addr.GMAIN_CALLBACK2) == Addr.CB2_PARTY_MENU and (down := self.battlers_down(0)):
+            self._acting = down[0]
+            return self._acting
+        for b in (0, 2):
+            if self.battler_choosing(b):
+                self._acting = b
+                return b
+        if not self.battler_hp(self._acting) and self.battler_hp(2 - self._acting):
+            self._acting = 2 - self._acting
+        return self._acting
+
+    def foe_battler(self) -> int:
+        """The foe an attack goes for: 1, or in a double battle 3 once the left-hand one is down (the game's own default target)."""
+        return 3 if self.is_double_battle() and not self.battler_hp(1) and self.battler_hp(3) else 1
+
+    def _our_base(self, battler: int | None) -> int:
+        return Addr.BATTLE_MON0_SPECIES + Addr.BATTLE_MON_SIZE * (self.our_battler() if battler is None else battler)
+
+    def read_active_battle_moves(self, battler: int | None = None) -> tuple[list[int], list[str], list[int]]:
+        """The ACTIVE player battler's moves + PP from gBattleMons (`battler`: that one of ours) — the exact set the
         in-battle FIGHT menu shows and gMoveSelectionCursor indexes. Use this in battle
         instead of gPlayerParty[0], which is the LEAD and wrong once another mon is out (a
         switch, or a forced send-out after the lead faints — e.g. a caught Pidgey with only
         two moves, where indexing the lead's slots lands on an empty slot). Returns
         (move_ids, move_names, pp)."""
-        base = Addr.BATTLE_MON0_SPECIES               # gBattleMons[0] base (species @ +0)
+        base = self._our_base(battler)
         ids = [self.client.read16(base + 0x0C + 2 * i) for i in range(4)]   # moves @ +0x0C
         pp = [self.client.read8(base + 0x24 + i) for i in range(4)]         # pp    @ +0x24
         names = [MOVE_NAMES.get(m, f"move_{m}") if m else "" for m in ids]
@@ -390,7 +445,7 @@ class LeafGreenReader:
         """Active battler's (move_ids, names, pp, disabled_slot, disabled_turns) where `pp` has the
         DISABLED slot zeroed — so every consumer that ranks/validates moves by PP skips it for free."""
         ids, names, pp = self.read_active_battle_moves()
-        dmove, turns = self.read_disabled_move(0)
+        dmove, turns = self.read_disabled_move(self.our_battler())
         slot = ids.index(dmove) if dmove and dmove in ids else None
         eff = list(pp)
         if slot is not None:
@@ -398,7 +453,7 @@ class LeafGreenReader:
         return ids, names, eff, slot, turns
 
     def read_battler(self, index: int) -> dict:
-        """gBattleMons[index] (0 = ours, 1 = the foe): the numbers a damage estimate needs — level, the computed stats,
+        """gBattleMons[index] (0 = ours, 1 = the foe; see sides()): the numbers a damage estimate needs — level, the computed stats,
         their stat stages (6 = neutral), HP, ability, personality. {} when the slot is empty."""
         base = Addr.BATTLE_MON0_SPECIES + 0x58 * index
         c = self.client
@@ -432,22 +487,27 @@ class LeafGreenReader:
         slot = self.client.read8(base + Addr.EXP_GETTER_OFFSET)
         return slot if slot < 6 else None
 
-    def read_active_battle_species(self) -> int:
-        """Species of the active player battler (gBattleMons[0].species)."""
-        return self.client.read16(Addr.BATTLE_MON0_SPECIES)
+    def read_active_battle_species(self, battler: int | None = None) -> int:
+        """Species of the active player battler (`battler`: that one of ours)."""
+        return self.client.read16(self._our_base(battler))
 
-    def read_active_battle_personality(self) -> int:
-        """Personality value of the active player battler (gBattleMons[0].personality): tells two Pokémon of one species apart."""
-        return self.client.read32(Addr.BATTLE_MON0_SPECIES + 0x48)
+    def read_active_battle_personality(self, battler: int | None = None) -> int:
+        """Personality value of the active player battler: tells two Pokémon of one species apart."""
+        return self.client.read32(self._our_base(battler) + 0x48)
 
-    def read_active_battle_hp(self) -> int:
-        """Current HP of the active player battler (gBattleMons[0].hp @ +0x28)."""
-        return self.client.read16(Addr.BATTLE_MON0_SPECIES + 0x28)
+    def read_active_battle_hp(self, battler: int | None = None) -> int:
+        """Current HP of the active player battler."""
+        return self.client.read16(self._our_base(battler) + 0x28)
+
+    def read_party_slot_of(self, battler: int, party) -> int | None:
+        """Index in `party` of one of our battlers (0 / 2), or None."""
+        sp, pid = self.read_active_battle_species(battler), self.read_active_battle_personality(battler)
+        return next((i for i, p in enumerate(party) if sp and p.species_id == sp and p.personality == pid), None)
 
     def read_foe_battler(self) -> dict:
-        """The foe's LIVE battler (gBattleMons[1], layout per pokefirered BattlePokemon): its moves (names), computed Atk /
+        """The foe's LIVE battler (gBattleMons[1], in a double battle [3] once that one is down; layout per pokefirered BattlePokemon): its moves (names), computed Atk /
         Spe / SpA and ability id. Right for a trainer's 2nd+ mon too (gEnemyParty[0] is only their first). {} when empty."""
-        bm = Addr.BATTLE_MON0_SPECIES + 0x58
+        bm = Addr.BATTLE_MON0_SPECIES + Addr.BATTLE_MON_SIZE * self.foe_battler()
         c = self.client
         if not c.read16(bm):
             return {}
@@ -473,7 +533,7 @@ class LeafGreenReader:
         # read "a wild Wartortle L33 (HP 0/81)" for a Tentacool), so its personality must be in gEnemyParty.
         try:
             from dataclasses import replace
-            bm = Addr.BATTLE_MON0_SPECIES + 0x58
+            bm = Addr.BATTLE_MON0_SPECIES + Addr.BATTLE_MON_SIZE * self.foe_battler()
             sp, lvl = self.client.read16(bm), self.client.read8(bm + 0x2A)
             mx = self.client.read16(bm + 0x2C)
             pid = self.client.read32(bm + 0x48)

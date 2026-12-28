@@ -83,8 +83,9 @@ def test_use_move_reports_identity_swap():
     # Even if HP reads nonzero, an active-species change means the mon we commanded is no
     # longer out (a forced switch already sent the next one) — still not a landed move.
     c = _client(_FaintFake(post_species=99, post_hp=18))
+    c._battle_settle = lambda: "It's your turn."
     msg = c._use_move("Tackle")
-    assert "fainted" in msg.lower() or "switch_pokemon" in msg
+    assert "sent Bulbasaur back" in msg and "Nobody fainted" in msg and "switch_pokemon" in msg
     assert "could not use" not in msg.lower()
 
 

@@ -279,7 +279,8 @@ def _battle_settled(reader) -> bool:
     """The player's controller is at the action / move menu — gBattleMons[1] (the foe) is the REAL foe now, not
     the previous battle's leftovers that sit there during the intro."""
     from game.constants import Addr
-    return reader.client.read32(Addr.BATTLE_CTRL_FUNC) in (
+    from game.memory_reader import sides
+    return reader.client.read32(Addr.BATTLE_CTRL_FUNC + 4 * sides(reader)[0]) in (
         Addr.CTRL_CHOOSE_ACTION, Addr.CTRL_CHOOSE_ACTION_ALT, Addr.CTRL_CHOOSE_MOVE, *Addr.SAFARI_MENU, Addr.CTRL_SAFARI_TEXT)
 
 
@@ -288,6 +289,12 @@ def _battle_party_screen(reader) -> bool:
     those few seconds. The outcome byte is still 0 (it is set when the battle ends, and a finished battle's party screen reads it non-zero)."""
     from game.constants import Addr
     return reader.client.read32(Addr.GMAIN_CALLBACK2) == Addr.CB2_PARTY_MENU and reader.client.read8(Addr.BATTLE_OUTCOME) == 0
+
+
+def _left_foe_fell(reader, cur: dict) -> bool:
+    """A double battle: the foe on record has fainted, though another one is what `read_enemy_lead` now says."""
+    return any(p.species_id == cur["foe_species"] and p.level == cur["foe_level"] and p.current_hp == 0 for p in reader.read_enemy_party()) and \
+        (reader.read_enemy_lead().species_id != cur["foe_species"])
 
 
 def _observe_battle(reader) -> None:
@@ -336,6 +343,8 @@ def _observe_battle(reader) -> None:
                 emit("shiny", f"✨ a SHINY {label} appeared" + (f" @ {cur['where']}" if cur["where"] else ""), foe=label)
         elif cur["foe_hp"] and foe.current_hp == 0 and cur["foe_species"] == species:
             emit("foe_ko", f"{name} fainted", major=False)
+        elif cur["foe_hp"] and cur["foe_name"] and getattr(reader, "is_double_battle", lambda: False)() and _left_foe_fell(reader, cur):      # the other foe has taken its place on the record
+            emit("foe_ko", f"{cur['foe_name']} fainted", major=False)
         cur["foe"], cur["foe_hp"], cur["foe_species"] = label, foe.current_hp, species
         cur["foe_name"], cur["foe_level"] = name, foe.level or 0
         return

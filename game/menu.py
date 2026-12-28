@@ -50,18 +50,18 @@ def forced_party_screen(mgba, reader) -> bool:
         return False
     if mgba.read8(Addr.BATTLE_OUTCOME) != 0:
         return False
-    if reader.read_active_battle_species() != 0 and reader.read_active_battle_hp() == 0:
-        return True
-    if mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_DOUBLE:        # a double battle: the SECOND of our battlers (gBattleMons[2]) may be the one down
-        second = Addr.BATTLE_MON0_SPECIES + 2 * 0x58
-        return mgba.read16(second) != 0 and mgba.read16(second + 0x28) == 0
-    return False
+    if mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_DOUBLE:        # a double battle: either of our two battlers (gBattleMons[0] / [2]) — not one whose place stays empty
+        absent = mgba.read8(Addr.ABSENT_BATTLERS)
+        return any(mgba.read16(base) != 0 and mgba.read16(base + 0x28) == 0 and not absent >> b & 1
+                   for b in (0, 2) for base in (Addr.BATTLE_MON0_SPECIES + Addr.BATTLE_MON_SIZE * b,))
+    return reader.read_active_battle_species() != 0 and reader.read_active_battle_hp() == 0
 
 
 def _healthy_roster(reader) -> str:
     party = reader.read_party()
+    beside = reader.read_party_slot_of(2 - reader.our_battler(), party) if getattr(reader, "is_double_battle", lambda: False)() else None      # already on the field
     alive = [f"{i + 1}:{p.species_name} (HP {p.current_hp}/{p.max_hp})"
-             for i, p in enumerate(party) if can_battle(p) and p.species_name]
+             for i, p in enumerate(party) if can_battle(p) and p.species_name and i != beside]
     return ", ".join(alive) or "none"
 
 

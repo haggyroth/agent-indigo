@@ -18,6 +18,8 @@ class WriteNotAllowed(ValueError):
 # (name, start, length, why it is allowed)
 STATIC_RANGES: tuple[tuple[str, int, int, str], ...] = (
     ("MOVE_CURSOR", Addr.MOVE_CURSOR, 1, "gMoveSelectionCursor: the FIGHT menu slot A will commit (use_move)"),
+    ("MOVE_CURSOR_2", Addr.MOVE_CURSOR + 2, 1, "the same cursor for our second Pokémon in a double battle (gMoveSelectionCursor[2])"),
+    ("ACTION_CURSOR_2", Addr.ACTION_CURSOR + 2, 1, "gActionSelectionCursor[2]: the action menu of our second Pokémon in a double battle"),
     ("ACTION_CURSOR", Addr.ACTION_CURSOR, 1, "gActionSelectionCursor: FIGHT/BAG/POKEMON/RUN (and the Safari menu) cursor; a static battle global, "
                                              "also pointed at FIGHT before an advance A (harmless outside the action menu)"),
     ("SHOP_ITEMLIST_PTR", Addr.SHOP_DATA + Addr.SHOP_ITEMLIST, 4, "sShopData.itemList pointer, zeroed before opening a Mart so a stale list cannot read as "
