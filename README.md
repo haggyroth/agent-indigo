@@ -78,12 +78,9 @@ The emulator is headless and runs far faster than real time, so the wait in a ru
 You need:
 
 - Python 3.11 or newer and a C compiler
-- **[libmgba](https://mgba.io/) 0.10.x** (see the warning below)
+- **[libmgba](https://mgba.io/) 0.11 or newer** (0.10, which many Linux distributions ship, does not compile; see [getting started](docs/getting-started.md#libmgba-011-or-newer))
 - a model endpoint that supports **tool calling** (LM Studio, Ollama or a cloud provider)
 - **your own, legally obtained** Pokémon LeafGreen ROM (US v1.0). This repository contains no ROM.
-
-> [!WARNING]
-> **mGBA 0.11 does not work yet.** Both native bindings fail to compile against it, and Homebrew's `brew install mgba` now installs 0.11. Build 0.10.x and point `MGBA_PREFIX` at it: see [getting started](docs/getting-started.md#libmgba-010x).
 
 ```sh
 git clone https://github.com/haggyroth/agent-indigo.git
@@ -92,6 +89,7 @@ cd agent-indigo
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
+brew install mgba               # libmgba 0.11 or newer
 python -m game._mgba_build      # compiles the emulator binding (add MGBA_PREFIX=… if libmgba is elsewhere)
 
 cp .env.example .env            # set ROM_PATH and MODEL_NAME (plus LLM_BASE_URL / LLM_API_KEY for a cloud model)

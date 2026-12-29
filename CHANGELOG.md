@@ -5,10 +5,6 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
-### Known issues
-
-- **mGBA 0.11 is not supported yet.** Neither native binding compiles against it, and Homebrew's `mgba` formula is now at 0.11. Build libmgba 0.10.x and set `MGBA_PREFIX` ([getting started](docs/getting-started.md#libmgba-010x)). A binding built earlier stops loading when `brew upgrade` replaces the library.
-
 ### Documentation
 
 - The README is rewritten, with screenshots, a battle-turn animation and charts of the two Hall of Fame playthroughs (`docs/assets/make_charts.py`).
@@ -28,6 +24,7 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Changed
 
+- **libmgba 0.11 or newer is required; 0.10 is no longer supported.** Homebrew's `mgba` formula moved to 0.11.0, which neither binding compiled against. Both are ported, so rebuild them (`python -m game._mgba_build` and `python -m game._mgba_link_build`). The link module is rewritten on 0.11's lockstep coordinator, and the cable is now unplugged around a state load. Save states made with 0.10 load. Supporting both was not worth it: the link APIs share nothing, and Homebrew, which the maintainer's machine and CI use, ships only 0.11. On Linux, distribution packages that are still 0.10 no longer work.
 - **The free switch is the model's choice.** After a trainer's Pokémon fainted the agent switched a lagging teammate in by itself; in one run it did so seven times and the model spent a turn switching out again five times. The offer now names the teammate worth sending in and waits for the model.
 - **Before the League, `shop()` buys Revives and healing ahead of Ultra Balls.** With legendaries uncaught a run spent about ¥47,000 on balls and reached the Elite Four with ¥688. The League's base stock of heals is bought first, then a handful of balls, then extra heals, and balls only from what is left.
 - **Automatic fighting hands a battle back when accuracy is badly lowered** (three stages or more: Sand Attack, Smokescreen, Flash). It used to carry on missing: `grind` kept a 4 HP Jigglypuff at accuracy −6 using Rollout until the watchdog stopped it. The model now gets the battle, to switch (which restores accuracy) or flee.

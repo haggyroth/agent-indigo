@@ -54,7 +54,7 @@ Caveats, honestly:
    `work.sav` (a battery save: player data, no ROM content) plus scripted staging with the harness helpers (`fly_to`, `set_badges`, `give_item`, `patch_mon`, `boost_party`…). Most fixtures
    came from play-throughs and run checkpoints; `tools/make_live_fixtures.py` rebuilds only some of them from recipes ([`tests/live/README.md`](../tests/live/README.md) lists both). `post_hof.ss1` is already produced by a test (`test_the_credits_end_in_a_soft_reset…`) from `league_champion.ss1`.
 3. **Cost.** The whole suite is long (see the measured baseline below); a per-PR run is unrealistic. A nightly or `workflow_dispatch` job on `main` is the realistic shape.
-4. **libmgba on ubuntu.** The bindings need libmgba 0.10.x (0.11 does not build; see [getting started](getting-started.md#libmgba-010x)). Whether Ubuntu's `libmgba-dev` works is unverified — it needs one trial run.
+4. **libmgba on ubuntu.** The bindings need libmgba 0.11 or newer, and Ubuntu's `libmgba-dev` is 0.10, so a Linux runner would have to build mGBA from source ([getting started](getting-started.md#libmgba-011-or-newer)).
 
 Suggested phasing if the owner wants it: (1) `tools/make_live_fixtures.py` working locally from `work.sav` (started: it rebuilds three fixtures from recipes with Fly / `add_mon` / `go_to` — no `warp_to` was needed for those; dungeon-interior states still do) (useful on its own: fixes "contributors are blocked on missing
 `.ss1` files"), (2) a manual `workflow_dispatch` job that builds the ROM, regenerates fixtures, builds the binding and runs a smoke subset, (3) nightly full run + status on `main`.

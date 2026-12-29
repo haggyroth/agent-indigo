@@ -62,13 +62,13 @@ def _failure(pair: "TwoCoreLink", why: str) -> LinkError:
 
 
 def available() -> bool:
-    """True when both compiled extensions import (the main binding and the link module) and the link module is not an old build (one without link_align)."""
+    """True when both compiled extensions import (the main binding and the link module) and the link module is not an old build (one without link_unplug)."""
     try:
         import game._mgba_native  # noqa: F401
         from game._mgba_link import lib
     except Exception:
         return False
-    return hasattr(lib, "link_align")
+    return hasattr(lib, "link_unplug")
 
 
 class UndoPoint:
@@ -156,10 +156,13 @@ class TwoCoreLink:
 
     def load_states(self, path0: str, path1: str | None = None) -> None:
         """Restore a saved state on each core (the second defaults to the first's: two copies of one player)."""
-        for c, path in zip(self.clients, (path0, path1 or path0)):
-            if not c.load_state_file(str(path)):
-                raise LinkError(f"could not load the state {path}")
-        self._link.link_align(PARTNER_LEAD)                 # the states brought their own place in the frame
+        self._link.link_unplug()                            # a state load clears the core's timers, the cable's among them
+        try:
+            for c, path in zip(self.clients, (path0, path1 or path0)):
+                if not c.load_state_file(str(path)):
+                    raise LinkError(f"could not load the state {path}")
+        finally:
+            self._link.link_align(PARTNER_LEAD)             # plugs it back; the states brought their own place in the frame
         self.run(30)
 
     def run(self, frames: int, timeout_ms: int = 20000) -> None:

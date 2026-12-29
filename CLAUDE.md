@@ -24,26 +24,24 @@ transport (`MGBA_BACKEND=http`) was removed — its endpoint reference is archiv
 [docs/archive/mgba-http.md](docs/archive/mgba-http.md). (`~/mgba-http/` is just where the ROM
 and save live on this machine; the name is historical.)
 
-> ⚠ **libmgba must be 0.10.x.** Neither binding compiles against mGBA 0.11 (renamed types and functions, and a rewritten SIO lockstep API), and Homebrew's `mgba`
-> formula is at 0.11.0 (seen 2026-12-29). An already built `_mgba_native*.so` stops loading after `brew upgrade` (`Library not loaded: libmgba.0.10.dylib`,
-> reported as "not built"). Build 0.10.x yourself and set `MGBA_PREFIX` ([getting started](docs/getting-started.md#libmgba-010x)) until the bindings are ported.
-
 ### Native binding
 
 | Component | Location | Notes |
 |-----------|----------|-------|
-| libmgba **0.10.x** | `MGBA_PREFIX` (default `/opt/homebrew`): `lib/libmgba.dylib` + `include/` | Provides the core + headers the binding builds against |
+| libmgba **0.11+** | `MGBA_PREFIX` (default `/opt/homebrew`, where `brew install mgba` puts it): `lib/libmgba.dylib` + `include/` | Provides the core + headers the binding builds against. 0.10 does not compile (the SIO lockstep API was rewritten) |
 | Binding source | `game/_mgba_build.py` | cffi builder → `game/_mgba_native*.so` (gitignored) |
 | Native client | `game/mgba_core.py` (`NativeMGBAClient`) | The emulator client: reads/writes memory, steps frames, presses buttons |
 | LeafGreen ROM | `~/mgba-http/Pokemon_LeafGreen.gba` (override with `ROM_PATH`) | US v1.0, 16 MB |
 | LLM (local or cloud) | `MODEL_NAME` + `LLM_BASE_URL`/`LLM_API_KEY` in `.env` — a tool-capable model | Local: LM Studio on port 1234 or Ollama on 11434. Cloud: point `LLM_BASE_URL` at any OpenAI-compatible endpoint (OpenAI, OpenRouter, …). Text-only models: `USE_VISION=false`; ensure `MAX_TOKENS` fits the loaded context |
 
-Build the binding once (or after upgrading libmgba); add `MGBA_PREFIX=<prefix>` when libmgba 0.10.x is not in `/opt/homebrew`:
+Build the binding once (or after upgrading libmgba); add `MGBA_PREFIX=<prefix>` when libmgba is not in `/opt/homebrew`:
 ```fish
 source .venv/bin/activate.fish        # bash/zsh: source .venv/bin/activate
 python -m game._mgba_build            # compiles game/_mgba_native*.so
 python -m game._mgba_link_build       # compiles game/_mgba_link*.so (link cable: trades, trade evolutions)
 ```
+`struct mCore`'s layout depends on build flags, and Homebrew's `flags.h` omits `ENABLE_DIRECTORIES` although the library is built with it: both builders share `PREAMBLE` from
+`game/_mgba_build.py`, and `tests/test_binding.py` calls `pycore_abi_ok()` (no ROM needed) so a mismatch fails in CI. A libmgba upgrade removes the library the `.so` files link: rebuild both.
 Both `.so` files are gitignored, so a fresh clone or git worktree needs both built (or copied in). Without the link
 binding the link-cable live tests skip, and `tools/live_suite.py --post-status` posts `failure` for a run with any skip. Rebuild the link binding whenever `game/_mgba_link_build.py` changes: an old one counts as not built.
 
