@@ -92,7 +92,7 @@ def _env_choice(name: str, default: str, choices: tuple[str, ...], blank_ok: boo
 
 # ── Emulator ──────────────────────────────────────────────────────────────────
 # The agent drives libmgba in-process (the only backend). Requires the compiled
-# binding (python -m game._mgba_build) and `brew install mgba`.
+# binding (python -m game._mgba_build) and libmgba 0.11+ (`brew install mgba`).
 ROM_PATH          = os.path.expanduser(
                         os.getenv("ROM_PATH", "~/mgba-http/Pokemon_LeafGreen.gba"))
 

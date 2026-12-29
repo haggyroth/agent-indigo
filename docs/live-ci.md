@@ -55,7 +55,7 @@ Caveats, honestly:
    fixtures came from play-throughs and run checkpoints; a recipe-based generator needs one new primitive (`warp_to(map, x, y)` — write the warp destination and trigger the warp) and
    about a day to reproduce the 13 states `tests/live` loads. `post_hof.ss1` is already produced by a test (`test_the_credits_end_in_a_soft_reset…`) from `league_champion.ss1`.
 3. **Cost.** The whole suite is long (see the measured baseline below); a per-PR run is unrealistic. A nightly or `workflow_dispatch` job on `main` is the realistic shape.
-4. **libmgba on ubuntu.** The cffi binding is built against Homebrew's libmgba; Ubuntu's `libmgba-dev` is a different minor version. Unverified — needs one trial run.
+4. **libmgba on ubuntu.** The bindings need libmgba 0.11 or newer, and Ubuntu's `libmgba-dev` is 0.10, so a Linux runner would have to build mGBA from source.
 
 Suggested phasing if the owner wants it: (1) `tools/make_live_fixtures.py` working locally from `work.sav` (started: it rebuilds three fixtures from recipes with Fly / `add_mon` / `go_to` — no `warp_to` was needed for those; dungeon-interior states still do) (useful on its own: fixes "contributors are blocked on missing
 `.ss1` files"), (2) a manual `workflow_dispatch` job that builds the ROM, regenerates fixtures, builds the binding and runs a smoke subset, (3) nightly full run + status on `main`.

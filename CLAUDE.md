@@ -28,7 +28,7 @@ and save live on this machine; the name is historical.)
 
 | Component | Location | Notes |
 |-----------|----------|-------|
-| libmgba | Homebrew (`brew install mgba`) — `/opt/homebrew/lib/libmgba.dylib` | Provides the core + headers the binding builds against |
+| libmgba **0.11+** | Homebrew (`brew install mgba`) — `/opt/homebrew/lib/libmgba.dylib` | Provides the core + headers the binding builds against. 0.10 does not compile (the SIO lockstep API was rewritten) |
 | Binding source | `game/_mgba_build.py` | cffi builder → `game/_mgba_native*.so` (gitignored) |
 | Native client | `game/mgba_core.py` (`NativeMGBAClient`) | The emulator client: reads/writes memory, steps frames, presses buttons |
 | LeafGreen ROM | `~/mgba-http/Pokemon_LeafGreen.gba` (override with `ROM_PATH`) | US v1.0, 16 MB |
@@ -40,6 +40,8 @@ source .venv/bin/activate.fish        # bash/zsh: source .venv/bin/activate
 python -m game._mgba_build            # compiles game/_mgba_native*.so
 python -m game._mgba_link_build       # compiles game/_mgba_link*.so (link cable: trades, trade evolutions)
 ```
+`struct mCore`'s layout depends on build flags, and Homebrew's `flags.h` omits `ENABLE_DIRECTORIES` although the library is built with it: both builders share `PREAMBLE` from
+`game/_mgba_build.py`, and `tests/test_binding.py` calls `pycore_abi_ok()` (no ROM needed) so a mismatch fails in CI. A libmgba upgrade removes the library the `.so` files link: rebuild both.
 Both `.so` files are gitignored, so a fresh clone or git worktree needs both built (or copied in). Without the link
 binding the link-cable live tests skip, and `tools/live_suite.py --post-status` posts `failure` for a run with any skip. Rebuild the link binding whenever `game/_mgba_link_build.py` changes: an old one counts as not built.
 
