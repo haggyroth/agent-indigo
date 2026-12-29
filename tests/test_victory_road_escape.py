@@ -75,6 +75,13 @@ def test_a_rope_that_does_nothing_is_not_tried_again_from_there():
     assert st["used"] == ["Escape Rope"]
 
 
+def test_the_cave_is_not_left_when_the_way_on_climbs_back_through_it():
+    """From 2F with its switches pressed, to a Plateau never visited: Dig and start again from the south door resets the puzzles, whatever the count of floor warps says."""
+    for pos in ((6, 5), (4, 18), (30, 17)):
+        c, st = _client(VR_2F, pos, party_moves=(91,), bag={85: 1}, towns={(3, 1): "viridian city"})
+        assert c._escape_ahead("Indigo Plateau") == "" and st["used"] == [], pos
+
+
 # ── "step outside and fly" ───────────────────────────────────────────────────
 def test_fly_ahead_does_not_walk_the_cave_backwards_to_step_outside():
     c, st = _client(VR_2F, (30, 17))

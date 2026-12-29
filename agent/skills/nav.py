@@ -1617,7 +1617,7 @@ class NavMixin:
             if out_map is None or leave > self._FLY_LEAVE_MAX:
                 return ""
 
-        pick = best_flight(walk, target, towns, leave=leave, here=out_map or cur, rest=self._walk_from_town(target, goal))
+        pick = best_flight(walk, target, towns, leave=leave, here=out_map or cur, rest=self._walk_from_town(target, goal, leaving=cur))
         if pick is None:
             return ""
         town, saved = pick
@@ -1635,9 +1635,10 @@ class NavMixin:
         how = "no walking route" if saved == float("inf") else f"saves about {int(saved)} tiles of walking and its wild battles"
         return f"(Flew to {name} on the way — {how}.)"
 
-    def _walk_from_town(self, target: tuple, goal):
+    def _walk_from_town(self, target: tuple, goal, leaving: tuple | None = None):
         """rest(town) for the flight choice: the walking tiles left after landing in `town` (None = no way on) — by each town's real route to the goal, from the tile the flight lands on ("the town" as
-        a whole borrows ways out its landing has not got), with the half of a split map (Route 20's east sea is reached from Fuchsia, not Cinnabar) and the Victory Road toll."""
+        a whole borrows ways out its landing has not got), with the half of a split map (Route 20's east sea is reached from Fuchsia, not Cinnabar) and the Victory Road toll. `leaving` is where the trip
+        is now: from inside Victory Road, a town from which the way climbs through the cave again is no way at all (see _redoes_the_cave)."""
         from knowledge.distance import route_tiles
         from knowledge.flight import cave_toll
         from knowledge.fly_spots import FLY_LANDINGS
@@ -1647,8 +1648,17 @@ class NavMixin:
             if goal is None and tuple(town[:2]) == target:
                 return 0.0
             way = route_to(node_for(*town, *FLY_LANDINGS[tuple(town[:2])]), goal or target, avoid_maps=self._avoid_maps)
-            return route_tiles(way, town) + cave_toll(way) if way is not None else None
+            if way is None or self._redoes_the_cave(leaving, way):
+                return None
+            return route_tiles(way, town) + cave_toll(way)
         return rest
+
+    def _redoes_the_cave(self, leaving: tuple | None, way) -> bool:
+        """Is `leaving` inside Victory Road and `way` (a route from outside it) a climb through its floors again? Leaving resets the cave's boulder puzzles, which no count of floor warps shows:
+        from 2F with its switches pressed, "Dig out and start over from the south door" was priced under walking on."""
+        from knowledge.flight import cave_toll
+        from knowledge.map_graph import VICTORY_ROAD_MAPS
+        return bool(leaving) and tuple(leaving) in VICTORY_ROAD_MAPS and cave_toll(way) > 0
 
     _WARP_OUT_TILES = 20          # opening the Bag or the party menu and the warp itself, as tiles of walking
     _ROPE_MIN_SAVING = 80         # a rope costs ¥550: only for a real walk. Dig and Teleport are free and need only beat the walk by knowledge.flight.MIN_SAVING
@@ -1718,9 +1728,9 @@ class NavMixin:
                 return ""
             target, goal = tuple(found[0]), None
         onward = route_to(landing, goal or target, avoid_maps=self._avoid_maps)
-        costs = [route_tiles(onward, exit_map) + cave_toll(onward)] if onward is not None else []
+        costs = [route_tiles(onward, exit_map) + cave_toll(onward)] if onward is not None and not self._redoes_the_cave(cur, onward) else []
         towns = self._fly_towns()
-        flight = cheapest_flight(target, towns, here=exit_map, rest=self._walk_from_town(target, goal)) if towns else None
+        flight = cheapest_flight(target, towns, here=exit_map, rest=self._walk_from_town(target, goal, leaving=cur)) if towns else None
         if flight:
             costs.append(flight[0])
         if not costs:
