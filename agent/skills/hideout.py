@@ -13,6 +13,7 @@ The script (decomp: CeladonCity_GameCorner, RocketHideout_B1F..B4F, RocketHideou
 Arrow ("spinner") tiles are avoided by walk_to, so the mazes on B2F / B3F are never entered.
 """
 from agent.skills.base import log_once
+from game.constants import Addr
 from game.state import GameContext
 
 GAME_CORNER = (10, 14)
@@ -62,14 +63,14 @@ class HideoutMixin:
     def _has_lift_key(self) -> bool:
         return bool(self.reader.read_flag(FLAG_CAN_USE_LIFT)) or LIFT_KEY_ITEM in self.reader.read_key_items()
 
-    def _hideout_travel(self, dest: str, target: tuple, call: str, auto_trainers: bool):
+    def _hideout_travel(self, dest: str, target: tuple, call: str, auto_trainers: bool, mode: str = "yield"):
         """One resumable travel leg. None = arrived; else the message to return (a battle for the model, or why it stopped)."""
         still = 0
         for _ in range(8):
             if tuple(self.reader.read_current_map()) == target:
                 return None
             before = (tuple(self.reader.read_current_map()), tuple(self.reader.read_player_pos()))
-            out = self._go_to(dest, mode="yield", auto_trainers=auto_trainers, resume_call=call)
+            out = self._go_to(dest, mode=mode, auto_trainers=auto_trainers, resume_call=call)
             if tuple(self.reader.read_current_map()) == target:
                 return None
             if self._battle_is_on():
@@ -85,10 +86,11 @@ class HideoutMixin:
         return f"Didn't reach {dest} yet — call {call} again to continue (it resumes)."
 
     def _hideout_fight(self, call: str, label: str, auto_trainers: bool):
-        """After talking to a trainer: if a battle started, play it on autopilot (auto_trainers) or hand it to the model."""
+        """After talking to a trainer: if a battle started, play it on autopilot (auto_trainers) or hand it to the model. A WILD Pokémon met on the way is always the model's: the autopilot played them
+        too — 31 wild fights on one trip through Victory Road that the model never saw, one costing a Raticate."""
         if self.reader.detect_context() != GameContext.IN_BATTLE:
             return None
-        if auto_trainers:
+        if auto_trainers and self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER:
             self._auto_fight()
             self._advance_to_control(tries=20)
             if self._autopilot_unfinished():

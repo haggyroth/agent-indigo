@@ -209,7 +209,7 @@ CURES = (14, 18, 17, 15, 16)         # Antidote, Paralyze Heal, Awakening, Burn 
 BASE_PAR = {2: 10, 3: 10, 4: 10, 19: 3, 20: 4, 21: 6, 22: 8, 13: 8, 23: 5, 24: 2, 14: 2, 18: 2, 17: 2, 15: 1, 16: 1}
 # STOCK_PAR / LATE_STOCK_PAR are the most the stock-up pass will ever hold of an item (a sanity ceiling — a bag slot holds 99 — not a target): HOW MUCH it buys is the share of the
 # spare money its family gets (STOCK_SHARE), so a rich player carries proportionally more of everything and a poor one proportionally less.
-STOCK_PAR = {2: 50, 3: 50, 4: 50, 19: 10, 20: 15, 21: 40, 22: 30, 13: 30, 23: 15, 24: 15}
+STOCK_PAR = {2: 30, 3: 30, 4: 30, 19: 10, 20: 15, 21: 40, 22: 30, 13: 30, 23: 15, 24: 15}
 # the most of the budget each family may take in the base pass, so a ball tier cannot eat the potion money
 FAMILY_SHARE = {"ball": 0.4, "heal": 0.5, "full_heal": 0.25, "revive": 0.25, "cure": 0.1}
 LATE_BADGES = 7                      # the Elite Four is next: it wants ~12 strong heals (knowledge.beat_readiness) and no mart sells them past the Plateau, so stock deeper
@@ -279,7 +279,24 @@ def best_tier(tiers, sold, money: int, par=None, max_units: int = 99) -> int | N
     return offered[-1] if offered else None
 
 
-def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reserve: int = 0, legends: bool = False, champion: bool = False) -> dict:
+# The travel kit: Escape Ropes (out of any cave in one step) and Repels, bought BEFORE balls and potions once there is money for both. They came last or not at all: ropes were on no list and the
+# only Repel bought was Max, from whatever 85% of the spare money had left — so a run walked out of Victory Road on foot, through every encounter.
+ESCAPE_ROPE = 85
+REPEL_GRADES = (MAX_REPEL, 83, 86)     # Max, Super, Repel — the best the mart sells
+KIT_BADGES, KIT_FLOOR = 3, 3000        # from 3 badges, and only with this much to spend
+KIT_SHARE = 0.25                       # the most of the budget the kit may take
+LEAGUE_ROPES, LEAGUE_REPELS = 1, 1     # before the League is beaten a smaller kit, after its Revives: neither is any use inside it
+ROPE_PAR, KIT_REPELS = 2, 4
+
+
+def kit_short(bag: dict[int, int], badges: int, money: int, ropes: bool = True) -> bool:
+    """Is the travel kit short of its par, with the money to fill it? (shop() then has something to buy even when balls and potions are stocked.)"""
+    if badges < KIT_BADGES or money < KIT_FLOOR:
+        return False
+    return (ropes and bag.get(ESCAPE_ROPE, 0) < ROPE_PAR) or sum(bag.get(i, 0) for i in REPEL_GRADES) < KIT_REPELS
+
+
+def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reserve: int = 0, legends: bool = False, champion: bool = False, ropes: bool = True) -> dict:
     """What to buy at a mart whose buy menu lists `sold` (item ids): the best ball and healing tier it has that the money supports, up to par (priority order, each
     family within its share of the money), then — with spare yen beyond that — extra stock (more balls and potions, Revives, Full Heals). Returns the shape of
     compute_shopping_list plus "missing": better items a different mart sells, as names."""
@@ -348,6 +365,29 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
             got[item_id] = got.get(item_id, 0) + qty
             spent += qty * price
 
+    kit_cost = 0
+
+    def buy_kit() -> None:
+        nonlocal budget, kit_cost                                      # taken OUT of the budget, so every family's share shrinks alike (not only the last one's)
+        if badges < KIT_BADGES or budget < KIT_FLOOR:
+            return
+        room = min(int(budget * KIT_SHARE), budget - spent)
+        rope_need = max(0, (LEAGUE_ROPES if league else ROPE_PAR) - bag.get(ESCAPE_ROPE, 0)) if ropes else 0   # `ropes` False: a party member knows Dig, which does the same for free
+        repel_need = max(0, (LEAGUE_REPELS if league else KIT_REPELS) - sum(bag.get(i, 0) for i in REPEL_GRADES))
+        repel = next((i for i in REPEL_GRADES if i in sold and (i != MAX_REPEL or badges >= ULTRA_BADGES)), None)
+        for item_id, need in ((ESCAPE_ROPE if ESCAPE_ROPE in sold else None, rope_need), (repel, repel_need)):
+            if item_id is None:
+                continue
+            qty = max(0, min(need, room // PRICES[item_id]))
+            if qty > 0:
+                got[item_id] = got.get(item_id, 0) + qty
+                room -= qty * PRICES[item_id]
+                budget -= qty * PRICES[item_id]
+                kit_cost += qty * PRICES[item_id]
+
+    if not league:
+        buy_kit()
+
     base_spent: dict[str, int] = {}
 
     def base_pass(item_id: int, fam: str) -> None:
@@ -355,9 +395,13 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
         buy(item_id, par[item_id], spent + max(0, int(budget * share[fam]) - base_spent.get(fam, 0)))
         base_spent[fam] = base_spent.get(fam, 0) + spent - before
 
+    if league and not any(f == "revive" for _i, f in wants):
+        buy_kit()
     for item_id, fam in wants:
         if not (league and fam == "ball"):
             base_pass(item_id, fam)
+            if league and fam == "revive":                   # the Revives first; then the small kit, which the heals can spare better than a Revive
+                buy_kit()
     keeps_for_heals = late and not any(f in ("heal", "revive", "full_heal") for _i, f in wants)       # a late mart with nothing that heals: balls are not what the money is for
     if league and ball and not keeps_for_heals:              # the League's par is in: a handful of balls for what turns up on the way, before any extra stock
         before = spent
@@ -393,9 +437,9 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
         base_pass(ball, "ball")
     if badges >= ULTRA_BADGES and MAX_REPEL in sold:
         price = PRICES[MAX_REPEL]
-        qty = int(min(REPEL_PAR - bag.get(MAX_REPEL, 0), (budget - spent) * REPEL_SHARE // price))
+        qty = int(min(REPEL_PAR - bag.get(MAX_REPEL, 0) - got.get(MAX_REPEL, 0), (budget - spent) * REPEL_SHARE // price))
         if qty > 0:
-            got[MAX_REPEL] = qty
+            got[MAX_REPEL] = got.get(MAX_REPEL, 0) + qty
             spent += qty * price
     lines = [{"item_id": i, "name": ITEM_NAMES.get(i, item_label(i)), "qty": q, "unit_price": PRICES[i], "subtotal": q * PRICES[i]} for i, q in got.items()]
     others = {i for _b, _m, _x, _y, items in SHOPS for i in items}
@@ -403,7 +447,7 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
     missing = missing_hyper + [ITEM_NAMES[t] for t in (next((t for t in BALL_TIERS if t in others and t not in sold), None), next((t for t in HEAL_TIERS if t in others and t not in sold), None)) if t
                and PRICES.get(t) and budget >= PRICES[t] * 4 and t not in (ball, heal)
                and ((t in BALL_TIERS and ball is not None and BALL_TIERS.index(t) < BALL_TIERS.index(ball)) or (t in HEAL_TIERS and heal is not None and HEAL_TIERS.index(t) < HEAL_TIERS.index(heal)))]
-    return {"lines": lines, "total": spent, "affordable": True, "missing": missing}
+    return {"lines": lines, "total": spent + kit_cost, "affordable": True, "missing": missing}
 
 
 # ── evolution stones ──────────────────────────────────────────────────────────────────────────────────────────────────

@@ -38,6 +38,7 @@ class SkillState:
     _tool_call = ""              # the call the model made, as it writes it ('' for go_to itself): what a trip cut short inside that tool says to call again
     _go_depth = 0                # nesting of _go_to (re-entrancy guard, MAX_TRIP_DEPTH); always unwinds to 0
     _flying_ahead = False        # a go_to is already flying (or walking out to fly): its nested travel must not plan a second flight
+    _escape_failed = lazy(set)   # maps an Escape Rope / Dig / Teleport did nothing on: walk from there instead of retrying the menus
     _fly_failed = lazy(set)      # maps a flight toward a destination failed from (the Fly user fainted, a menu would not open): walk from there, don't retry the menus every call
     _stop_reason = None          # why the current trip stopped (set by _stop, read by the _go_to wrapper)
     last_trip_stop = None        # {"reason", "target", "map"} of the last outermost trip (also emitted as a `trip` event)
@@ -63,6 +64,7 @@ class SkillState:
     _nick_pending = False         # a quest left a nickname box open for the model (Lapras): the quest returns the hand-off message
     _gift_nick = None             # species of the gift Pokémon whose nickname box / naming screen is waiting for the model (agent/skills/gift_nickname.py)
     _sweep_goal = None            # sweep: the flag of the target being walked to — kept across the battles that end a call, so the next call goes on to the SAME target instead of re-picking the nearest from wherever the fight left us (it oscillated between two ends of Mt. Moon B2F)
+    _sweep_misses = lazy(dict)   # sweep: {flag: times it could not be reached} (SWEEP_MISSES caps them)
     _sweep_memo = None            # sweep: {area: (signature, {flag: note})} — targets found out of reach; skipped on later calls until a badge / HM / key item / story gate changes (it re-walked them for ~23 s a call)
     _sweep_memo_pending = None    # sweep: (area, signature, {flag: note}) of the call in progress — stored into _sweep_memo when it wraps
     _tanoby_push = None           # quest('tanoby_ruins'): how many of the solution's pushes this visit to the room has made (None: not known, so start the room over)

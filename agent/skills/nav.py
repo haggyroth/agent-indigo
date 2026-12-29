@@ -1487,13 +1487,17 @@ class NavMixin:
         self._go_depth = depth + 1
         self._stop_reason = None
         try:
-            flew = repelled = ""
+            escaped = flew = repelled = ""
             out = self._cross_water(destination, mode, auto_trainers, resume_call)
             if out is None:
+                escaped = self._escape_ahead(destination)
                 flew = self._fly_ahead(destination)
-                if depth == 0 and self._repel_trip:
-                    repelled = self._repel_ahead(destination)
+                # The model's own trips and heal trips only: hunts, grinds and quests travel through here too and want their encounters. A heal trip flees them all, so a Repel costs it nothing.
+                if depth == 0 and (self._repel_trip or (resume_call == "heal()" and not self._grind_run)):
+                    repelled = self._repel_ahead(destination, spare_uncaught=self._repel_trip)
                 out = self._go_to_inner(destination, mode, auto_trainers, resume_call, stop_at_maps)
+            if escaped:
+                out = f"{out} {escaped}"
             if flew:
                 out = f"{out} {flew}"
             if repelled:
@@ -1511,7 +1515,7 @@ class NavMixin:
             events.emit("trip", f"trip to {shown} ended: {reason}", major=False, reason=reason, target=shown)
         return out
 
-    def _repel_ahead(self, destination: str) -> str:
+    def _repel_ahead(self, destination: str, spare_uncaught: bool = True) -> str:
         """Use a Repel before a long walk through routes the team has outgrown (knowledge.repel.travel_item): the note to append to the trip's result, "" when none was used. Runs after
         any flight, so it is judged on the walk that is left. Never blocks a trip."""
         from game.state import GameContext
@@ -1533,7 +1537,7 @@ class NavMixin:
             lead = next((p for p in party if can_battle(p)), None)
             if lead is None:
                 return ""
-            uncaught = (lambda sid: self.reader.read_dex_owned(sid) is False) if self._completion_run() else None
+            uncaught = (lambda sid: self.reader.read_dex_owned(sid) is False) if spare_uncaught and self._completion_run() else None
             iid = travel_item([cur] + [dest for _kind, _arg, dest in route], route_tiles(route, cur), lead.level,
                               self.reader.read_var(VAR_REPEL_STEP_COUNT), self.reader.read_bag(), len(party), uncaught)
             if iid is None or not self._field_use_item(ITEM_NAMES[iid]).startswith("Used"):
@@ -1578,7 +1582,6 @@ class NavMixin:
         from knowledge.distance import route_tiles
         from knowledge.escape import can_teleport
         from knowledge.flight import best_flight, cave_toll
-        from knowledge.fly_spots import FLY_LANDINGS
         from knowledge.ferry import side_of
         from knowledge.map_graph import node_for, route_to
         if self.reader.detect_context() == GameContext.TRANSITIONING:
@@ -1602,30 +1605,27 @@ class NavMixin:
         if no_walk_reason(cur, target, (px, py)):
             walk, route = None, None                         # no walking route at all: any flight is the way (the advice used to say "fly there if you can")
         else:
-            walk = route_tiles(route, cur) + cave_toll(route) if route else None
-        leave, out_map = 0.0, None
+            walk = route_tiles(route, cur) + cave_toll(route, cur) if route else None
+        leave, out_map, out_node = 0.0, None, None
         if not can_teleport(cur):                            # indoors: Fly works only outdoors — walk out first when the door is near
             if not route:
                 return ""
             for i, (_kind, _arg, dest) in enumerate(route):
                 if can_teleport(tuple(dest[:2])):
-                    leave, out_map = route_tiles(route[:i + 1], cur), tuple(dest[:2])
+                    leave, out_map, out_node = route_tiles(route[:i + 1], cur) + cave_toll(route[:i + 1], cur), tuple(dest[:2]), tuple(dest)
                     break
             if out_map is None or leave > self._FLY_LEAVE_MAX:
                 return ""
 
-        def rest(town):                                       # each town's real route to the goal: the half of a split map (Route 20's east sea is reached from Fuchsia, not Cinnabar) and the Victory Road toll
-            if goal is None and tuple(town[:2]) == target:
-                return 0.0
-            way = route_to(node_for(*town, *FLY_LANDINGS[tuple(town[:2])]), goal or target, avoid_maps=self._avoid_maps)          # from the tile the flight lands on: "the town" as a whole borrows ways out its landing has not got
-            return route_tiles(way, town) + cave_toll(way) if way is not None else None
-        pick = best_flight(walk, target, towns, leave=leave, here=out_map or cur, rest=rest)
+        pick = best_flight(walk, target, towns, leave=leave, here=out_map or cur, rest=self._walk_from_town(target, goal, leaving=cur))
         if pick is None:
             return ""
         town, saved = pick
         name = place_name(town)
         if out_map is not None:
-            self._go_to(place_name(out_map), mode="flee")                     # out of the building, onto the street
+            # Out of the building, onto the street — the same PART of it the route leaves by: "Route 23" alone is its north half as much as its south, and walking out to it from Victory Road
+            # went south through the reverse puzzle on the way north.
+            self._go_to(f"map:{out_map[0]},{out_map[1]},{out_node[2]}" if len(out_node) == 3 else place_name(out_map), mode="flee")
             if tuple(self.reader.read_current_map()) != out_map:
                 return ""
         res = self._fly_to(towns[town])
@@ -1634,6 +1634,119 @@ class NavMixin:
             return ""
         how = "no walking route" if saved == float("inf") else f"saves about {int(saved)} tiles of walking and its wild battles"
         return f"(Flew to {name} on the way — {how}.)"
+
+    def _walk_from_town(self, target: tuple, goal, leaving: tuple | None = None):
+        """rest(town) for the flight choice: the walking tiles left after landing in `town` (None = no way on) — by each town's real route to the goal, from the tile the flight lands on ("the town" as
+        a whole borrows ways out its landing has not got), with the half of a split map (Route 20's east sea is reached from Fuchsia, not Cinnabar) and the Victory Road toll. `leaving` is where the trip
+        is now: from inside Victory Road, a town from which the way climbs through the cave again is no way at all (see _redoes_the_cave)."""
+        from knowledge.distance import route_tiles
+        from knowledge.flight import cave_toll
+        from knowledge.fly_spots import FLY_LANDINGS
+        from knowledge.map_graph import node_for, route_to
+
+        def rest(town):
+            if goal is None and tuple(town[:2]) == target:
+                return 0.0
+            way = route_to(node_for(*town, *FLY_LANDINGS[tuple(town[:2])]), goal or target, avoid_maps=self._avoid_maps)
+            if way is None or self._redoes_the_cave(leaving, way):
+                return None
+            return route_tiles(way, town) + cave_toll(way)
+        return rest
+
+    def _redoes_the_cave(self, leaving: tuple | None, way) -> bool:
+        """Is `leaving` inside Victory Road and `way` (a route from outside it) a climb through its floors again? Leaving resets the cave's boulder puzzles, which no count of floor warps shows:
+        from 2F with its switches pressed, "Dig out and start over from the south door" was priced under walking on."""
+        from knowledge.flight import cave_toll
+        from knowledge.map_graph import VICTORY_ROAD_MAPS
+        return bool(leaving) and tuple(leaving) in VICTORY_ROAD_MAPS and cave_toll(way) > 0
+
+    _WARP_OUT_TILES = 20          # opening the Bag or the party menu and the warp itself, as tiles of walking
+    _ROPE_MIN_SAVING = 80         # a rope costs ¥550: only for a real walk. Dig and Teleport are free and need only beat the walk by knowledge.flight.MIN_SAVING
+
+    def _escape_ahead(self, destination: str) -> str:
+        """Leave by Escape Rope / Dig (from a cave) or Teleport (from open air) first when that beats walking to `destination`: the note to append to the trip's result ("" when it walks). The
+        game itself says where each lands (SaveBlock1's escape and last-heal warps), so the walk from there — on foot or by a flight — is compared with the walk from here. A watched run
+        walked out of Victory Road floor by floor with an Escape Rope in the Bag. Never blocks a trip."""
+        if self._flying_ahead:
+            return ""
+        try:
+            return self._escape_ahead_inner(destination)
+        except Exception:
+            log_once("nav._escape_ahead", "nav._escape_ahead: tolerated failure (walking instead)")
+            return ""
+
+    def _warp_out_options(self, cur: tuple):
+        """(how, move id or None, saved warp) of each way to warp out of `cur`, cheapest first; `how` is what is shown."""
+        from game.constants import Addr
+        from knowledge.escape import DIG_ID, ROPE_ID, TELEPORT_ID, can_escape, can_teleport
+        known = {m for p in self.reader.read_party() for m in (p.move_ids or [])}
+        if can_escape(cur):
+            if DIG_ID in known:
+                yield "Dig", DIG_ID, self.reader.read_warp_slot(Addr.ESCAPE_WARP_OFFSET)
+            elif self.reader.read_bag().get(ROPE_ID):
+                yield "Escape Rope", None, self.reader.read_warp_slot(Addr.ESCAPE_WARP_OFFSET)
+        elif can_teleport(cur) and TELEPORT_ID in known:
+            yield "Teleport", TELEPORT_ID, self.reader.read_warp_slot(Addr.LAST_HEAL_WARP_OFFSET)
+
+    def _escape_ahead_inner(self, destination: str) -> str:
+        from game.state import GameContext
+        from knowledge.distance import route_tiles
+        from knowledge.ferry import side_of
+        from knowledge.flight import MIN_SAVING, cave_toll, cheapest_flight
+        from knowledge.map_graph import MAP_KIND, nearest_of_kind, node_for, route_to
+        if self.reader.detect_context() == GameContext.TRANSITIONING:
+            self._settle_after_warp()
+        if self.reader.detect_context() != GameContext.OVERWORLD:
+            return ""
+        cur = tuple(self.reader.read_current_map())
+        if cur in self._escape_failed or side_of(cur):
+            return ""
+        option = next(iter(self._warp_out_options(cur)), None)
+        if option is None or option[2] is None:
+            return ""
+        how, _move, (exit_map, exit_pos) = option
+        exit_map = tuple(exit_map)
+        if exit_map == cur:
+            return ""
+        target, _name = self._resolve_destination(destination)
+        if target is None:
+            return ""
+        goal = tuple(target) if len(target) == 3 else None
+        target = tuple(target[:2])
+        if cur == target:
+            return ""
+        px, py = self.reader.read_player_pos()
+        route = route_to(node_for(*cur, px, py), goal or target, avoid_maps=self._avoid_maps)
+        if not route or no_walk_reason(cur, target, (px, py)):
+            return ""
+        walk = route_tiles(route, cur) + cave_toll(route, cur)
+
+        landing = node_for(*exit_map, *exit_pos)
+        if "center" in destination.lower().replace("é", "e") and not destination.startswith("map:"):          # "the nearest Center" is judged from where the warp lands, not from here
+            found = nearest_of_kind(landing, self._healer_kinds())
+            if not found or MAP_KIND.get(found[0]) not in self._healer_kinds():
+                return ""
+            target, goal = tuple(found[0]), None
+        onward = route_to(landing, goal or target, avoid_maps=self._avoid_maps)
+        costs = [route_tiles(onward, exit_map) + cave_toll(onward)] if onward is not None and not self._redoes_the_cave(cur, onward) else []
+        towns = self._fly_towns()
+        flight = cheapest_flight(target, towns, here=exit_map, rest=self._walk_from_town(target, goal, leaving=cur)) if towns else None
+        if flight:
+            costs.append(flight[0])
+        if not costs:
+            return ""
+        saved = walk - (self._WARP_OUT_TILES + min(costs))
+        if saved < (self._ROPE_MIN_SAVING if how == "Escape Rope" else MIN_SAVING):
+            return ""
+        res = self._warp_out(how)
+        if tuple(self.reader.read_current_map()) == cur:
+            self._escape_failed.add(cur)
+            return ""
+        return f"({res} That saves about {int(saved)} tiles of walking and its wild battles.)"
+
+    def _warp_out(self, how: str) -> str:
+        """Use Dig / Teleport / an Escape Rope: the driver's own message."""
+        return self._field_use_item("Escape Rope") if how == "Escape Rope" else self._use_hm(how)
 
     def _go_to_inner(self, destination: str, mode: str = "yield", auto_trainers: bool = False,
                      resume_call: str | None = None, stop_at_maps: tuple = ()) -> str:
@@ -1706,19 +1819,21 @@ class NavMixin:
             if tuple(cur) in _VR_FLOORS and tuple(target_map) not in _VR_FLOORS:
                 # Inside Victory Road the way on is the boulder puzzle, which the warp graph knows nothing about: a watched run's go_to / walk_to wandered 2F <-> 3F for 300 calls without
                 # pushing the boulder onto 2F's second switch (and, from the Plateau, walked into the walled-in ladder pocket at (36,17)). The cave's own planner goes either way.
+                resume = resume_call or f"go_to({self._dest_name(destination)!r})"
                 if tuple(target_map) == (3, 9):
-                    return self._get_victory_road(auto_trainers)
+                    return self._get_victory_road(auto_trainers, call=resume, mode=mode)
                 from knowledge.map_graph import node_for as _node_for, route_to as _route_to
                 px, py = self.reader.read_player_pos()
-                way = _route_to(_node_for(*cur, px, py), target_map, avoid_maps=self._avoid_maps) or []
+                way = _route_to(_node_for(*cur, px, py), goal_node or target_map, avoid_maps=self._avoid_maps) or []          # the REGION asked for: "Route 23" alone routed south when its north half was meant
                 if any(tuple(step[2])[:3] == (3, 42, "0") for step in way):         # the route leaves by the NORTH exit (a trip to the Plateau's Center, say): the puzzle forward, then on
-                    msg = self._get_victory_road(auto_trainers, call=resume_call or f"go_to({self._dest_name(destination)!r})")
+                    msg = self._get_victory_road(auto_trainers, call=resume, mode=mode, to_route23=goal_node == (3, 42, "0"))
                     if not self._plateau_side():
                         return msg
                     continue
                 if any(tuple(step[2])[:3] == (3, 42, "1") for step in way):         # the route leaves by the cave's SOUTH door (Route 23's south half): back south, the puzzle in reverse
-                    if (msg := self._vr_back(resume_call or f"go_to({self._dest_name(destination)!r})", auto_trainers)):
+                    if (msg := self._vr_back(resume, auto_trainers, mode=mode)):
                         return msg
+                    self._fly_ahead(destination)                                    # out in the open: the rest may be a flight
                     continue
             lift = self._hideout_lift(tuple(target_map), resume_call or f"go_to({self._dest_name(destination)!r})")
             if isinstance(lift, str):

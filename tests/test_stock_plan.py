@@ -90,7 +90,8 @@ def test_the_plateau_clerk_buys_revives_first_and_max_potions_before_full_restor
 
 def test_a_mart_that_sells_hyper_potions_gets_hypers_and_revives_late():
     g = got(compute_stock_plan({}, 8, 20000, SAFFRON, reserve=500))
-    assert g.get(21, 0) >= 8 and g.get(24, 0) >= 4
+    assert g.get(21, 0) >= 7 and g.get(24, 0) >= 4                  # one Hyper Potion goes to the travel kit (a rope and a Repel)
+    assert g.get(85) == 1 and g.get(84) == 1
     assert 20 not in g and 19 not in g
 
 

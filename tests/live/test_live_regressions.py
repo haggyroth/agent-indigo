@@ -2885,7 +2885,7 @@ def test_go_to_the_plateau_from_inside_victory_road_runs_the_boulder_quest(live)
     c = live.c
     live.strong_lead()
     out = ""
-    for _ in range(25):
+    for _ in range(80):                                                              # every wild battle comes back to the caller, auto_trainers or not
         if live.r.detect_context().name == "IN_BATTLE":
             c._auto_fight()
             continue
@@ -2903,7 +2903,7 @@ def test_walking_back_south_through_victory_road_after_the_plateau_without_fly(l
     live.load("vr_2f_stuck")
     c = live.c
     live.strong_lead()
-    for _ in range(25):                                                              # first up to the Plateau (the quest from the stuck checkpoint)
+    for _ in range(80):                                                              # first up to the Plateau (the quest from the stuck checkpoint); every wild battle comes back here
         if live.r.detect_context().name == "IN_BATTLE":
             c._auto_fight()
             continue
@@ -2914,7 +2914,7 @@ def test_walking_back_south_through_victory_road_after_the_plateau_without_fly(l
             break
     assert live.r.read_flag(0x899)
     out = ""
-    for _ in range(25):
+    for _ in range(80):
         if live.r.detect_context().name == "IN_BATTLE":
             c._auto_fight()
             continue
@@ -3249,21 +3249,23 @@ def test_a_wedged_victory_road_floor_is_reset_by_leaving_and_coming_back(live, m
     live.load("vr1f_wedged")
     c = live.c
     live.strong_lead()
+    monkeypatch.setattr(c, "_escape_ahead", lambda *_a: "")            # this run has the Plateau visited and a Dugtrio that knows Dig: left alone it digs out and flies, past the puzzle under test
+    monkeypatch.setattr(c, "_fly_ahead", lambda *_a: "")
     warps = []
     orig = c._vr_warp
     monkeypatch.setattr(c, "_vr_warp", lambda pos, tile, button, here: (warps.append(tuple(tile)), orig(pos, tile, button, here))[1])
     orig_plan = vr_route.plan
     monkeypatch.setattr(vr_route, "plan", lambda here, pos, boulders, *a, **k:
                         None if (11, 20) not in warps and set(map(tuple, boulders)) != set(vr_route.initial_boulders(here)) else orig_plan(here, pos, boulders, *a, **k))
-    for _ in range(40):
+    for _ in range(120):                                             # every wild battle comes back to the caller
         if live.r.detect_context().name == "IN_BATTLE":
             c._auto_fight()
             continue
         live.boost_party()
         c._execute("go_to", json.dumps({"destination": "Indigo Plateau", "force": True, "auto_trainers": True}))
-        if live.r.read_flag(0x899):
-            break
-    assert live.r.read_flag(0x899)
+        if (11, 20) in warps and tuple(live.r.read_current_map()) == (3, 9):
+            break                                                     # the flag is already set here, so it cannot say we arrived
+    assert tuple(live.r.read_current_map()) == (3, 9), (warps, tuple(live.r.read_current_map()))
     assert (11, 20) in warps, warps                                  # out by the entrance arrow and back in
 
 

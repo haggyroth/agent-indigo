@@ -4,6 +4,7 @@ battles, and pick up item balls. See agent.lm_studio_client.AgentClient
 
 from agent.skills.base import log_once
 from agent.skills.nav import FLAG_SYS_ON_CYCLING_ROAD
+from agent.skills.victory import FLAG_INDIGO
 from game.constants import Addr
 from game.memory_reader import active_slot
 from game.state import GameContext
@@ -412,17 +413,28 @@ class OverworldMixin:
             if used:
                 return f"Victory Road has no Pokémon Center — healed from the Bag instead: {', '.join(used)}.{self._not_full_note()}"
             nearer = (cave != (1, 39) or self._vr_forward) and self._plateau_center_nearer(cave)
-            if not grinding and cave != (1, 39) and not nearer:
+            # An Escape Rope or Dig beats both walks when a flight can follow: out to Route 23, then the Plateau's Center (visited) or Viridian's. Only where the walk was going back anyway, or ends
+            # at the Plateau: a first crossing is not thrown away.
+            visited = bool(self.reader.read_flag(FLAG_INDIGO))
+            back = grinding or (cave == (1, 39) and not nearer)
+            refuge = "map:13,0" if visited and not grinding else "map:5,4" if back else None
+            escaped = self._escape_ahead(refuge) if refuge else ""
+            if escaped:
+                self._vr_forward = False
+                res = self._go_to(refuge, mode="flee", resume_call="heal()")
+                if MAP_KIND.get(self.reader.read_current_map()) not in self._healer_kinds():
+                    return f"On the way to a Pokémon Center to heal: {res} {escaped}"
+            elif not grinding and cave != (1, 39) and not nearer:
                 return ("Victory Road has no Pokémon Center and there is nothing the Bag heal does here (it revives, cures a status and tops up anyone under half HP) — "
                         f"push on to the Indigo Plateau Center (quest('victory_road') resumes) instead of walking back.{self._not_full_note()}")
-            if nearer:
+            if not escaped and nearer:
                 self._vr_forward = True
                 # Past the cave's middle the Plateau's Center is the near one: the way on is shorter than the reverse puzzle back out to Viridian (and a flight from there walks all the way
                 # back in), and it is the progress anyway.
                 res = self._go_to("map:13,0", mode="flee", resume_call="heal()")
                 if MAP_KIND.get(self.reader.read_current_map()) not in self._healer_kinds():
                     return f"On the way to the Indigo Plateau's Pokémon Center to heal (nearer than Viridian's from here): {res}"
-            elif (msg := self._vr_back("heal()")):
+            elif not escaped and (msg := self._vr_back("heal()", mode="flee")):
                 return msg
         # Get inside a Pokémon Center first (resumable travel).
         if MAP_KIND.get(self.reader.read_current_map()) not in self._healer_kinds():
@@ -845,8 +857,12 @@ class OverworldMixin:
         money = self.reader.read_money()
         plan = compute_shopping_list(self.reader.read_bag(),
                                      self.ltm.data["badges_earned"], money, legends=legends)
-        from knowledge.shopping import LATE_BADGES
-        if not plan["lines"] and self.ltm.data["badges_earned"] < LATE_BADGES:          # the badge policy is the early game's: from the late par the stock plan below decides
+        from knowledge.shopping import LATE_BADGES, kit_short
+        ropes = not any(91 in (p.move_ids or []) for p in self.reader.read_party())      # Dig (move 91) leaves a cave for free: no Escape Ropes needed
+        if (not plan["lines"] and self.ltm.data["badges_earned"] < LATE_BADGES          # the badge policy is the early game's: from the late par the stock plan below decides
+                and not kit_short(self.reader.read_bag(), self.ltm.data["badges_earned"], money, ropes)):
+            if compute_shopping_list(self.reader.read_bag(), self.ltm.data["badges_earned"], 10 ** 6, legends=legends)["lines"]:
+                return self._shop_broke(money)
             return f"Bag is already stocked (¥{money}) — nothing to buy."
         approach, face = None, "Up"
         cur = tuple(self.reader.read_current_map())
@@ -866,8 +882,10 @@ class OverworldMixin:
         sold = set(self._shop_item_list())
         # What THIS mart lists decides the tiers (Ultra over Great over Poké, Hyper over Super over Potion) and, with spare money, a bigger stock.
         from knowledge.shopping import compute_stock_plan
-        stock = compute_stock_plan(self.reader.read_bag(), self.ltm.data["badges_earned"], money, sold, reserve=500, legends=legends,
-                                   champion=bool(self.reader.read_flag(0x82C)))         # FLAG_SYS_GAME_CLEAR
+        # ¥500 is kept back, or a fifth of a small purse: with ¥688 a flat ¥500 left nothing that could buy anything, and shop() was suggested again and again
+        champion = bool(self.reader.read_flag(0x82C))                                    # FLAG_SYS_GAME_CLEAR
+        stock = compute_stock_plan(self.reader.read_bag(), self.ltm.data["badges_earned"], money, sold, reserve=min(500, money // 5), legends=legends,
+                                   champion=champion, ropes=ropes)
         bought, spent, skipped = [], 0, []
         lines = stock["lines"] or plan["lines"]
         for n, line in enumerate(lines):
@@ -896,15 +914,14 @@ class OverworldMixin:
                 spent += got * unit
         self._close_buy_menu()
         if not bought:
-            cand = set()
+            wanted = compute_stock_plan(self.reader.read_bag(), self.ltm.data["badges_earned"], 10 ** 6, sold, legends=legends, champion=champion, ropes=ropes)["lines"]
+            cand = {ln["item_id"] for ln in wanted}
             for ln in plan["lines"]:                   # what this store sells that fills the plan (the item itself or its substitute)
                 cand |= ({ln["item_id"]} | set(self._SHOP_SUBSTITUTES.get(ln["item_id"], ()))) & sold
             cheapest = min((ITEM_PRICES[i] for i in cand if ITEM_PRICES.get(i)), default=0)
-            if cheapest and money < cheapest:
-                # remembered: the READINESS "shop()" need stays quiet until the money grows (a run made 13 pointless trips at ¥600)
-                self.ltm.data["shop_broke_at"] = money
-                return (f"At the Mart but bought nothing: you have ¥{money} and the cheapest thing it sells that you need costs "
-                        f"¥{cheapest}. Earn more first (trainer battles pay) — shop() will not be suggested again until you have more.")
+            if not lines or (cheapest and money < cheapest):
+                if cand:
+                    return self._shop_broke(money, cheapest)
             return ("At the Mart but bought nothing (this mart doesn't sell the "
                     "recommended items, or you couldn't afford them).")
         msg = f"Bought {', '.join(bought)} (¥{spent}). Money left: ¥{self.reader.read_money()}."
@@ -915,6 +932,12 @@ class OverworldMixin:
         if stock["missing"]:
             msg += f" (A better grade: {', '.join(stock['missing'])} — other marts sell it: Saffron / Cinnabar for Hyper Potions, Fuchsia / Celadon / Indigo for the rest.)"
         return msg
+
+    def _shop_broke(self, money: int, cheapest: int = 0) -> str:
+        """Nothing could be bought for lack of money: remember it, so the "shop()" need stays quiet until the money grows (one run made 13 pointless trips at ¥600, another kept being told at ¥688)."""
+        self.ltm.data["shop_broke_at"] = money
+        need = f" and the cheapest thing it sells that you need costs ¥{cheapest}" if cheapest else ", not enough for what you need"
+        return (f"At the Mart but bought nothing: you have ¥{money}{need}. Earn more first (trainer battles pay, treasure sells) — shop() will not be suggested again until you have more.")
 
     _OPPOSITE = {"Up": "Down", "Down": "Up", "Left": "Right", "Right": "Left"}
 

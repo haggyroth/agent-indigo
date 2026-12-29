@@ -436,6 +436,8 @@ class Addr:
     # map, e.g. (3,0) Pallet Town outdoors vs (4,2) the player's house indoors.
     # DO NOT cache or store the resolved address — it drifts.
     PLAYER_PTR       = 0x03005008   # IRAM → DMA-protected map data block
+    LAST_HEAL_WARP_OFFSET = 0x1C    # SaveBlock1.lastHealLocation (struct WarpData: group s8, num s8, warpId s8, pad, x s16, y s16): where Teleport lands
+    ESCAPE_WARP_OFFSET = 0x24       # SaveBlock1.escapeWarp: where an Escape Rope / Dig lands (set on stepping in from outdoors)
     MAP_GROUP_OFFSET = 0x04         # + [PLAYER_PTR] → current map group (bank)
     MAP_NUM_OFFSET   = 0x05         # + [PLAYER_PTR] → current map number (id)
 
