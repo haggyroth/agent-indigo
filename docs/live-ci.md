@@ -51,9 +51,8 @@ Caveats, honestly:
 1. **Legal comfort is the owner's decision.** pret does this publicly, but the decomp's assets are still Nintendo's; building a game ROM in your own Actions runs is the same activity at a
    different address. Nothing here should be switched on without that decision.
 2. **Fixtures are the real blocker, not the ROM.** `*.ss1` states embed ROM-derived video memory, so they cannot be committed either. CI would have to *regenerate* them from a seed:
-   `work.sav` (a battery save: player data, no ROM content) plus scripted staging with the harness helpers (`fly_to`, `set_badges`, `give_item`, `patch_mon`, `boost_party`…). Today's 14
-   fixtures came from play-throughs and run checkpoints; a recipe-based generator needs one new primitive (`warp_to(map, x, y)` — write the warp destination and trigger the warp) and
-   about a day to reproduce the 13 states `tests/live` loads. `post_hof.ss1` is already produced by a test (`test_the_credits_end_in_a_soft_reset…`) from `league_champion.ss1`.
+   `work.sav` (a battery save: player data, no ROM content) plus scripted staging with the harness helpers (`fly_to`, `set_badges`, `give_item`, `patch_mon`, `boost_party`…). Most fixtures
+   came from play-throughs and run checkpoints; `tools/make_live_fixtures.py` rebuilds only some of them from recipes ([`tests/live/README.md`](../tests/live/README.md) lists both). `post_hof.ss1` is already produced by a test (`test_the_credits_end_in_a_soft_reset…`) from `league_champion.ss1`.
 3. **Cost.** The whole suite is long (see the measured baseline below); a per-PR run is unrealistic. A nightly or `workflow_dispatch` job on `main` is the realistic shape.
 4. **libmgba on ubuntu.** The bindings need libmgba 0.10.x (0.11 does not build; see [getting started](getting-started.md#libmgba-010x)). Whether Ubuntu's `libmgba-dev` works is unverified — it needs one trial run.
 
