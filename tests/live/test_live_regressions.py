@@ -1299,6 +1299,10 @@ def test_silph_co_trains_on_the_floors_first(live):
     for _ in range(40):
         live.boost_party(hp=None)                                    # survive the Rockets; the LEVELS stay short of the bar, so it keeps training
         if live.r.detect_context().name == "IN_BATTLE":
+            if c._hand_back_reason():                                    # Smokescreen: the autopilot leaves the fight to the model, so switch as the model would
+                party = live.r.read_party()
+                out_now = live.r.read_active_battle_species()
+                c._execute("switch_pokemon", json.dumps({"target": str(next(i for i, p in enumerate(party, 1) if p.current_hp and p.species_id != out_now))}))
             c._auto_fight()
             continue
         out = c._execute("quest", json.dumps({"name": "silph_co", "auto_trainers": True}))
