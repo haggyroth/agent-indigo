@@ -61,6 +61,15 @@ Currently: `threemon`, `vermilion`, `league_door`, `cable_club_counter` (Viridia
 | `route8.ss1` | Route 8 (east end, (71,9)), Venusaur knows Cut, Cascade Badge — the fenced tall-grass pocket sealed by two Cut trees |
 | `celadon_gym_door.ss1` | Celadon City Gym door (10,16); Venusaur L35 + a lopsided team, 0 Poké Balls — Dept. Store / Erika scenarios |
 | `forced_stuck.ss1` | Route 11 wild Spearow, Beedrill fainted: the forced party screen a Gemma run pressed A on for 319 tool calls (a run checkpoint) |
+| `delete_box.ss1` | a level-up asking which move to forget — the move-learn driver must be able to forget any slot |
+| `post_surge.ss1` | after Lt. Surge; tests rewrite its party (Venusaur, Pidgeotto, Sandshrew) for shop, grind and double-battle cases |
+| `blaine_won.ss1` | after Blaine: Bill's One Island offer on leaving the gym, the Saffron Gym pads, Viridian Gym's buried item |
+| `mansion1f_stairs.ss1` | Pokémon Mansion 1F, cut off from the exit until the B1F statue is pressed; also used to grind inside the Mansion |
+| `mansion3f_statue.ss1` | Mansion 3F in front of a statue switch, with a stale menu flag that made its dialogue read as a menu |
+| `route23_stuck.ss1` | surfing in the middle of Route 23's lake; also the start of the model-free scripted chain ([live-ci](../../docs/live-ci.md)) |
+| `vr_2f_stuck.ss1` | Victory Road 2F, where `go_to('Indigo Plateau')` looped: travel must run the boulder quest |
+| `seafoam_b4f_stopped.ss1` | Seafoam Islands B4F's island, where Surf is only offered from an elevation-3 shore |
+| `zeropp_move_menu.ss1` | a wild Spearow battle with every attacking move at 0 PP, on the move menu: `flee_battle` must back out and run |
 
 Point `LIVE_DIR` elsewhere to use another folder; `ROM_PATH` for the ROM.
 

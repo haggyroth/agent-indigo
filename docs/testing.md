@@ -10,7 +10,7 @@ There are three layers. Use the cheapest one that can catch the bug.
 
 ## Unit tests
 
-More than a thousand hardware-free tests cover the Gen III decoder, the state machine, the type chart and matchup maths, the event stream, journals and checkpoints, tool gating, the generated data tables (maps, tutors, shops, boulder floors, gates — they catch data drift), and the advice the observation gives the model.
+About 2,500 hardware-free tests cover the Gen III decoder, the state machine, the type chart and matchup maths, the event stream, journals and checkpoints, tool gating, the generated data tables (maps, tutors, shops, boulder floors, gates — they catch data drift), and the advice the observation gives the model.
 
 ```sh
 pip install -r requirements-test.txt

@@ -5,7 +5,7 @@ Agent Indigo is a loop of **observe → decide → act**, with a strict split of
 ```text
  LeafGreen ROM
       │
- libmgba (Homebrew) ──cffi──► game/_mgba_native      in-process, headless, ~50× real time
+ libmgba 0.10.x ──cffi──► game/_mgba_native          in-process, headless, ~50× real time
       │                       game/mgba_core.py       NativeMGBAClient: read8/16/32, readrange, buttons, frames, states
       │
  game/memory_reader.py        decodes WRAM: party (XOR-decrypted), badges, map, position, battle structs, context
@@ -41,21 +41,26 @@ Every tool is a **skill**: deterministic code that takes an intent, drives the e
 
 | Area | Examples |
 |---|---|
-| Navigation (`nav.py`, `overworld.py`) | `go_to`, `walk_to`, `go_to_map`, `grind`, `fly_to` — A* over the real tilemap, BFS over a generated map graph, ledges, NPCs, doors, caves, HM obstacles |
-| Battle (`battle.py`, `items.py`, `movelearn.py`, `evolution.py`) | `use_move`, `switch_pokemon`, `use_item`, `catch`, `flee_battle`, level-up and evolution prompts |
-| Party & PC (`party.py`, `pc.py`, `menu.py`) | `pc`, `reorder_party`, `team_report`, `inspect_pokemon`, `give_item` |
-| Services (`services.py`, `selling.py`, `tutor.py`, `deleter.py`) | `heal`, `shop`, move tutors, the Move Deleter |
-| Quests (`quests.py`, `gyms.py`, `hideout.py`, `silph.py`, `victory.py`, `league.py`, …) | `quest(name)` — the story chain, one resumable driver per beat |
-| Field moves (`hm.py`, `fishing.py`, `bike.py`) | `use_hm` (Surf, Cut, Strength, Flash, Rock Smash), `fish`, the Bicycle |
+| Navigation (`nav.py`, `overworld.py`) | `go_to`, `walk_to`, `go_to_map`, `grind` — A* over the real tilemap, BFS over a generated map graph, ledges, NPCs, doors, caves, HM obstacles |
+| Battle (`battle.py`, `movelearn.py`, `evolution.py`) | `use_move`, `switch_pokemon`, `use_item`, `catch`, `flee_battle`, `safari`, level-up and evolution prompts |
+| Party, PC & items (`party.py`, `pc.py`, `items.py`, `tmhm.py`, `menu.py`, `bike.py`) | `pc`, `reorder_party`, `inspect_pokemon`, `give_item`, `teach_move`, menus and prompts, the Bicycle |
+| Services (`overworld.py`, `selling.py`, `services.py`, `tutor.py`, `deleter.py`, `gamecorner.py`, `linkpartner.py`) | `heal`, `shop`, `rename_pokemon`, `daycare`, `tutor`, `forget_move`, `game_corner`, `trade_evolve`, `link_trade` |
+| Story quests (`newgame.py`, `quests.py`, `errands.py`, `gymquest.py`, `gyms.py`, `tower.py`, `hideout.py`, `silph.py`, `mansion.py`, `victory.py`, `league.py`) | `quest(name)` — the story chain, one resumable driver per beat |
+| Side and post-game quests (`sevii.py`, `ferry.py`, `legends.py`, `legend_balls.py`, `safari.py`, `hunt.py`, `sweep.py`, `gifts.py`, `fossil.py`, `trade.py`, `ttower.py`, `rematch.py`, `fame.py`, `long_tail.py`) | the Sevii Islands, legendaries, the Safari Zone, hunting a species, area sweeps, one-off gifts, fossils, NPC trades, Trainer Tower, VS Seeker rematches, the Fame Checker |
+| Field moves (`hm.py`, `fishing.py`) | `use_hm` (Surf, Cut, Strength, Flash, Rock Smash, Waterfall), `fish`; `fly_to` |
 
 Design rules every skill follows:
 
 - **Self-verifying.** A skill reads memory after acting (position changed, HP changed, the menu opened) and never assumes a button press worked.
 - **Resumable and clean-failing.** When something blocks it, the skill stops and says what and why, plus the exact call that resumes — it never mashes buttons.
 - **The model plays the battles.** An encounter (wild or trainer) ends `go_to` / `grind` / the quest tools and hands control to the model; there is no fight auto-play.
-- **Tools fit the screen.** `tools_for(context)` offers about 1.2k tokens of schema in battle and 3.9k on the overworld, and everything in ambiguous contexts.
+- **Tools fit the screen.** `tools_for(context)` offers 11 tools (about 1.3k tokens of schema) in battle and 37 (about 5k) on the overworld, and all 43 in ambiguous contexts.
 
 The full list, generated from `agent/tools.py`, is in [tools.md](tools.md).
+
+## What the harness does on its own
+
+A few things happen without a tool call, because there is no decision in them or a wrong press would cost a run: a post-battle evolution scene is run to its end (A, never B), a stuck dialog or transition is tapped through (bounded), the League ending is played out, the Battle Style option is written, an owned Exp. Share moves to the lowest-level Pokémon, B is held once the player has the Running Shoes, and travel skills use Fly, Teleport, Dig, an Escape Rope or a Repel where that saves the walk. Everything else — every move in a fight, what to catch, where to go — is the model's call.
 
 ## Run modes
 
@@ -84,7 +89,7 @@ These are intentional; do not cross them.
 
 ## What the agent writes to memory
 
-The agent treats game RAM as read-only for observation: it does not touch save data, badges, stats, experience, RNG or battle outcomes. The only sanctioned writes are **menu cursor positions** (the FIGHT move cursor, the battle action cursor, the bag and party list cursors), which skills set to a target before pressing A — exactly equivalent to navigating a menu with the D-pad, but deterministic. It also writes the in-game *Battle Style* option each step (`BATTLE_STYLE`, default `shift`, which makes the game offer a free switch after a trainer's Pokémon faints). The ROM itself is never modified.
+The agent treats game RAM as read-only for observation: it does not touch save data, badges, stats, experience, RNG or battle outcomes. The only sanctioned writes are the **battle menu cursors** (the FIGHT move cursor and the action menu cursor, which also drives the Safari menu), which skills set to a target before pressing A — equivalent to navigating the menu with the D-pad, but deterministic; the **item-list pointer of a Mart menu**, cleared before opening one so a stale list cannot be read as open; and the in-game *Battle Style* option (`BATTLE_STYLE`, default `shift`, which makes the game offer a free switch after a trainer's Pokémon faints). `game/write_guard.py` is that list in code: any other write raises `WriteNotAllowed` (live tests opt out to stage scenes). The ROM itself is never modified.
 
 ## Observability
 
