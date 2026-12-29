@@ -5,7 +5,7 @@ Agent Indigo is a loop of **observe → decide → act**, with a strict split of
 ```text
  LeafGreen ROM
       │
- libmgba (Homebrew) ──cffi──► game/_mgba_native      in-process, headless, ~50× real time
+ libmgba 0.11+ (brew) ──cffi──► game/_mgba_native      in-process, headless, ~50× real time
       │                       game/mgba_core.py       NativeMGBAClient: read8/16/32, readrange, buttons, frames, states
       │
  game/memory_reader.py        decodes WRAM: party (XOR-decrypted), badges, map, position, battle structs, context

@@ -26,6 +26,9 @@ class FakeLib:
         self.attached = 0
         self.destroyed += 1
 
+    def link_unplug(self):
+        pass
+
     def link_align(self, lead):
         return 0
 
@@ -234,6 +237,25 @@ def test_the_games_error_screen_stops_the_link_at_once(world, monkeypatch, tmp_p
     with pytest.raises(link.LinkError, match="communication error"):
         link._sit_through_trade(pair)
     assert len(pair.history) == steps + 1
+    pair.close()
+
+
+def test_the_cable_is_out_while_states_load(world, monkeypatch):
+    """libmgba 0.11: a state load clears the core's timers, the cable's among them. Loaded with the cable in, the link deadlocks."""
+    lib, link = world
+    calls = []
+    pair = link.TwoCoreLink(clients=[FakeClient(), FakeClient()])
+    monkeypatch.setattr(lib, "link_unplug", lambda: calls.append("unplug"))
+    monkeypatch.setattr(lib, "link_align", lambda lead: calls.append("plug") or 0)
+    for c in pair.clients:
+        monkeypatch.setattr(c, "load_state_file", lambda path: calls.append("load") or True)
+    pair.load_states("a.ss1")
+    assert calls == ["unplug", "load", "load", "plug"]
+    calls.clear()
+    monkeypatch.setattr(pair.clients[0], "load_state_file", lambda path: False)
+    with pytest.raises(link.LinkError, match="could not load"):
+        pair.load_states("a.ss1")
+    assert calls == ["unplug", "plug"]                                            # a failed load still puts it back
     pair.close()
 
 

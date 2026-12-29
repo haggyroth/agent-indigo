@@ -75,12 +75,15 @@ jobs:
           python-version: "3.12"
           cache: pip
       - name: Install libmgba
-        # NOTE (#446): Homebrew's mgba bottle (0.10.5_2) was built against ffmpeg 8 (libavcodec.62) while the runner installs ffmpeg 9.1; the next step links the missing ffmpeg paths to the
-        # installed copies so libmgba loads and the binding tests below really run (only the ROM tests skip).
-        run: brew install mgba
+        # The bindings need libmgba 0.11 or newer. `brew update` first: a runner image's formula index can be older than that, and would install 0.10.
+        run: |
+          brew update
+          brew install mgba
+          brew list --versions mgba
       - name: Link libmgba's ffmpeg dependencies to the installed ffmpeg (#446)
-        # The bottle was linked against an older ffmpeg major than the runner's: every libav*/libsw* path it names that does not exist gets a symlink to the installed copy of the same library, so the
-        # dylib loads (libmgba only touches ffmpeg to record video, which the binding never does). Prints what it saw, so a future mismatch is diagnosable from the log.
+        # A bottle can be linked against an older ffmpeg major than the runner's (the 0.10.5_2 one was): every libav*/libsw* path it names that does not exist gets a symlink to the installed copy of
+        # the same library, so the dylib loads (nothing to do when they match; libmgba only touches
+        # ffmpeg to record video, which the binding never does). Prints what it saw, so a future mismatch is diagnosable from the log.
         run: |
           LIB="$(brew --prefix)/lib/libmgba.dylib"
           echo "--- libmgba's ffmpeg dependencies"; otool -L "$LIB" | grep -E "lib(av|sw)" || true
@@ -103,7 +106,8 @@ jobs:
         run: MGBA_PREFIX="$(brew --prefix)" python -m game._mgba_link_build
       - name: The compiled extensions must import (a silent skip hid a broken import for weeks, #446)
         run: python -c "import game._mgba_native, game._mgba_link; print('both compiled extensions import')"
-      - name: Pytest (binding symbol checks; ROM tests skip)
+      - name: Pytest (binding symbol and struct-layout checks; ROM tests skip)
         # ROM is copyrighted and never present in CI, so load/framebuffer tests
-        # skip; the symbol test confirms the binding compiled and imports.
+        # skip; the symbol test confirms the binding compiled and imports, and the
+        # layout test calls through libmgba's function pointers.
         run: python -m pytest tests/test_binding.py -v -rs

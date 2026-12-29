@@ -70,7 +70,7 @@ That makes runs fast (~50× real time, headless), reproducible (deterministic fr
 
 ## Quickstart
 
-You need Python 3.11+, a C compiler, [libmgba](https://mgba.io/), a tool-calling LLM endpoint, and **your own legally obtained** Pokémon LeafGreen (US, v1.0) ROM — the repository contains none.
+You need Python 3.11+, a C compiler, [libmgba](https://mgba.io/) 0.11 or newer, a tool-calling LLM endpoint, and **your own legally obtained** Pokémon LeafGreen (US, v1.0) ROM — the repository contains none.
 
 ```sh
 git clone https://github.com/haggyroth/agent-indigo.git
@@ -79,7 +79,7 @@ cd agent-indigo
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-brew install mgba                  # or your distro's libmgba package
+brew install mgba                  # libmgba 0.11 or newer (0.10, which many Linux distros ship, does not compile)
 python -m game._mgba_build         # compiles the cffi binding
 
 cp .env.example .env               # set ROM_PATH and MODEL_NAME (and LLM_BASE_URL / LLM_API_KEY for a cloud model)

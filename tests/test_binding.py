@@ -1,6 +1,6 @@
 """Native libmgba binding checks — gated on availability.
 
-The compiled binding requires `brew install mgba` + `python -m game._mgba_build`;
+The compiled binding requires `brew install mgba` (0.11+) + `python -m game._mgba_build`;
 loading a core additionally requires a real ROM at ROM_PATH (copyrighted, never
 in CI). Each test skips cleanly when its prerequisite is absent, so this file is
 safe to run everywhere while still exercising the binding where possible.
@@ -27,6 +27,13 @@ def test_binding_exposes_expected_symbols():
                  "pycore_run_frame", "pycore_screenshot", "pycore_video_ptr",
                  "pycore_load_save", "pycore_reset"):
         assert hasattr(lib, name), f"missing binding symbol {name}"
+
+
+@binding
+def test_struct_layout_matches_libmgba():
+    """Runs without a ROM, so CI has it: compiling and importing say nothing about whether `struct mCore` is laid out as the installed libmgba lays it out."""
+    from game._mgba_native import lib
+    assert lib.pycore_abi_ok() == 1
 
 
 @binding
@@ -92,5 +99,5 @@ def test_the_link_module_exports_the_lockstep_host_functions():
         from game import _mgba_link as mod
     except Exception as e:                                   # not built, or libmgba's own dependencies (ffmpeg) do not load on this machine
         pytest.skip(f"link module unavailable: {e}")
-    for name in ("link_create", "link_attach", "link_align", "link_run", "link_frame_counter", "link_restore_state", "link_destroy"):
+    for name in ("link_create", "link_attach", "link_unplug", "link_align", "link_run", "link_frame_counter", "link_restore_state", "link_destroy"):
         assert hasattr(mod.lib, name), name
