@@ -36,6 +36,13 @@ def open_hidden(map_key, flag_set) -> list[tuple]:
     return [(f, x, y, item, under) for f, x, y, item, under, _renewable in HIDDEN.get(tuple(map_key), []) if not flag_set(f)]
 
 
+def open_items(map_key, flag_set) -> list[tuple[int, int, int]]:
+    """(flag, x, y) of the item balls still lying on this map, on screen or not: an item ball's flag is set once it is taken. A map in no named area has none on record."""
+    key = tuple(map_key)
+    area = MAP_AREA.get(key)
+    return [(f, x, y) for f, m, x, y in AREAS[area]["item_pos"] if tuple(m) == key and not flag_set(f)] if area else []
+
+
 def area_hidden(area: str) -> list[tuple]:
     """(flag, map, x, y) of the area's one-time hidden items, taken or not."""
     wanted = set(AREAS[area]["hidden"])

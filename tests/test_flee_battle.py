@@ -182,6 +182,7 @@ def test_flee_mode_falls_back_to_fighting_when_the_escape_fails():
     def fight():
         fought.append(1)
         c.reader.ctx = GameContext.OVERWORLD
+        c.reader.outcome = Addr.B_OUTCOME_WON       # the game's own word that the battle ended
     c._auto_fight = fight
     assert c._handle_travel_battle("Pokemon Center", mode="flee") is None and fought == [1]
     c2 = _wild_client()

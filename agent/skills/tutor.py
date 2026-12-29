@@ -9,6 +9,7 @@ import re
 from game.constants import Addr
 from game.state import GameContext
 from knowledge.tutors import LEARNSETS, TUTORS
+from knowledge.vr_data import FLOORS as VR_FLOORS
 
 _MIMIC_DOLL = 80                              # ITEM_POKE_DOLL (the Copycat only teaches Mimic for one)
 
@@ -66,15 +67,33 @@ class TutorMixin:
         def there() -> bool:
             here = tuple(self.reader.read_current_map())
             return here == tuple(tmap) and (part is None or node_for(*here, *self.reader.read_player_pos()) == part)
-        for _ in range(8):
+        spot, arrived, still = ("tutor", 0, tuple(tmap), nx, ny), False, 0
+        for _ in range(12):
+            # Inside Victory Road the ordinary walker cannot cross the boulder puzzles: the planner the sweep uses pushes the way to the tile beside them.
+            if tuple(tmap) in VR_FLOORS and tuple(self.reader.read_current_map()) in VR_FLOORS:
+                status, _target, note = self._route_victory([spot], spot, call)
+                if status == "there":
+                    arrived = True
+                    break
+                if status == "battle":
+                    return self._quest_battle(call, "Victory Road")
+                if status in ("no", "wait"):
+                    return f"Can't reach {who} ({place}): {note}"
+                continue
             if there():
                 break
+            before = (tuple(self.reader.read_current_map()), tuple(self.reader.read_player_pos()))
             out = self._go_to(dest, mode="yield", resume_call=call)
-            if self.reader.detect_context() == GameContext.IN_BATTLE:
+            if self._battle_is_on():
                 return out
-            if not there() and any(s in out for s in ("Can't get to", "No route", "Blocked", "gated", "no walking route")):
+            if there():
+                break
+            # Two trips that did not move the player say the same thing again: hand the reason over instead of "call again" (a run called tutor() four times on Victory Road).
+            still = still + 1 if (tuple(self.reader.read_current_map()), tuple(self.reader.read_player_pos())) == before else 0
+            in_cave = tuple(tmap) in VR_FLOORS and tuple(self.reader.read_current_map()) in VR_FLOORS      # the trip got into the cave: the planner takes it from here
+            if not in_cave and (still >= 2 or any(s in out for s in ("Can't get to", "No route", "Blocked", "gated", "no walking route"))):
                 return f"Can't reach {who} ({place}): {out}"
-        if not there():
+        if not arrived and not there():
             return f"Didn't reach {who} ({place}) yet — call {call} again to continue."
         if not self._approach_adjacent(nx, ny):
             spot = self._clerk_spot((nx, ny))                  # behind a counter (the Counter tutor on Celadon's 3F): stand across it and face them

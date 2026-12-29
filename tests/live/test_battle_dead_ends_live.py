@@ -16,7 +16,6 @@ def _to_the_free_switch(live, monkeypatch) -> None:
     """Surge's gym at the 'Will you change POKéMON?' box: his Pokémon has fainted and another is coming."""
     live.load("vermilion_gym_surge")
     apply_battle_style(live.m, "shift")
-    monkeypatch.setattr(live.c, "_shift_to_trainee", lambda: "")          # leave the box to the model (no automatic switch)
     for _ in range(40):
         live.heal_hp()
         if live.r.detect_context() != GameContext.IN_BATTLE:

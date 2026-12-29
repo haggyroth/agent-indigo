@@ -85,7 +85,9 @@ def compute_shopping_list(bag: dict[int, int], badges: int, money: int,
     lines = []
     total = 0
     fully_affordable = True
-    for rule in BUY_POLICY:
+    # From LATE_BADGES the heals and Revives come before the balls (compute_stock_plan's rule): the League sells none inside it.
+    rules = sorted(BUY_POLICY, key=lambda r: r.item_id in BALL_TIERS) if badges >= LATE_BADGES else BUY_POLICY
+    for rule in rules:
         if not (rule.min_badges <= badges < rule.max_badges):
             continue
         price = ITEM_PRICES.get(rule.item_id)
@@ -217,6 +219,7 @@ LATE_PAR = {19: 1, 20: 3, 21: 12, 24: 5, 23: 3}    # base par from LATE_BADGES b
 LATE_STOCK_PAR = {19: 10, 20: 15, 21: 40, 24: 20, 23: 12}
 LATE_HEAL_TIERS = (21, 22, 13)        # Hyper Potion heals 200 for ¥1200: a full heal for a L50-60 team, 2× the HP per yen of a Max Potion (¥2500) — so it wins whenever the mart sells it
 LATE_NO_HYPER_TIERS = (20, 19)        # a mart with no Hyper Potion (the Plateau's): Max Potion (¥2500) before Full Restore (¥3000 for the same HP; Full Heals cure status for ¥600)
+LEAGUE_BALL_FLOOR = 5                # balls bought after the League's base par of heals and before the extra stock
 LATE_SHARE = {"ball": 0.1, "heal": 0.5, "revive": 0.45}   # the League is next: Balls matter less than the Revives and heals no mart will sell inside it
 HYPER, HYPER_DETOUR_YEN = 21, 2400   # two Hyper Potions (one Max Potion is ¥2,500 at the Plateau's clerk): the money from which shop() goes to a mart that sells them instead of buying Max Potions at one that does not
 UPGRADE_HALF_PARS = 0.5              # a better tier is chosen once its budget covers this share of its par
@@ -225,7 +228,7 @@ STOCK_UP_SHARE = 0.85                # …and it spends this share of the spare 
 # How the stock-up money is split between the families that are on the list (renormalised over the ones present; what a family cannot spend — its ceiling is reached, its item is not sold — rolls
 # over to the others, heals first). The League's version leans on Revives and Hyper Potions, the things no mart sells inside it.
 STOCK_SHARE = {"ball": 0.25, "heal": 0.45, "revive": 0.12, "full_heal": 0.12, "cure": 0.06}
-LATE_STOCK_SHARE = {"ball": 0.05, "heal": 0.5, "revive": 0.3, "full_heal": 0.15}
+LATE_STOCK_SHARE = {"heal": 0.5, "revive": 0.3, "full_heal": 0.15}       # no balls until the League is beaten (CHAMPION_BALL_STOCK_SHARE after)
 
 
 def hyper_marts() -> list[tuple[int, int]]:
@@ -284,13 +287,14 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
     sold = set(sold)
     budget = max(0, money - reserve)
     late = badges >= LATE_BADGES
+    league = late and not champion            # the Elite Four is still ahead: what it cannot be restocked with is bought first, balls from what is left
     par = {**BASE_PAR, **(LATE_PAR if late else {})}
     stock_par = {**STOCK_PAR, **(LATE_STOCK_PAR if late else {})}
     share = {**FAMILY_SHARE, **(LATE_SHARE if late else {})}
     heal_tiers = (LATE_HEAL_TIERS if HYPER in sold else LATE_NO_HYPER_TIERS) if late else HEAL_TIERS
     ball = best_tier(BALL_TIERS, sold, budget * share["ball"])
     hunting = legends and late and ULTRA_BALL in sold and bag.get(ULTRA_BALL, 0) < LEGEND_BALLS
-    if hunting:                                             # a legendary is still uncaught: Ultra Balls first, and enough of them
+    if hunting:                                             # a legendary is still uncaught: Ultra Balls, and enough of them
         ball = ULTRA_BALL
         par[ULTRA_BALL] = LEGEND_BALLS
         stock_par[ULTRA_BALL] = max(stock_par.get(ULTRA_BALL, 0), LEGEND_BALLS)
@@ -316,6 +320,8 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
         wants += [(c, "cure") for c in CURES if c in sold]
     if badges >= 4 and not late and REVIVE in sold:
         wants.append((REVIVE, "revive"))
+    if league:
+        wants.sort(key=lambda w: w[1] == "ball")
     spent = 0
     got: dict[int, int] = {}                                 # item id -> quantity planned (the base pass and the stock-up pass add to one line)
 
@@ -343,12 +349,21 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
             spent += qty * price
 
     base_spent: dict[str, int] = {}
-    for item_id, fam in wants:
+
+    def base_pass(item_id: int, fam: str) -> None:
         before = spent
         buy(item_id, par[item_id], spent + max(0, int(budget * share[fam]) - base_spent.get(fam, 0)))
         base_spent[fam] = base_spent.get(fam, 0) + spent - before
-    spare = budget - spent
+
+    for item_id, fam in wants:
+        if not (league and fam == "ball"):
+            base_pass(item_id, fam)
     keeps_for_heals = late and not any(f in ("heal", "revive", "full_heal") for _i, f in wants)       # a late mart with nothing that heals: balls are not what the money is for
+    if league and ball and not keeps_for_heals:              # the League's par is in: a handful of balls for what turns up on the way, before any extra stock
+        before = spent
+        buy(ball, LEAGUE_BALL_FLOOR, budget)
+        base_spent["ball"] = spent - before
+    spare = budget - spent
     if spare >= STOCK_UP_FLOOR and not keeps_for_heals:
         pool = int(spare * STOCK_UP_SHARE)
         weights = LATE_STOCK_SHARE if late else STOCK_SHARE
@@ -374,6 +389,8 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
         for item_id, _fam in sorted(fams, key=lambda w: w[1] != "heal"):      # … then whatever it could not use goes on, heals first
             if left > 0:
                 left -= stock_up(item_id, left)
+    if league and ball:                                      # the rest of the balls come from what the extra heals and Revives did not take
+        base_pass(ball, "ball")
     if badges >= ULTRA_BADGES and MAX_REPEL in sold:
         price = PRICES[MAX_REPEL]
         qty = int(min(REPEL_PAR - bag.get(MAX_REPEL, 0), (budget - spent) * REPEL_SHARE // price))

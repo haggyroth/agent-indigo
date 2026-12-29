@@ -134,7 +134,7 @@ class VictoryMixin:
         return self._get_victory_road(auto_trainers, back=True, call=resume)
 
     def _get_victory_road(self, auto_trainers: bool = False, back: bool = False, call: str = "quest('victory_road')"):
-        if not back and self.reader.read_flag(FLAG_INDIGO) and self._plateau_side():
+        if not back and self.reader.read_flag(FLAG_INDIGO) and self._plateau_side() and tuple(self.reader.read_current_map()) != ROUTE_23:
             return "You've reached Indigo Plateau — heal and save at the Pokémon Center, then the Elite Four's door (north)."
         if self.reader.detect_context() == GameContext.IN_BATTLE:
             return "You're in a battle — finish it first."
@@ -188,6 +188,10 @@ class VictoryMixin:
                 self._vr_warp(pos, tile, button, here)
         if back:
             return f"Made progress on the way out of Victory Road — call {call} again to continue (it resumes)."
+        self._advance_to_control(tries=30)                     # the cave's door is still fading in: the screen reads as a menu until the map has loaded
+        if tuple(self.reader.read_current_map()) == ROUTE_23 and self._plateau_side():          # out of the cave is not at the Plateau: walk the rest
+            if (msg := self._hideout_travel("Indigo Plateau", INDIGO_PLATEAU, call, auto_trainers)):
+                return msg
         if tuple(self.reader.read_current_map()) == INDIGO_PLATEAU or self._plateau_side():      # the Plateau flag alone is set by any earlier visit: it says nothing about where the player is now
             return "Reached Indigo Plateau. Heal and save at its Pokémon Center, stock up, then the Elite Four's door (north)."
         return f"Made progress on the way to Indigo Plateau — call {call} again to continue (it resumes)."

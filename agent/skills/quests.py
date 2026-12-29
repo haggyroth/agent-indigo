@@ -55,10 +55,11 @@ class QuestMixin:
         """A walk or trip inside a quest was interrupted by a battle: hand it to the model (like go_to does) and
         say which tool resumes the quest. None when no battle is up."""
         from game.constants import Addr
-        if self.reader.detect_context() != GameContext.IN_BATTLE:
+        if not self._battle_is_on():
             return None
         trainer = bool(self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER)
-        return self._yield_encounter(label, trainer, None, call)
+        fainted = " Your Pokémon fainted: switch_pokemon('<name or slot>') comes first." if self._forced_replacement() else ""
+        return self._yield_encounter(label, trainer, None, call) + fainted
 
     def _driver_done(self) -> dict:
         """{beat key: bool} for the beats whose script has a stricter notion of done than the game's flag (Cut TAUGHT, Surf TAUGHT, out of
@@ -405,17 +406,20 @@ class QuestMixin:
         if self.reader.read_money() < SAFARI_FEE:
             return f"The Safari Zone costs ¥{SAFARI_FEE} and you have ¥{self.reader.read_money()}."
         if tuple(self.reader.read_current_map()) != SAFARI_ENTRANCE:
+            still = 0
             for _ in range(10):
+                before = (tuple(self.reader.read_current_map()), tuple(self.reader.read_player_pos()))
                 out = self._go_to("Safari Zone Entrance", mode="yield", auto_trainers=auto_trainers, resume_call=call)
                 if tuple(self.reader.read_current_map()) == SAFARI_ENTRANCE:
                     break
-                if self.reader.detect_context() == GameContext.IN_BATTLE:
+                if self._battle_is_on():
                     return out
                 if "heal()" in out or "Lost a trainer" in out:
                     if not self._heal().startswith(("Healed", "Party is already")):
                         return f"Couldn't heal on the way to the Safari Zone — heal(), then {call} again."
                     continue
-                if "Can't get to" in out or "No route" in out or "gated" in out:
+                still = still + 1 if (tuple(self.reader.read_current_map()), tuple(self.reader.read_player_pos())) == before else 0
+                if still >= 2 or "Can't get to" in out or "No route" in out or "gated" in out:
                     return f"Can't reach the Safari Zone: {out}"
             if tuple(self.reader.read_current_map()) != SAFARI_ENTRANCE:
                 return f"Didn't reach the Safari Zone entrance yet — call {call} again to continue (it resumes)."
@@ -680,7 +684,7 @@ class QuestMixin:
                                   resume_call="quest('cut')")
                 if self.reader.read_current_map() == CAPTAIN_OFFICE:
                     break
-                if self.reader.detect_context() == GameContext.IN_BATTLE:
+                if self._battle_is_on():
                     return out
                 if "heal()" in out or "Lost a trainer" in out:
                     heal = self._heal()

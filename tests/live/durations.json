@@ -96,7 +96,7 @@
 "tests/live/test_live_regressions.py::test_safari_ball_throws_consume_balls_and_a_catch_is_handled_end_to_end": 4.7,
 "tests/live/test_live_regressions.py::test_safari_battle_menu_ball_bait_rock_run": 2.6,
 "tests/live/test_live_regressions.py::test_save_game_writes_a_real_save_and_records_it": 0.7,
-"tests/live/test_live_regressions.py::test_shift_style_hands_the_free_switch_to_a_lagging_teammate_after_a_trainer_mon_faints": 4.6,
+"tests/live/test_live_regressions.py::test_shift_style_offers_the_free_switch_with_a_lagging_teammate_after_a_trainer_mon_faints": 4.6,
 "tests/live/test_live_regressions.py::test_shop_before_the_league_flies_to_a_mart_that_sells_hyper_potions": 1.7,
 "tests/live/test_live_regressions.py::test_shop_item_buys_a_tm_at_the_celadon_dept_store": 1.6,
 "tests/live/test_live_regressions.py::test_shop_item_buys_an_evolution_stone_on_the_dept_store_4f": 1.5,
