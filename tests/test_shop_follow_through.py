@@ -15,7 +15,7 @@ def _shop_client(money, bag, buys):
     """A client standing in Saffron's mart; `buys` is what each _buy_one_item call comes back with, in order."""
     c = AgentClient.__new__(AgentClient)
     state = {"money": money, "calls": []}
-    c.reader = SimpleNamespace(read_money=lambda: state["money"], read_bag=lambda: dict(bag), read_current_map=lambda: SAFFRON, read_flag=lambda f: True)
+    c.reader = SimpleNamespace(read_money=lambda: state["money"], read_bag=lambda: dict(bag), read_current_map=lambda: SAFFRON, read_flag=lambda f: True, read_party=lambda: [])
     c.ltm = SimpleNamespace(data={"badges_earned": 8})
     c._viridian_mart_closed = lambda: ""
     c._hyper_mart = lambda: None

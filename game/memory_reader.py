@@ -1144,6 +1144,17 @@ class LeafGreenReader:
         self._last_pos = (self.client.read16(ptr), self.client.read16(ptr + 2))
         return self._last_pos
 
+    def read_warp_slot(self, offset: int) -> tuple[tuple[int, int], tuple[int, int]] | None:
+        """((bank, id), (x, y)) of a saved warp in SaveBlock1 (Addr.ESCAPE_WARP_OFFSET / LAST_HEAL_WARP_OFFSET), or None when it is not set or not readable."""
+        ptr = self.client.read32(Addr.PLAYER_PTR)
+        if not self._valid_ewram_ptr(ptr):
+            return None
+        mp = (self.client.read8(ptr + offset), self.client.read8(ptr + offset + 1))
+        x, y = self.client.read16(ptr + offset + 4), self.client.read16(ptr + offset + 6)
+        if mp == (0, 0) or x > 0x7FFF or y > 0x7FFF:          # zeroed, or the -1 "no position" values
+            return None
+        return mp, (x, y)
+
     def read_current_map(self) -> tuple[int, int]:
         """Current (map_bank, map_id) from the live DMA map block.
 

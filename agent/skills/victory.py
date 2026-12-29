@@ -5,6 +5,7 @@ floors are solved by knowledge.vr_route (decomp data via tools/gen_victory_road.
 (2,19) opens the way, six pushes) → 3F → round to 2F's middle → 3F's side room → 2F's east exit at (48,12). The driver executes the plan's FIRST
 action (walk to a warp tile / push one boulder), re-reads the boulders and plans again. The exit lands on Route 23's north half; go_to finishes the
 walk to Indigo Plateau (FLAG_VISITED_INDIGO_PLATEAU 0x899). Needs all 8 badges and a Pokémon that knows Strength."""
+from agent.skills.base import log_once
 from game.constants import Addr
 from game.state import GameContext
 from knowledge import boulder_puzzle as bp
@@ -128,12 +129,33 @@ class VictoryMixin:
             self.mgba.hold(button, 20)
             self.mgba.tick(72)
 
-    def _vr_back(self, resume: str, auto_trainers: bool = False):
+    def _vr_back(self, resume: str, auto_trainers: bool = False, mode: str = "yield"):
         """Walk OUT of the cave to Route 23's south half by the reverse puzzle (vr_route.plan_back) — the way home from the Plateau without Fly. None once outside; else the message to hand back
         (a battle for the model, or why it stopped). `resume` is the call that continues it."""
-        return self._get_victory_road(auto_trainers, back=True, call=resume)
+        return self._get_victory_road(auto_trainers, back=True, call=resume, mode=mode)
 
-    def _get_victory_road(self, auto_trainers: bool = False, back: bool = False, call: str = "quest('victory_road')"):
+    def _repel_in_cave(self, here, mode: str) -> bool:
+        """Keep a Repel running through the cave when one is worth it (knowledge.repel.travel_item): every wild Pokémon met here is a model decision, or a flight on a heal trip. Not while grinding.
+        False when using one failed, so the walk does not open the Bag again at every step."""
+        from knowledge.repel import VAR_REPEL_STEP_COUNT, TRAVEL_MIN_TILES, travel_item
+        from knowledge.shopping import ITEM_NAMES
+        try:
+            if self.nuzlocke or self._grind_run or self.reader.read_var(VAR_REPEL_STEP_COUNT):
+                return True
+            party = self.reader.read_party()
+            lead = next((p for p in party if p.current_hp > 0), None)
+            if lead is None:
+                return True
+            uncaught = (lambda sid: self.reader.read_dex_owned(sid) is False) if mode != "flee" and self._completion_run() else None
+            iid = travel_item([here], TRAVEL_MIN_TILES, lead.level, 0, self.reader.read_bag(), len(party), uncaught)
+            return iid is None or self._field_use_item(ITEM_NAMES[iid]).startswith("Used")
+        except Exception:
+            log_once("victory._repel_in_cave", "victory._repel_in_cave: tolerated failure (walking without a Repel)")
+            return False
+
+    def _get_victory_road(self, auto_trainers: bool = False, back: bool = False, call: str = "quest('victory_road')", mode: str = "yield", to_route23: bool = False):
+        """Walk the cave (the puzzle forward, or in reverse with `back`). `mode` is the trip's (go_to's TRAVEL_MODES): a heal trip flees the wild Pokémon here as it does everywhere else — it used to
+        stop at each one, ten heal() and ten flee_battle() calls in a row. `to_route23`: the trip is for Route 23's north half itself, so stop once outside instead of walking on to the Plateau."""
         if not back and self.reader.read_flag(FLAG_INDIGO) and self._plateau_side() and tuple(self.reader.read_current_map()) != ROUTE_23:
             return "You've reached Indigo Plateau — heal and save at the Pokémon Center, then the Elite Four's door (north)."
         if self.reader.detect_context() == GameContext.IN_BATTLE:
@@ -142,10 +164,13 @@ class VictoryMixin:
             return "Route 23's guards want all eight badges before Victory Road."
         if not self._knows_move(STRENGTH_MOVE):
             return "Victory Road's boulders need a Pokémon that knows Strength: quest('strength')."
-        stuck, last, resets, budget, spins = 0, None, 0, 160, 0
+        stuck, last, resets, budget, spins, repel_ok = 0, None, 0, 160, 0, True
         while budget > 0 and (spins := spins + 1) <= 600:
             fighting = self.reader.detect_context() == GameContext.IN_BATTLE
-            if (b := self._hideout_fight(call, "Victory Road", auto_trainers)):
+            if fighting and mode == "flee":
+                if (b := self._handle_travel_battle("Victory Road", mode, auto_trainers, call, call)):
+                    return b
+            elif (b := self._hideout_fight(call, "Victory Road", auto_trainers)):
                 return b
             budget -= 0 if fighting else 1            # a wild fight played on autopilot is not a puzzle step: a cave this thick with encounters used to run the budget dry mid-puzzle
             if not back and self.reader.read_flag(FLAG_INDIGO) and self._plateau_side():
@@ -154,6 +179,8 @@ class VictoryMixin:
                 self._advance_to_control(tries=30)
             here = tuple(self.reader.read_current_map())
             pos = tuple(self.reader.read_player_pos())
+            if to_route23 and here == ROUTE_23 and map_graph.region_at(here, *pos) == "0":
+                return None
             if not back and here == INDIGO_PLATEAU:
                 break
             if here not in FLOORS:
@@ -161,9 +188,11 @@ class VictoryMixin:
                     return None                       # out of the cave
                 north = here == ROUTE_23 and map_graph.region_at(here, *pos) == "0"
                 dest, target = ("Indigo Plateau", INDIGO_PLATEAU) if north else ("Victory Road 1F", vr_route.VR_1F)
-                if (msg := self._hideout_travel(dest, target, call, auto_trainers)):
+                if (msg := self._hideout_travel(dest, target, call, auto_trainers, mode=mode)):
                     return msg
                 continue
+            if repel_ok and self.reader.detect_context() == GameContext.OVERWORLD:
+                repel_ok = self._repel_in_cave(here, mode)
             boulders, pressed = self._vr_boulders(here), self._vr_pressed(here)
             all_pressed = {fl: self._vr_pressed(fl) for fl in FLOORS}
             act = (vr_route.plan_back(here, pos, boulders, pressed, all_pressed) if back

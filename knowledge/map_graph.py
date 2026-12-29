@@ -50,6 +50,7 @@ SPLIT_MAPS: frozenset = frozenset(REGION_GRIDS)
 # is reachable only from the sandbar below the island: the way across is the Seafoam cave (island door (60,8) -> 1F -> B1F -> B2F -> B1F -> 1F -> sandbar door (72,14)). The generated
 # region grids cover land only, so the two seas are hand data: nodes (3,38,'E') and (3,38,'W') (see _patch_route_20).
 ROUTE_20 = (3, 38)
+ROUTE_23 = (3, 42)            # region '0' is its north end, past Victory Road; '1' the south road up from Route 22
 # Six Island's Green Path: the sea west of x=36 (read from the decomp's map.bin) reaches only the western shore and Outcast Island; the eastern half is behind the Pattern Bush.
 GREEN_PATH, OUTCAST_ISLAND, GREEN_PATH_WEST_WATER = (3, 59), (3, 58), 36
 

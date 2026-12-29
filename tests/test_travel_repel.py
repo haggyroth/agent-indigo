@@ -32,7 +32,7 @@ def test_no_repel_for_a_short_walk_a_running_repel_or_a_small_team():
 
 def test_no_repel_where_it_would_keep_nothing_off():
     assert pick(maps=(TOWN,)) is None
-    assert pick(maps=(VICTORY_ROAD,), lead=40) is None
+    assert pick(maps=(VICTORY_ROAD,), lead=34) is None                 # most of Victory Road (average L38) is above such a lead
 
 
 def test_a_completionist_keeps_the_grass_open_while_something_on_the_way_is_uncaught():

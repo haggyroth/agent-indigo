@@ -13,6 +13,7 @@ OUTDOOR_BANK = 3                # towns and routes
 CHASES = 8                     # tries at catching a trainer that moves (Route 20's swimmers keep drifting): each is a fresh look at where it stands now
 TALK_RETRIES = 3               # a talk's A can be dropped while the player is still settling from the walk: face and press again this many times before calling it a non-fighter
 TALK_PRESSES = 30              # A presses a trainer's challenge may take to reach the battle (it needs 11+; the default of 10 stopped one short)
+SWEEP_MISSES = 3               # "couldn't reach" this often for one target, across calls: give it up (until a badge / HM / key item / story event changes)
 FAR_REGION_STEPS = 8           # a split map's other half this many routing steps away (Route 20's sealed east sea: round by Route 19) is travelled to by go_to, not by the pocket walker
 LOW_HP = 0.45                  # below this the lead is hurt: say so instead of walking into the next trainer
 
@@ -131,7 +132,9 @@ class SweepMixin(SweepRoutesMixin):
                     no_way_on.add(f)                  # not out of reach: travel there the ordinary way (Mt. Moon B2F's corner rooms need it)
                 continue
             tgt_region = None if routed else self._target_region(tuple(mp), x, y)
-            far_half = tuple(mp) == here and tgt_region is not None and self._region_steps(tuple(mp), x, y) >= FAR_REGION_STEPS
+            from knowledge.map_graph import ROUTE_23
+            far_steps = 1 if tuple(mp) == ROUTE_23 else FAR_REGION_STEPS              # Route 23's two ends are never a pocket walk apart: the way is the cave's puzzle
+            far_half = tuple(mp) == here and tgt_region is not None and self._region_steps(tuple(mp), x, y) >= far_steps
             if not routed and (tuple(mp) != here or far_half):
                 # A target on a split map (Route 20's east sea, sealed from its west corridor) is reached through ITS half: aim at the region, or travel lands in the nearer, wrong one.
                 # (A pocket a few steps away on this same map — a ladder, a Cut tree — stays with _enter_pocket below.)
@@ -157,8 +160,8 @@ class SweepMixin(SweepRoutesMixin):
                     self._sweep_goal = None
                     why = self._unreachable_why(x, y) if problem.startswith("couldn't reach") else ""
                     notes.append(problem + (why or (self._passing_why(x, y) if problem.startswith("couldn't reach") else "")))
-                    if why:
-                        out_of_reach[f] = notes[-1]           # only a KNOWN cause is remembered (see the trainer case)
+                    if why or (problem.startswith("couldn't reach") and self._missed_too_often(f)):
+                        out_of_reach[f] = notes[-1]           # only a KNOWN cause, or miss after miss, is remembered (see the trainer case)
                 elif flag(f):
                     self._sweep_goal = None
                     done.append(names)
@@ -177,7 +180,7 @@ class SweepMixin(SweepRoutesMixin):
                     self._sweep_goal = None
                     why = self._unreachable_why(x, y)
                     notes.append(f"couldn't reach the trainer at ({x},{y}){why or self._passing_why(x, y)}")
-                    if why:
+                    if why or self._missed_too_often(f):
                         out_of_reach[f] = notes[-1]           # only a KNOWN cause is remembered: a plain miss may depend on where we stood (another floor, the wrong half of a split map)
                     continue
                 if not flag(f):
@@ -186,14 +189,26 @@ class SweepMixin(SweepRoutesMixin):
                     notes.append(f"the trainer at ({x},{y}) did not start a battle")
         return self._sweep_wrap(area, done, notes, "", call)
 
+    def _missed_too_often(self, flag: int) -> bool:
+        """Count a "couldn't reach" for this target; True at SWEEP_MISSES: whatever is in the way, another walk will not change it, so it is left until a badge / HM / key item / story event does.
+        Without this a cause nothing could name was retried by every call for ever."""
+        self._sweep_misses[flag] = self._sweep_misses.get(flag, 0) + 1
+        return self._sweep_misses[flag] >= SWEEP_MISSES
+
     def _target_region(self, mp: tuple, x: int, y: int):
-        """The region tag of the tile (x, y) on map `mp` when its halves are sealed from each other by open sea (Route 20: 'E' / 'W'), else None. Pockets inside a cave or a route
+        """The region tag of the tile (x, y) on map `mp` when its halves are sealed from each other: by open sea (Route 20: 'E' / 'W') or by Victory Road (Route 23's north end). Else None. Pockets inside a cave or a route
         (Mt. Moon B2F's corner rooms, Route 15's upper path) are NOT this: they are entered from inside by _enter_pocket, and aiming go_to at their region broke Mt. Moon's sweep."""
         try:
-            from knowledge.map_graph import ROUTE_20, node_for
-            if tuple(mp) != ROUTE_20:
+            from knowledge.map_graph import ROUTE_20, ROUTE_23
+            if tuple(mp) not in (ROUTE_20, ROUTE_23):
                 return None
-            node = node_for(mp[0], mp[1], x, y)
+            node = self._pocket_node(tuple(mp), x, y)             # a buried item's tile can be solid and carry no tag: the tile beside it does
+            if tuple(mp) == ROUTE_23:
+                # Only across the cave: the south road's own parts are joined by Surf, which walking handles. A north-end item aimed at plain "Route 23" landed on the south road, then walked back into
+                # Victory Road for it — 13 round trips without ever getting there.
+                if len(node) == 3 and node[2] == "0":
+                    return "0"
+                return "1" if self._plateau_side() else None
             return node[2] if len(node) == 3 else None
         except Exception:
             return None
