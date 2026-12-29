@@ -28,13 +28,13 @@ and save live on this machine; the name is historical.)
 
 | Component | Location | Notes |
 |-----------|----------|-------|
-| libmgba **0.11+** | Homebrew (`brew install mgba`) — `/opt/homebrew/lib/libmgba.dylib` | Provides the core + headers the binding builds against. 0.10 does not compile (the SIO lockstep API was rewritten) |
+| libmgba **0.11+** | `MGBA_PREFIX` (default `/opt/homebrew`, where `brew install mgba` puts it): `lib/libmgba.dylib` + `include/` | Provides the core + headers the binding builds against. 0.10 does not compile (the SIO lockstep API was rewritten) |
 | Binding source | `game/_mgba_build.py` | cffi builder → `game/_mgba_native*.so` (gitignored) |
 | Native client | `game/mgba_core.py` (`NativeMGBAClient`) | The emulator client: reads/writes memory, steps frames, presses buttons |
 | LeafGreen ROM | `~/mgba-http/Pokemon_LeafGreen.gba` (override with `ROM_PATH`) | US v1.0, 16 MB |
-| LLM (local or cloud) | `MODEL_NAME` + `LLM_BASE_URL`/`LLM_API_KEY` in `.env` — a tool-capable model | Local: LM Studio on port 1234. Cloud: point `LLM_BASE_URL` at any OpenAI-compatible endpoint (OpenAI, OpenRouter, …). Text-only models: `USE_VISION=false`; ensure `MAX_TOKENS` fits the loaded context |
+| LLM (local or cloud) | `MODEL_NAME` + `LLM_BASE_URL`/`LLM_API_KEY` in `.env` — a tool-capable model | Local: LM Studio on port 1234 or Ollama on 11434. Cloud: point `LLM_BASE_URL` at any OpenAI-compatible endpoint (OpenAI, OpenRouter, …). Text-only models: `USE_VISION=false`; ensure `MAX_TOKENS` fits the loaded context |
 
-Build the binding once (or after upgrading libmgba):
+Build the binding once (or after upgrading libmgba); add `MGBA_PREFIX=<prefix>` when libmgba is not in `/opt/homebrew`:
 ```fish
 source .venv/bin/activate.fish        # bash/zsh: source .venv/bin/activate
 python -m game._mgba_build            # compiles game/_mgba_native*.so
@@ -77,6 +77,7 @@ Pokemon_LeafGreen.gba
    └───────────────────────────────────────────────────────┘
         │
    main.py                      build_runtime() + run_episode() decision loop; thin main()
+config.py                    every setting, parsed once from .env (docs/configuration.md)
                                 (run controls: START_FROM_SAVE, MAX_STEPS, MAX_LLM_CALLS,
                                  TOKEN_BUDGET). run_episode(goal=…) returns an EpisodeResult;
                                 the eval harness reuses it so eval and real runs never diverge.
@@ -88,7 +89,11 @@ Pokemon_LeafGreen.gba
    ├── game/tilemap_reader.py   ROM tile passability, warps, connections (navigation)
    ├── game/pathfinding.py      A* grid pathfinding + working_exits + find_path_spin (arrow-tile slides: Rocket Hideout, Silph Co.) (pure, testable)
    ├── game/viewer.py           Optional pygame window (SHOW_WINDOW)
-   ├── game/write_guard.py      The RAM write allow-list (#375): menu cursors + the battle-style option only; any other write raises WriteNotAllowed
+   ├── game/menu.py             Menu / prompt / dialogue driving
+   ├── game/options.py          Writes the in-game Battle Style option each step (BATTLE_STYLE)
+   ├── game/league_ending.py    Plays out what follows the Champion: Hall of Fame → credits → soft reset → Continue
+   ├── game/press_trace.py      What every button press of a driver did (tools/trace_presses.py)
+   ├── game/write_guard.py      The RAM write allow-list (#375): menu cursors, the Mart's list pointer (UI scratch) and the battle-style option; any other write raises WriteNotAllowed
    ├── game/boot_save.py        boot_copy(): evals/tests boot from a COPY of the file-backed battery save (#464)
    ├── game/watchdog.py         FrameWatchdog: a per-tool frame budget so a skill cannot spin forever
    ├── game/naming.py           Driver for the naming keyboard (nicknames, player / rival names)
@@ -103,7 +108,21 @@ Pokemon_LeafGreen.gba
    ├── agent/lm_studio_client.py OpenAI-compat client (local OR cloud): the tool-calling loop, history fitting, usage accounting;
    │                            AgentClient mixes in the skills below
    ├── agent/skills/*.py        The deterministic skills the tools call (nav, battle, pc, shop, quests, link partner, …): code drives the emulator, the model picks the intent
-   ├── agent/tools.py           Tool schemas + button-name normalization
+   ├── agent/tools.py           Tool schemas, tools_for(context), button-name normalization
+   ├── agent/tool_args.py       Repairs a model's tool arguments, or says exactly what is missing
+   ├── agent/tool_docs.py       Generates the tool tables in this file and docs/tools.md
+   ├── agent/observation.py     Builds the text the model reads each tick
+   ├── agent/state_tail.py      The one-line "where things stand" after a terse tool result
+   ├── agent/events.py          The event stream (terminal + run.jsonl) and end-of-run statistics
+   ├── agent/llm_retry.py       Backoff through transient endpoint failures
+   ├── agent/pricing.py         What a run cost, from token counts
+   ├── agent/usage.py           Cached-prompt-token accounting
+   ├── agent/budgets.py         Frame budget per tool (game/watchdog.py enforces it)
+   ├── agent/failure_shots.py   Saves the screen when a tool fails
+   ├── agent/story.py           Reads the game into the story chain (knowledge/story_beats.py)
+   ├── agent/ra.py              Reads the game into RetroAchievements progress (knowledge/ra_progress.py)
+   ├── agent/move_plan_io.py    Reads what knowledge/move_plan.py needs
+   ├── agent/scripted_policy.py A rule-based stand-in for the model (tools/scripted_run.py, no API calls)
    ├── agent/history.py         Message trimming + control-token stripping (dependency-light)
    ├── memory/short_term.py     Current context (in-process)
    ├── memory/long_term.py      Persistent progress → logs/progress.json
@@ -114,6 +133,8 @@ Pokemon_LeafGreen.gba
    ├── agent/nuzlocke.py        A live Nuzlocke run: knowledge/nuzlocke.py rules + memory/nuzlocke_ledger.py (never part of the journal, so no load rewinds it)
    ├── memory/journals.py       One journal per save/state (logs/journals/<save>/), checkpoint snapshots
    ├── memory/checkpoints.py    CheckpointManager: emulator states every N ticks + on badges
+   ├── memory/run_log.py        logs/runs/<ts>/run.jsonl
+   ├── memory/nuzlocke_ledger.py Areas used and deaths of a Nuzlocke run
    ├── memory/atomic.py         Crash-safe writes (temp file, fsync, rename)
    └── knowledge/
        ├── type_chart.py        Gen III type effectiveness
@@ -126,9 +147,14 @@ Pokemon_LeafGreen.gba
        ├── map_graph.py         Hand-written routing over it: region-aware graph, route_to, nearest_of_kind, and the
        │                        patches tiles can't show (Route 20, Cerulean Cave, Mt. Ember)
        ├── battle.py            Battle observation builder (best-move ranking)
+       ├── story_beats.py       The quest beats (main / side / post) and their order
+       ├── beat_readiness.py    Level and supply bars per beat, and the walls that enforce them
+       ├── escape.py            Escape Rope / Dig / Teleport, as the game treats them
        ├── catch_calc.py        Per-ball catch chance (the game's throw routine; catch_rates.py is generated, tools/gen_catch_rates.py) — shown in the battle observation
        ├── objectives.py        The completionist to-do list: areas, catches, quests, achievements, and what moving on loses (partner_stock.py: what the trade partner holds)
        └── system_prompt.py     Dynamic system prompt builder
+   ├── tools/                   gen_*.py (decomp → knowledge/ data), live_suite, make_live_fixtures, scripted_run, analyze_run,
+   │                            playthrough_report, trace_presses, prune_logs, reset_journal, ra_sync
    └── evals/                   Eval harness (python -m evals)
        ├── goals.py             Goal predicates (reach_map/badges_at_least/…) — pure
        ├── scenarios.py         Scenario registry (start state + goal + step budget)
@@ -137,7 +163,7 @@ Pokemon_LeafGreen.gba
 
 **Module boundaries — never cross these:** (enforced by `tests/test_import_boundaries.py`)
 - `game/` drives the emulator (the native binding) and does memory decoding. No LLM, no scoring logic.
-- `agent/` talks only to LM Studio. Interacts with the game only through tool execution.
+- `agent/` talks only to the model endpoint (any OpenAI-compatible server). Buttons are pressed only by skills; the observation reads memory through `game/`.
 - `memory/` reads/writes memory structures only. No network I/O.
 - `knowledge/` is pure data and string construction. Zero I/O.
 - `evals/` — `goals.py`/`scenarios.py` are pure/light (CI-testable); only `runner.py` imports the heavy agent stack (`main`).
@@ -155,8 +181,10 @@ ones:
 
 | What | Address | Notes |
 |------|---------|-------|
-| Party count / data | `0x02024284` / `0x02024288` | 6 × 100-byte structs (Gen III XOR, see docs/reference/gen3-data.md) |
-| Badges | `0x02025968` | u8 bitmask; popcount = badge count |
+| Party data | `0x02024284` | 6 × 100-byte structs (Gen III XOR, see docs/reference/gen3-data.md) |
+| Party count | `0x02024029` | u8 `gPlayerPartyCount` |
+| SaveBlock1 pointer | `0x03005008` | the block is DMA-relocated on map changes: deref on every read (badges, position, Bag, flags) |
+| Badges | `[0x03005008] + 0xFE4` | u8 bitmask; popcount = badge count. Never read a fixed address: it drifts after a warp |
 | Map bank / id | `0x02031DBC` / `0x02031DBD` | |
 | Player X/Y | deref `PLAYER_PTR` `0x03005008` +0/+2 | DMA-protected block; camera = player tile |
 | `gMain.callback2` | `0x030030F4` | live "current screen" dispatcher — the context gate |
@@ -164,7 +192,7 @@ ones:
 | Script status | `0x03000EA8` | 0 running, 1 waiting, 2 = no map script (`0x03000EB0` byte[0] is only its call depth) |
 | Field locked | `0x03000F9C` | `sLockFieldControls`: 1 while the player cannot move, whatever the reason |
 | `gBattleTypeFlags` | `0x02022B4C` | TRAINER bit `0x08`; set at battle init, read at battle start |
-| Bag key-items pocket | `gSaveBlock1(0x03005008) + 0x3B8` | 30 slots; count non-empty for the `key_item` event |
+| Bag key-items pocket | `[0x03005008] + 0x3B8` | 30 slots; count non-empty for the `key_item` event |
 | Current map (bank/id) | deref `PLAYER_PTR` `+0x04`/`+0x05` | the TRUE current map (interior-aware); the absolute `0x02031DBC/DBD` is the stale *parent outdoor* map |
 | `gEnemyParty[0]` | `0x0202402C` | opponent's active Pokémon — same 100-byte Gen III struct as gPlayerParty; fixed global. `read_enemy_lead()` |
 | `gObjectEvents` | `0x02036E38` (= OW slot 0) | NPCs on screen; 36-byte stride, `currentCoords` at +0x10/+0x12 = grid coord **+7**. walk_to routes around them |
@@ -222,7 +250,7 @@ documented in [docs/reference/gen3-data.md](docs/reference/gen3-data.md) (implem
 Navigation, battle, party, PC and menu actions are all HIGH-LEVEL SKILLS — deterministic code drives the emulator; the LLM only
 picks the intent (destination / move / item / target). Each skill self-verifies via memory and is resumable / clean-failing rather
 than mashing buttons. Encounters (wild or trainer) END `go_to` / `grind` / the quest tools so the model plays them. The model is
-only offered the tools that fit the screen (`agent.tools.tools_for`: ~1.2k tokens in battle, ~3.9k on the overworld, everything
+only offered the tools that fit the screen (`agent.tools.tools_for`: 11 tools, ~1.3k tokens of schema, in battle; 37, ~5k, on the overworld; all 43
 elsewhere). The table below is generated — `python tools/gen_tool_docs.py` — and a test keeps it current.
 
 <!-- TOOLS:START (generated by tools/gen_tool_docs.py — do not edit) -->
@@ -287,6 +315,14 @@ The opponent is identified from memory (`gEnemyParty`), so there is no
 5. `catch()` a weakened wild Pokémon to build a team (a lone mon can't sustain a dungeon/E4).
 6. Save state before every gym leader and every E4 trainer. After a loss do NOT load it: the whiteout heals the party and the Exp the loss earned is kept — train, then retry (load_state is for retrying a catch).
 
+A Nuzlocke run has no save states and ends on a blackout (`knowledge/run_modes.py` replaces that advice). Do not add auto-play for battles: the model makes the fight decisions.
+
+### What the harness does without being asked
+
+Keep this list short; everything else is a tool the model calls. It runs a post-battle evolution scene to the end (A, never B), taps A through a stuck dialog or
+transition (bounded), plays out the League ending, writes the Battle Style option, moves an owned Exp. Share to the lowest-level Pokémon, holds B once it has the
+Running Shoes, and inside travel skills uses Fly, Teleport, Dig, an Escape Rope or a Repel when that saves the walk. `heal()` flees wild battles on its way.
+
 ### Run statistics (there is no reward)
 
 The old shaped→sparse reward was a scoreboard nothing read (never shown to the model, Elite Four / Champion terms never wired), so it
@@ -300,23 +336,31 @@ heals — printed at the end of a run (`events.stats_line()`), stored in the eva
 ### Errors to Never Repeat
 
 - mGBA is a **GBA** emulator. ROM must be `.gba`. Never `.nds`.
+- Never read badges, or anything else in SaveBlock1, at a fixed address: deref the pointer each time.
+
+### Keeping the docs true
+
+`tests/test_release_facts.py` checks the README's tool, beat and test counts and Python versions; a test also checks the generated tool tables
+(`python tools/gen_tool_docs.py`). The README's screenshots are emulator frames; its charts are drawn by `python docs/assets/make_charts.py` from
+`docs/reports/hall-of-fame-comparison.md`.
 
 ### Startup Order (Every Session)
 
 **Two steps:**
 ```
-1. LM Studio: load the model named in .env (MODEL_NAME), server port 1234, tools enabled
+1. The model endpoint named in .env is up and serves MODEL_NAME with tools (LM Studio on 1234, Ollama on 11434, or a cloud URL)
 2. Terminal (fish), from the repo root: source .venv/bin/activate.fish → python main.py
 ```
 main.py loads the ROM (`ROM_PATH`) in-process. No GUI, no Lua, no HTTP.
-First time only: `python -m game._mgba_build` to compile the binding.
+First time only: `python -m game._mgba_build` to compile the binding (and `python -m game._mgba_link_build` for trades).
+A real run writes in-game saves back to `START_FROM_SAVE` (`SAVE_IN_PLACE`, default on).
 
-Run controls (env vars): `START_FROM_SAVE=<path.sav>` boots from a
+Run controls (env vars; all of them are in [docs/configuration.md](docs/configuration.md)): `START_FROM_SAVE=<path.sav>` boots from a
 battery save and drives to "Continue" (real gameplay instead of the new-game
 intro); `MAX_STEPS=<n>` bounds a run for smoke/eval; `CHECKPOINT_EVERY=<ticks>` (default 20) saves emulator states under
 `logs/runs/<ts>/checkpoints/` (each with a journal snapshot beside it); `PER_SAVE_JOURNALS=true` (default) gives every save/state its OWN journal under `logs/journals/<save>/` — `START_FROM_SAVE` / `START_FROM_STATE` select it, `RESUME` restores the one saved with that checkpoint, a journal that doesn't exist yet is derived from the cartridge (badges, starter, visited towns), and `false` = the old single global `logs/progress.json` (see `memory/journals.py`; `python -m tools.reset_journal --source <save>` resets one); `RESUME=latest` (or a `.ss1` path) continues from the last one; `RUN_MODE=hall_of_fame|completionist|nuzlocke` (Nuzlocke rules are enforced in code — `agent/nuzlocke.py`; it needs a new game or a resumed Nuzlocke run; see `docs/configuration.md`); `BATTLE_STYLE=shift|set|` (default `shift` — the free switch after a trainer's Pokémon faints; see `game/options.py`); `LLM_RETRIES=<n>` (default 8 — transient LLM failures are retried with a 2→60 s backoff before the error budget is charged; `agent/llm_retry.py`); `LEAGUE_LOSS_RULE=advise|wall|off` + `LEAGUE_LOSS_BUMP=<levels>` (default `advise`, 2 — the optional rule that raises the Elite Four's recommended levels per loss in the League: `advise` nudges once per loss and then lets the model decide, `wall` refuses until the raised levels are met, `off` keeps the base levels only; the base level shortfall is always a wall — see `knowledge/beat_readiness.py`); `LOG_LEVEL=quiet|events|debug` (default `events`) sets how much of the live
-game-event stream prints (catches, KOs, level-ups, badges, battle results, heals, every tool call; `STATUS_EVERY=<ticks>` adds
-a status line) — see `agent/events.py`; `START_NEW_GAME=true` boots to the title screen with no save (the model starts the game with `quest('new_game')`; see CHANGELOG; `STARTER` / `PLAYER_NAME` / `RIVAL_NAME` — each one left blank is the MODEL's to choose — its starter, its name, its rival's name — and each one set is yours, independently; the starter's / Lapras's nicknames are always the model's (`quest('new_game')` asks; `new_game defaults` / `nonick` are for scripts and tests)); `USE_RUNNING_SHOES=false` makes the agent always walk (by default it holds B outdoors once it owns the Running Shoes); `USE_VISION=false` runs
+game-event stream prints (catches, KOs, level-ups, badges, battle results, heals, every tool call; `STATUS_EVERY=<ticks>` sets how often
+a status line prints (default 25)) — see `agent/events.py`; `START_NEW_GAME=true` boots to the title screen with no save (the model starts the game with `quest('new_game')`; see CHANGELOG; `STARTER` / `PLAYER_NAME` / `RIVAL_NAME` — each one left blank is the MODEL's to choose — its starter, its name, its rival's name — and each one set is yours, independently; the starter's / Lapras's nicknames are always the model's (`quest('new_game')` asks; `new_game defaults` / `nonick` are for scripts and tests)); `USE_RUNNING_SHOES=false` makes the agent always walk (by default it holds B outdoors once it owns the Running Shoes); `USE_VISION=false` runs
 text-only (for text models or unstable vision). Example bounded text-only run:
 `USE_VISION=false MAX_STEPS=20 START_FROM_SAVE=~/mgba-http/Pokemon_LeafGreen.sav python main.py`
 
@@ -330,6 +374,10 @@ python -c "from game.mgba_core import NativeMGBAClient as C; m=C(); print(m.get_
 
 # Live suite (real ROM + fixtures in saves/live, never in CI): one command, preflight + summary; --post-status attests a PR via the `live-suite` commit status
 python tools/live_suite.py --changed origin/main --post-status      # see docs/live-ci.md
+
+# Unit tests (no ROM, no model) and lint
+python -m pytest
+ruff check .
 
 # Test Python imports  (fish shell)
 source .venv/bin/activate.fish

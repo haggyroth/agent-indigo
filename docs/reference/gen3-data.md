@@ -31,8 +31,7 @@ Each of the 6 party slots is 100 bytes at `PARTY_DATA + (slot * 100)`.
 | `0x58` | 2 | Max HP | **No** |
 | `0x5A`–`0x62` | 14 | Battle stats (Atk/Def/Spd/SpA/SpD) | No |
 
-**Tier 1 (no decryption needed):** Level, HP, Max HP, Status — get the agent running with just these.
-**Tier 2 (decryption):** Species ID and moves — add after Tier 1 is working.
+Level, HP, max HP and status can be read as they are; species, held item, experience and moves need the decryption below.
 
 ### XOR Decryption
 
@@ -91,7 +90,7 @@ def decode_status(word: int) -> str:
 
 | Offset | Size | Field |
 |--------|------|-------|
-| 0x00 | 2 | Species ID (National Dex) |
+| 0x00 | 2 | Species ID (the game's internal number: the same as the National Dex up to 251, different for Hoenn species) |
 | 0x02 | 2 | Held item ID |
 | 0x04 | 4 | Experience |
 | 0x08 | 1 | PP bonuses |
@@ -140,10 +139,10 @@ The agent doesn't read dialog text character-by-character. It detects **what cha
 |-----------|-------------|
 | Took damage | Party HP decreased |
 | Leveled up | Party level increased |
-| Learned move | Party moves changed (Tier 2) |
+| Learned move | Party moves changed |
 | Caught Pokémon | Party count increased |
 | Earned badge | Badge bitmask changed |
 | Battle ended | context left `IN_BATTLE` (`gMain.callback2` no longer the battle callback) |
 | Healed | All HP values restored to max |
 
-For dialog that just needs advancing (NPC text, item fanfares): press A until context changes. The **stuck detector** in `ShortTermMemory` fires when the same action repeats 5+ times with no state change, switching the agent to dialog-advance mode automatically.
+For dialog that just needs advancing (NPC text, item fanfares) the model calls `advance_dialog()`, which presses A until the text ends or a choice needs a decision. The **stuck detector** (`ShortTermMemory.stuck`) flags a position that has not changed for 4 or more steps, and the observation then warns the model.

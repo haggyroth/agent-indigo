@@ -2,6 +2,8 @@
 
 Status: phases 0 and 1 are built (problems 2-3 and the Nuzlocke mode), except one full Nuzlocke run with a model. Phase 2 is built (problem 1, the objective list, the gym order rule, the pre-League sweeps); no completionist run with a model has been made. Phase 3 is built (problems 4-5: the Sevii drivers and hidden items); the post-game evals stay marked as expected to fail until a model run passes them. Phase 4 is built (problem 6, the target below); its scripts have live tests, and no model run has used them.
 
+This is a design record: the tables below describe the code as it was on 2026-12-12. Since then, for example, every achievement has gained a check (some still partial), and the `post_game_national_dex` eval has passed with a model (`evals/scenarios.py` has the current marks).
+
 Goal: pick the kind of run in `.env`. Today the only full run is "reach the Hall of Fame".
 
 ## Recommendation

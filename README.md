@@ -9,68 +9,78 @@
   <img src="https://img.shields.io/badge/python-3.11%E2%80%933.14-blue.svg" alt="Python 3.11–3.14">
 </p>
 
-**Agent Indigo is an autonomous AI agent that plays Pokémon LeafGreen.** It runs the game in an in-process emulator, reads the game's memory directly instead of scraping the screen, and lets a large language model make the decisions — which route to take, which move to use, who to switch in, when to heal — while tested Python code does the button-level work.
+**Agent Indigo is an LLM agent that plays Pokémon LeafGreen.** The game runs in an emulator inside the Python process. The harness reads the game's memory instead of the screen, tells a language model what a player would know, and carries out what the model picks: where to go, which move to use, who to send in, when to heal.
 
-The harness covers the whole game: a new game, the eight gyms, Victory Road, the Elite Four and the Hall of Fame, and then the rest of what the game offers — side quests, the Sevii Islands, the legendaries, trades, the Pokédex. How far a real model gets depends on the model; the harness is built so that the part that is *not* the model's job is deterministic, tested and fast.
+The model plays the game. Code does the button presses.
 
-```text
-   you  ──  python main.py  ──►  ┌─────────────────────────────────────────────────────────────┐
-                                 │  observe        decide                act                   │
-   LeafGreen ROM (yours)         │  ┌────────┐    ┌──────────────┐    ┌────────────────────┐   │
-          │                      │  │ memory │──► │  LLM (tools) │──► │  skills            │   │
-     libmgba (in-process) ◄──────┼──│ reader │    │  any OpenAI- │    │  go_to · use_move  │   │
-          ▲                      │  └────────┘    │  compatible  │    │  catch · heal · …  │   │
-          └────── button frames ─┼────────────────┴──────────────┴────┴────────────────────┘   │
-                                 └─────────────────────────────────────────────────────────────┘
-```
+<p align="center">
+  <img src="docs/assets/battle-turn.gif" alt="One real turn: Venusaur uses Razor Leaf on Koga's Muk" width="480">
+</p>
 
-## What a run looks like
-
-The terminal shows a live event stream (`LOG_LEVEL=events`, the default). This is an excerpt from a real run — clock times left out, a mid-game party on its way through Rock Tunnel:
+That is one tool call, `use_move("Razor Leaf")`, against Koga in Fuchsia Gym. This is what the model was given to decide it, built by the harness from memory for that exact frame (wrapped here for reading):
 
 ```text
-⚔ trainer battle Slowpoke L25 @ Rock Tunnel B1F
-⚑ won vs Slowpoke L25
-➜ trainer on the way to Lavender Town — handed to the model
-⚔ trainer battle Oddish L22 @ Rock Tunnel B1F
-⚑ won vs Bulbasaur L22
-⬆ CHARMELEON reached L26
-⬆ Sproutwell reached L26
-✚ party healed at the Pokémon Center
-⚔ wild Machop L16 @ Rock Tunnel 1F
-🎯 CAUGHT Machop L16 — Named it 'Flexlord' (party full → PC box) · average (56%)
+Context: IN_BATTLE | Badges: 4/8 | Active: Venusaur L40 HP=71/126 (healthy)
+| You are battling GYM LEADER Koga of Fuchsia City (Poison-type gym, Soul Badge). Their team: 3 of 4 Pokémon still standing.
+| Their team: Koga: Koffing L37, Muk L39, Koffing L37, Weezing L43 | their attacks are Poison/Normal | hit them with Ground (4/4), Psychic (4/4)
+| watch for Self-Destruct (Koffing: self-destructs); Smokescreen (Koffing: lowers accuracy); Toxic (Koffing: badly poisons)
+| Opponent: MUK [Poison]
+| Your moves: [1]Strength[Normal/Phys ×1 PP:0 NO PP]  [2]Razor Leaf[Grass/Spec ×0.5 weak STAB PP:23]
+              [3]Giga Drain[Grass/Spec ×0.5 weak STAB PP:3]  [4]Vine Whip[Grass/Spec ×0.5 weak STAB PP:10]
+| Party vs Muk [Poison] (FAINTED ones cannot be switched in): 1 SandyClaws(Sandslash) FAINTED · 2 Big Nap(Snorlax) FAINTED
+  · 3 Bulby(Venusaur) ACTIVE 71/126 — Giga Drain ×0.5, takes ×1, outspeeds · 4 Gusty(Pidgeotto) FAINTED · 5 Nibbles(Raticate) FAINTED · 6 Zapper(Raichu) FAINTED
+| Battle boosters in the bag: X Defend (+1 Defense stage); each costs your turn …
+| Stat changes (-6 to +6) — foe: Defense +6, evasion +6. | Opponent HP: 71/130 (L39) | TRAINER battle — you cannot flee; win or switch.
+| Pos: (7,14) Map: Fuchsia City Gym | EXITS (doors / stairs that work): (7,21) → Fuchsia City [outside]. …
+| → Your turn: decide the best next action and call a tool NOW
 ```
 
-Each line is written by the harness from the game's memory and the skills' own results, not by the model. The model's own calls and the full observations go to `logs/runs/<timestamp>/run.jsonl` ([memory and logs](docs/memory-and-logs.md)).
+And this is what the tool answered:
 
-## Why it exists
+```text
+Used Razor Leaf. [foe Muk 54/130; yours 71/126] Still in battle — call use_move again (do NOT press A or wait).
+```
 
-Most "LLM plays a game" projects hand the model raw button presses and a screenshot. That makes the model spend its budget on menu timing and pathfinding, and makes every run unrepeatable. Agent Indigo splits the job instead:
+## Screens from the game
 
-- **The model decides *what*.** A destination, a move, a Pokémon to send in, a quest to start.
-- **Code decides *how*.** Each tool is a deterministic skill — A\* over the real tilemap, the exact menu cursor writes, outcomes verified by reading memory back — that either succeeds, or fails cleanly and tells the model why.
-- **The harness supplies the context a player would have.** The foe's types and ability, which of the model's moves are super-effective or have *no effect*, what the next gym needs, what the team lacks, which Pokémon a trainer is about to send out. The model should never have to guess what the game already knows.
-- **Information, never a wall** — with one deliberate exception. Side quests, missable deadlines and training advice are shown, not forced. The Elite Four's *level* bar is the only hard gate, because a loss resets the whole League.
-- **The model plays the game.** Battles are never auto-played: skills end on any encounter and hand it back, so every fight is the model's decision.
+| | | |
+|:---:|:---:|:---:|
+| <img src="docs/assets/shot-overworld.png" alt="Outside the Cerulean City Pokémon Center" width="260"><br>Travel: `go_to("Cerulean City")` | <img src="docs/assets/shot-gym-battle.png" alt="Venusaur against Muk in Fuchsia Gym" width="260"><br>Gym Leaders: `challenge_leader` | <img src="docs/assets/shot-double-battle.png" alt="A two-on-two battle against Nidoking and Nidoqueen" width="260"><br>Double battles, one choice per Pokémon |
+| <img src="docs/assets/shot-boulder-puzzle.png" alt="Boulders and holes in the Seafoam Islands" width="260"><br>Boulder puzzles, solved by code | <img src="docs/assets/shot-champion.png" alt="Pidgeot against the Champion's Blastoise" width="260"><br>The Champion | <img src="docs/assets/shot-hall-of-fame.png" alt="The Hall of Fame screen with the winning team" width="260"><br>The Hall of Fame |
 
-That makes runs fast (~50× real time, headless), reproducible (deterministic frame stepping, checkpoints, per-save journals) and measurable (an eval harness scores real runs against goals).
+Frames from saved states of real runs and test fixtures, rendered by the emulator at 2×.
 
-## At a glance
+## How it works
 
-| | |
-|---|---|
-| **Emulator** | [libmgba](https://mgba.io/) driven in-process through a small cffi binding — no GUI, no Lua, no network hop |
-| **Observation** | Gen III RAM decoded directly: the XOR-encrypted party structs, badges, map, position, the battle structs, the script engine, the menu state, the Pokédex, the save block's flags |
-| **Actions** | 43 high-level tools — navigation, battle, party and PC, shopping, quests for every story beat, HM field moves, trading, and more ([full list](docs/tools.md)) |
-| **Story** | 54 quest beats — 22 on the road to the Elite Four and 32 optional (side quests and the post-game) — each a resumable driver or a state-aware plan |
-| **Knowledge** | Maps, warps, shops, encounters, learnsets, gym teams, trainer flags and puzzle routes *generated from the [pokefirered](https://github.com/pret/pokefirered) decompilation* by the scripts in `tools/`, not remembered from another game version — and CI regenerates every table to prove the checked-in files still match |
-| **Models** | Anything OpenAI-compatible **with tool calling** — LM Studio, Ollama or a cloud endpoint ([models](docs/models.md)) |
-| **Memory** | Per-save long-term journal and battle journal; emulator checkpoints you can resume ([details](docs/memory-and-logs.md)) |
-| **Quality** | About 2,250 hardware-free unit tests on Python 3.11–3.14, a live suite of about 400 tests against the real ROM that is a required check on every merge, a model-free end-to-end run, and a goal-based eval harness ([testing](docs/testing.md)) |
+```mermaid
+flowchart LR
+    ROM[("LeafGreen ROM<br>(yours)")] --> EMU["libmgba<br>in-process"]
+    EMU -->|"RAM"| READ["memory reader<br>party · battle · map · flags"]
+    READ --> OBS["observation<br>memory + game knowledge"]
+    OBS --> LLM{{"LLM<br>any OpenAI-compatible<br>endpoint with tools"}}
+    LLM -->|"tool call"| SKILL["skills<br>deterministic code"]
+    SKILL -->|"buttons"| EMU
+    SKILL -->|"verified result"| LLM
+```
+
+Most "an LLM plays a game" projects hand the model a screenshot and a D-pad, so it spends its budget on menu timing and pathfinding. Agent Indigo splits the job:
+
+- **The model decides what.** A destination, a move, a Pokémon, a quest.
+- **Code decides how.** Each tool is a skill: A\* over the real tilemap, menu driving, outcomes checked by reading memory back. It succeeds, or stops and says why and what to call instead.
+- **The harness supplies what a player would know.** The foe's types and ability, which moves are super effective or do nothing, catch odds per ball, what the next Gym needs, which Pokémon a trainer sends out next.
+- **Advice, not walls, with a few exceptions** where a mistake is expensive or permanent (see [what the harness refuses](#what-the-harness-refuses)).
+- **Battles go to the model.** A trip, a `grind` or a quest ends on an encounter and hands it over. Automatic fighting exists only when the model asks for it (`auto_trainers` / `auto_battles` on a call). The one exception to "an encounter comes back" is a `heal()` trip, which runs from wild Pokémon (never a shiny).
+
+The emulator is headless and runs far faster than real time, so the wait in a run is the model, not the game.
 
 ## Quickstart
 
-You need Python 3.11+, a C compiler, [libmgba](https://mgba.io/) 0.11 or newer, a tool-calling LLM endpoint, and **your own legally obtained** Pokémon LeafGreen (US, v1.0) ROM — the repository contains none.
+You need:
+
+- Python 3.11 or newer and a C compiler
+- **[libmgba](https://mgba.io/) 0.11 or newer** (0.10, which many Linux distributions ship, does not compile; see [getting started](docs/getting-started.md#libmgba-011-or-newer))
+- a model endpoint that supports **tool calling** (LM Studio, Ollama or a cloud provider)
+- **your own, legally obtained** Pokémon LeafGreen ROM (US v1.0). This repository contains no ROM.
 
 ```sh
 git clone https://github.com/haggyroth/agent-indigo.git
@@ -79,20 +89,30 @@ cd agent-indigo
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
-brew install mgba                  # libmgba 0.11 or newer (0.10, which many Linux distros ship, does not compile)
-python -m game._mgba_build         # compiles the cffi binding
+brew install mgba               # libmgba 0.11 or newer
+python -m game._mgba_build      # compiles the emulator binding (add MGBA_PREFIX=… if libmgba is elsewhere)
 
-cp .env.example .env               # set ROM_PATH and MODEL_NAME (and LLM_BASE_URL / LLM_API_KEY for a cloud model)
+cp .env.example .env            # set ROM_PATH and MODEL_NAME (plus LLM_BASE_URL / LLM_API_KEY for a cloud model)
 python main.py
 ```
 
-Check the binding before you spend a token: `python -c "from game.mgba_core import NativeMGBAClient as C; m=C(); print(m.get_game_title(), m.verify_connection())"` should print `POKEMON LEAF True`.
+Check the binding before spending a token:
 
-Start a brand-new game with `START_NEW_GAME=true python main.py`, or continue a cartridge save with `START_FROM_SAVE=path/to/game.sav`. Add `SHOW_WINDOW=true` (needs `pip install pygame`) to watch it play. The [getting-started guide](docs/getting-started.md) walks through every option, local vs cloud models, and troubleshooting.
+```sh
+python -c "from game.mgba_core import NativeMGBAClient as C; m=C(); print(m.get_game_title(), m.verify_connection())"
+```
 
-> A real run writes in-game saves through to the `.sav` you started from (`SAVE_IN_PLACE`, on by default), so work on a copy if the original matters, or set `SAVE_IN_PLACE=false` to boot from a throw-away copy. Evals, tests and scripted runs always use a copy.
+It should print `POKEMON LEAF True`.
 
-A cloud model spends real money: set `MAX_LLM_CALLS` / `TOKEN_BUDGET` first ([models](docs/models.md#cost-and-spend-controls)).
+| To | Run |
+|---|---|
+| Start a new game | `START_NEW_GAME=true python main.py` |
+| Continue a cartridge save | `START_FROM_SAVE=path/to/game.sav python main.py` |
+| Resume the last run | `RESUME=latest python main.py` |
+| Watch it play | add `SHOW_WINDOW=true` (needs `pip install pygame`) |
+
+> [!IMPORTANT]
+> A real run writes in-game saves back to the `.sav` it started from (`SAVE_IN_PLACE`, on by default). Work on a copy, or set `SAVE_IN_PLACE=false`. A cloud model costs real money: set `MAX_LLM_CALLS` or `TOKEN_BUDGET` first ([spend controls](docs/models.md#cost-and-spend-controls)).
 
 ## Run modes
 
@@ -100,109 +120,156 @@ A cloud model spends real money: set `MAX_LLM_CALLS` / `TOKEN_BUDGET` first ([mo
 
 | Mode | What it is |
 |---|---|
-| `hall_of_fame` (default) | The story, start to the Hall of Fame |
-| `completionist` | Keeps playing until all 151 are caught (171 nationally), every side quest and area is done and every achievement is earned except those that hang on luck and two that need breeding or friendship. On the way, one to-do list (`quest('todo')`: areas, catches, quests, achievements and what moving on would lose), and a Gym's trainers are fought before its Leader |
-| `nuzlocke` | The story under Nuzlocke rules, **enforced by the harness**: one catch per area, a fainted Pokémon is dead, every catch is nicknamed, a blackout ends the run, no save states. The battle decisions stay the model's |
+| `hall_of_fame` (default) | The story, from the title screen or a save to the Hall of Fame |
+| `completionist` | Keeps playing: all 151 Kanto species, 171 in the National Pokédex, every side quest and area, and every achievement that does not hang on luck, breeding or friendship. One to-do list (`quest('todo')`) shows what is open here and what moving on would lose |
+| `nuzlocke` | The story under Nuzlocke rules, **enforced by the harness**: one catch per area, a fainted Pokémon is dead, every catch is nicknamed, a blackout ends the run, no save states |
 
-```sh
-RUN_MODE=nuzlocke START_NEW_GAME=true python main.py
-```
+Neither `completionist` nor `nuzlocke` has had a full run with a model yet. Rules and options: [configuration](docs/configuration.md#nuzlocke-runs). Design and known gaps: [run modes](docs/run-modes-design.md).
 
-Neither `completionist` nor `nuzlocke` has had a full run with a model yet. The rules and options are in [configuration](docs/configuration.md#nuzlocke-runs); the design, and what is not built, in [run modes](docs/run-modes-design.md).
+## What the model can do
 
-## What the agent can do
+43 high-level tools, offered by context: 11 in battle (about 1.3k tokens of schema), 37 on the overworld (about 5k), all of them on menus and dialogue screens. Full table: [docs/tools.md](docs/tools.md).
 
-| Area | Tools (examples) |
+| Area | Tools |
 |---|---|
-| **Navigate** | `go_to("Pewter City" / "Pokemon Center" / "Mart" / "Gym")` routes across map connections, doors and caves, flies when that is faster, and stops for anything worth the model's attention; `walk_to(x, y)`, `go_to_map(direction)`, `fly_to`, `use_hm` (Surf, Cut, Strength, Flash, Rock Smash), `fish` |
-| **Battle** | `use_move`, `switch_pokemon`, `use_item`, `catch`, `flee_battle`, `safari`; the observation ranks moves by type effectiveness, STAB, immunities and foe abilities |
-| **Build a team** | `team_report`, `inspect_pokemon` (IVs, nature, quality grade), `pc` (swap, deposit, withdraw), `reorder_party`, `teach_move`, `forget_move`, `tutor`, `daycare`, `give_item`, `rename_pokemon` |
-| **Trade** | `trade_evolve` (Kadabra, Machoke, Graveler, Haunter) and `link_trade` (FireRed exclusives, the other starter / fossil / Hitmon lines, Eevee and Mew) run the game's own Cable Club against a scripted partner — see [the trade partner](#the-trade-partner) |
-| **Keep going** | `heal`, `shop`, `grind(level)`, `pick_up_items`, `game_corner`, `save_game`, `save_state` |
-| **Play the story** | `quest(...)` — every beat from Oak's parcel to the Champion as a resumable driver: gyms, S.S. Anne, Rocket Hideout, Silph Co., Pokémon Tower, Safari Zone, Victory Road, the League; plus side quests, area sweeps, rematches, the Fame Checker and `quest('achievements')` |
-| **Recover** | `advance_dialog`, `close_menus`, `answer_prompt`, `open_menu`, `enter_name`, `read_game_state` |
+| **Travel** | `go_to` (routes over maps, doors and caves; uses Fly, Teleport, Dig, an Escape Rope or a Repel when that saves the walk), `walk_to`, `go_to_map`, `fly_to`, `use_hm` (Surf, Cut, Strength, Rock Smash, Flash, Waterfall), `fish` |
+| **Battle** | `use_move`, `switch_pokemon`, `use_item`, `catch`, `flee_battle`, `safari` |
+| **Team** | `team_report`, `inspect_pokemon`, `pc`, `reorder_party`, `teach_move`, `forget_move`, `tutor`, `daycare`, `give_item`, `rename_pokemon` |
+| **Trade** | `trade_evolve`, `link_trade` |
+| **Upkeep** | `heal`, `shop`, `grind`, `pick_up_items`, `game_corner`, `save_game`, `save_state`, `load_state` |
+| **Story** | `quest`, `challenge_leader`, `record_milestone` |
+| **Screens** | `advance_dialog`, `answer_prompt`, `open_menu`, `close_menus`, `enter_name`, `press_button`, `wait_frames`, `read_game_state` |
 
-Skills self-verify against memory, are resumable, and end on any encounter so the **model** plays every battle. The model is only offered the tools that fit the screen (about 1.2k tokens of tool schema in battle, about 4k on the overworld).
+`quest()` covers 54 quest beats — 22 on the road to the Elite Four and 32 optional (side quests and the post-game). Almost every beat has a resumable driver: the eight Gyms, S.S. Anne, Rocket Hideout, Pokémon Tower, the Safari Zone, Silph Co., Victory Road, the League, the Sevii Islands, the legendaries and the Trainer Tower. It also runs errands that are not beats: `sweep <area>`, `hunt <species>`, `rematch`, `dex`, `achievements`, `fame`, `trade`, `fossil`, `legend_balls` and more.
 
-## Beyond the critical path
+### What the harness tracks
 
-The aim is the whole game, not only the road to the Elite Four. What the harness tracks and drives, all of it information the model can act on or ignore:
+- **Area sweeps.** Every trainer, item ball and hidden item in each named area, read from the game's own flags.
+- **The Pokédex.** What is missing and where each species comes from, including NPC trades, fossils, the Safari Zone and the Game Corner.
+- **Missables.** Side quests are shown with their payoff and what can be lost.
+- **RetroAchievements, locally.** The 128 achievements (781 points) of the LeafGreen set are each mapped to a check against game state (nine are best-effort). Unlocks print in the event stream. This is not an RA client: nothing unlocks on the website. `tools/ra_sync.py` can compare your account's real unlocks with a saved state, read-only.
 
-- **Side quests with deadlines.** Optional beats are shown with their payoff, their gate and what can be lost — the S.S. Anne sails once you take Cut, the Rocket Hideout trainers vanish when Giovanni falls. `quest()` lists them; the League prep *advises* about the ones still open.
-- **One to-do list** (completionist runs). `quest('todo')` puts what is open here, and what moving on would lose, in one place.
-- **Area sweeps.** Every trainer, item ball and hidden item of every named area, read from the game's own flags — `quest('sweep <area>')`.
-- **Post-game.** After the Hall of Fame: the National Pokédex, the Sevii Islands (the Seagallop ferry, the Network Machine, Berry Forest, Icefall Cave, the Tanoby Ruins, the move tutors), Mewtwo, Moltres, Zapdos and Articuno, the Trainer Tower, the second League run, VS Seeker rematches and the Fame Checker.
-- **The Pokédex.** `quest('dex')` shows what is missing and where each species can be had, including NPC trades, fossils, the Safari Zone and the Game Corner.
-- **RetroAchievements, tracked locally.** The 128 achievements of the LeafGreen set (781 points) are mapped to checks the agent reads from the game (124 of them), and `quest('achievements')` shows progress, what can still be lost and what is worth most. Unlocks print in the event stream as `🏆 Achievement Unlocked - 'Title' - description - N Points (M Points Total)`; the tracking is always on. This is local tracking only — Agent Indigo is not an RA client and nothing unlocks on the website, and the total is the agent's own count. `tools/ra_sync.py` can compare your account's real unlocks with a saved state, read-only.
+### What the harness refuses
 
-## The trade partner
+| Refusal | Why |
+|---|---|
+| Entering the League under-levelled (best L54, five at L46+) | A loss resets all five fights. Advice only in a Nuzlocke |
+| Walking back into a story dungeon that already beat you, under a raised level bar | The same team loses the same fight. `LEAGUE_LOSS_RULE=off` turns this off |
+| Challenging a one-time legendary without a Master Ball or 30 Ultra Balls' worth | Running out of balls loses it for good |
+| Victory Road without Fly, on the first way through | There is no way home from it |
 
-Some Pokémon only exist through trading: the four trade evolutions, the version exclusives of the other game, and the species one save cannot get. Agent Indigo gets them by running the game's **own Cable Club** against a scripted partner — a second emulator core joined to the first by a virtual link cable (libmgba's SIO lockstep, `game/link.py`). Only buttons are pressed; the link protocol, the trade and the evolution scene are the game's.
+`LEAGUE_LOSS_RULE=advise` (the default) also raises the League's recommended levels after each loss and says so once.
 
-- `trade_evolve` trades a Pokémon to the partner, lets it evolve on the receiving side and brings it back.
-- `link_trade` trades a Pokémon of yours for one this save cannot get: a FireRed exclusive (the list is generated from the decomp's encounter tables), the two starter lines and the fossil line you did not choose, the other Hitmon, Eevee (for the other stones) or Mew. With it, all 151 Kanto species are reachable. It needs **your own FireRed ROM** (`FIRERED_ROM_PATH`) and a partner state made by `python tools/make_live_fixtures.py --firered`.
-- Setup: `python -m game._mgba_link_build` compiles the link module (run it again after an update that changes it); `python tools/make_live_fixtures.py --only partner_counter` makes the LeafGreen partner. Until those exist the tools say what is missing instead of failing. If a trade ever goes wrong, the game is put back to just before the link-up, and the failure keeps its evidence (a state and a screenshot per core, and the last key presses) under `logs/link_failures/`.
+## How far a model has got
+
+Two playthroughs have gone from a new game to the Hall of Fame: **gemma4:31b** and **deepseek-v4.1-flash**, both through Ollama. They are single runs on different harness versions, one with vision and one without, so read the gap as "that whole setup", not "that model". The full numbers and their caveats are in the [first comparison](docs/reports/hall-of-fame-2026-12.md).
+
+| | gemma4:31b | deepseek-v4.1-flash |
+|---|---:|---:|
+| Model calls to clear | 14,440 | 8,198 |
+| Tokens (prompt + completion) | 160.7M | 102.0M |
+| Trainer win rate | 79.9% | 91.1% |
+| Elite Four / Champion whiteouts before the clear | 14 | 16 |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chart-pace-dark.svg">
+  <img src="docs/assets/chart-pace-light.svg" alt="Cumulative model calls when each badge landed: gemma4 needed 14,434 to clear, deepseek 8,198" width="760">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chart-scorecard-dark.svg">
+  <img src="docs/assets/chart-scorecard-light.svg" alt="Scores by pillar; composite 64.5 for gemma4 and 75.7 for deepseek" width="760">
+</picture>
+
+The score definitions are in [performance metrics](docs/performance-metrics.md).
 
 ## Watching, resuming and measuring
 
-- **Watch:** `SHOW_WINDOW=true` opens a live pygame view; `LOG_LEVEL=events|debug` controls the terminal stream.
-- **Resume:** the agent writes an emulator checkpoint (plus a journal snapshot) every 20 ticks and on every badge — `RESUME=latest python main.py` picks up where a run stopped.
-- **One journal per save:** loading a save or state selects the journal that belongs to it, so an old fixture never inherits the milestones of a newer run.
-- **Run logs:** every run writes `logs/runs/<timestamp>/run.jsonl` — each LLM call, tool call, event and observation — which makes watched runs easy to mine for bugs (`python tools/analyze_run.py`). `python tools/prune_logs.py` trims the heavy files of old runs (dry run by default).
-- **Count the presses:** every tool call's button presses and frames are recorded in `run.jsonl`, and `python tools/analyze_run.py` lists the tools and calls that cost the most; `python tools/trace_presses.py --fixture vermilion --tool shop --timeline` shows what each press of one driver did (a move, a turn, a bump into something, a key the game dropped).
-- **Measure:** `python -m evals` scores the real agent loop against goals (reach a city, earn badges, clear the League, unlock achievements) with a step budget, and reports stuck-ratio, event statistics, achievements, calls and tokens.
+The terminal shows a live event stream (`LOG_LEVEL=events`, the default). Lines from a real run, shortened, with some left out:
 
-## Testing without a model
+```text
+➜ arrived at Cinnabar Island Gym (Blaine)
+⚔ trainer battle Growlithe L42 @ Cinnabar Island Gym
+💥 Big Nap fainted
+⬆ SandyClaws reached L40
+⚑ won vs Arcanine L47
+🏅 Volcano Badge #7 — beat Blaine!
+🏆 Achievement Unlocked - 'The Fiery Town of Burning Desire' - Defeat Blaine on Cinnabar Island … - 10 Points
+✚ party healed at the Pokémon Center
+🌿 flew to Celadon City
+```
 
-Nothing in the test pipeline calls an LLM.
+- **Resume.** An emulator checkpoint and a journal snapshot are written every 20 ticks, on every badge and when a run ends.
+- **One journal per save.** A save or state gets its own long-term memory, so an old save never inherits a newer run's milestones.
+- **Run logs.** `logs/runs/<timestamp>/run.jsonl` holds every model call, tool call, event and observation. `python -m tools.analyze_run` summarises one; `python -m tools.playthrough_report` scores whole playthroughs.
+- **Evals.** `python -m evals` runs the real decision loop against goals with a step budget and writes a scorecard.
 
-- **Unit tests** (about 2,250, hardware-free) run in CI on Python 3.11, 3.12, 3.13 and 3.14, and fail if any test skips for a missing dependency. Alongside them: a macOS job that compiles the native binding and imports libmgba, and a job that regenerates every decomp-derived table from `pret/pokefirered` and fails on any difference.
-- **The live suite** (about 400 tests) replays real bugs against the real ROM from saved emulator states. It needs the ROM and local fixtures, so it cannot run in CI: `python tools/live_suite.py --changed origin/main --post-status` runs it (about 10 minutes on a 10-core Mac; about 25 with `--jobs 1`) and posts a `live-suite` commit status for the exact commit. `live-suite` is a **required check** on `main` — a PR that touches guarded code cannot merge until the status is posted, and the status refuses to post if anything was skipped or the tree is dirty. Fixtures are rebuilt from a starting save by `tools/make_live_fixtures.py` ([live CI](docs/live-ci.md)).
-- **An end-to-end run without a model.** `python tools/scripted_run.py --goal clear --chain --state saves/live/route23_stuck.ss1` drives the real skills with a rule-based policy through the whole story chain. It reaches the Hall of Fame in 40–55 minutes of wall time, depending on machine load and on how many League fights it loses on the way (re-measured on v0.33.0, 2026-11-29). Where it stalls is where a model would too.
-- **Evals** (`python -m evals`) run the real decision loop against goals when you do want to measure a model.
+## The trade partner
+
+Some Pokémon exist only through trading. Agent Indigo runs the game's **own Cable Club** against a scripted partner: a second emulator core joined to the first by a virtual link cable (`game/link.py`). Only buttons are pressed.
+
+- `trade_evolve` sends a Kadabra, Machoke, Graveler or Haunter across, lets it evolve and brings it back.
+- `link_trade` trades a spare for something this save cannot get: a FireRed exclusive, the starter or fossil line you did not choose, the other Hitmon, Eevee or Mew. It needs your own FireRed ROM (`FIRERED_ROM_PATH`).
+
+Setup: `python -m game._mgba_link_build`, then `python tools/make_live_fixtures.py --only partner_counter` (and `--firered` for `link_trade`). Until then the tools say what is missing. A failed trade is rolled back to before the link-up, with evidence under `logs/link_failures/`.
+
+## Testing
+
+Nothing in the tests calls a model. There are about 2,500 hardware-free unit tests, and a live suite of about 470 tests against the real ROM.
+
+| Layer | What it covers |
+|---|---|
+| **Unit tests** (about 2,500 hardware-free) | Run in CI on Python 3.11, 3.12, 3.13 and 3.14, and fail if a test skips for a missing dependency. CI also builds the binding on macOS and regenerates every decomp-derived table to prove the checked-in files match |
+| **Live suite** (about 470 tests) | Replays real bugs on the real ROM from saved states. It needs the ROM, so it runs on a developer machine: the live suite (about 470 tests) posts a `live-suite` commit status, a **required check** on `main` |
+| **Scripted run** | `tools/scripted_run.py --goal clear --chain` drives the real skills with a rule-based policy and no model, through the story to the Hall of Fame |
+| **Evals** | Measure a model: `python -m evals --list` |
+
+See [testing](docs/testing.md) and [live CI](docs/live-ci.md).
+
+## Project layout
+
+```text
+main.py       decision loop (build_runtime / run_episode)
+config.py     settings from .env
+agent/        LLM client, tool schemas, observation builder, skills/ (travel, battle, quests, trading, …)
+game/         libmgba binding, memory reader, tilemap and pathfinding, link cable, RAM write allow-list, viewer
+knowledge/    types, maps, shops, encounters, learnsets, gym teams, story beats (much of it generated)
+memory/       short-term, long-term and per-save journals, battle journal, checkpoints, run log
+evals/        goals, scenarios, runner
+tools/        data generators, live-suite runner, fixtures, log analysis, RetroAchievements sync
+tests/        unit tests; tests/live/ runs on the real ROM
+docs/         guides and reference
+```
+
+Much of `knowledge/` is generated from the [pokefirered](https://github.com/pret/pokefirered) decompilation by `tools/gen_*.py`, so it describes this game and not a remembered one. The layers stay apart (`game/` never calls the model, `knowledge/` does no I/O), and a test enforces it.
 
 ## Documentation
 
 | | |
 |---|---|
-| [Getting started](docs/getting-started.md) | Install, ROM, models, first run, new game vs save, troubleshooting |
-| [Architecture](docs/architecture.md) | The decision loop, observation, skills, the knowledge layer, module boundaries |
+| [Getting started](docs/getting-started.md) | Install, ROM, models, first run, troubleshooting |
+| [Architecture](docs/architecture.md) | Decision loop, observation, skills, knowledge layer, boundaries |
 | [Configuration](docs/configuration.md) | Every environment variable |
 | [Tools](docs/tools.md) | The generated tool table |
 | [Models](docs/models.md) | Choosing a model, context sizing, spend controls |
-| [Memory, journals and logs](docs/memory-and-logs.md) | Long-term memory, per-save journals, checkpoints, run logs |
-| [Testing](docs/testing.md) · [Live CI](docs/live-ci.md) | Unit tests, the live suite, the eval harness · why the live suite is attested locally, and how |
+| [Memory, journals and logs](docs/memory-and-logs.md) | What is remembered, checkpoints, run logs |
+| [Testing](docs/testing.md) · [Live CI](docs/live-ci.md) | The test layers · why the live suite is attested locally |
+| [Performance metrics](docs/performance-metrics.md) | Scoring and comparing playthroughs |
 | [Reference](docs/reference) | Gen III data structures, RAM map, game knowledge |
-| [CLAUDE.md](CLAUDE.md) | The operational reference for AI coding assistants working in this repo |
-| [CONTRIBUTING](CONTRIBUTING.md) · [CHANGELOG](CHANGELOG.md) · [Releases](https://github.com/haggyroth/agent-indigo/releases) | How to contribute · what changed and why · tagged versions |
-
-## Project layout
-
-```text
-main.py            decision loop (build_runtime / run_episode)
-config.py          settings from .env
-agent/             LLM client, tool schemas, observation builder, skills/ (navigation, battle, quests, trading, …)
-game/              libmgba binding, memory reader, tilemap + pathfinding, the two-core link, the RAM write allow-list, viewer
-knowledge/         type chart, maps, shops, encounters, learnsets, gym teams, story beats, the RA set (much of it generated)
-memory/            short-term, long-term and per-save journals, battle journal, checkpoints, run log
-evals/             goals, scenarios and the runner (python -m evals)
-tools/             data generators (from the decomp), the live-suite runner, fixture and scripted-run tools, RA import and sync
-tests/             unit tests; tests/live/ replays real bugs against the real ROM
-docs/              guides and reference
-```
-
-The layers do not reach into each other: `game/` never imports the LLM, `knowledge/` is pure data, `memory/` does no I/O beyond files — an AST test enforces it ([architecture](docs/architecture.md)).
+| [CLAUDE.md](CLAUDE.md) · [CONTRIBUTING](CONTRIBUTING.md) · [CHANGELOG](CHANGELOG.md) | For AI coding assistants · how to contribute · what changed |
 
 ## Responsible use
 
-Agent Indigo is an independent research and hobby project. It is not affiliated with or endorsed by Nintendo, Game Freak, Creatures Inc., The Pokémon Company or RetroAchievements; *Pokémon* and *LeafGreen* are their trademarks. No ROM, save, save state or game asset is included or distributed — you must supply your own legally obtained copies (a FireRed ROM is needed only for `link_trade`). The agent only observes memory and sets menu cursors the way a D-pad would; it does not modify save data, stats, RNG or battle outcomes, and a runtime allow-list rejects any other memory write (see [architecture](docs/architecture.md#what-the-agent-writes-to-memory)). Credentials for the optional RetroAchievements tools stay in your environment or Keychain and are never printed, logged or committed.
+Agent Indigo is an independent hobby and research project. It is not affiliated with or endorsed by Nintendo, Game Freak, Creatures Inc., The Pokémon Company or RetroAchievements; *Pokémon* and *LeafGreen* are their trademarks, and the game images above are theirs. No ROM, save or save state is included: you supply your own legally obtained copies.
+
+The agent reads memory and writes only menu cursors, a Mart menu's list pointer and the battle-style option; a runtime allow-list rejects any other write, so it does not change save data, stats, RNG or battle outcomes ([details](docs/architecture.md#what-the-agent-writes-to-memory)). Credentials for the optional RetroAchievements tools stay in your environment or Keychain.
 
 ## Acknowledgements
 
-- [mGBA](https://mgba.io/) (MPL-2.0) — the emulator core.
-- [pret/pokefirered](https://github.com/pret/pokefirered) — the decompilation the knowledge tables are generated from.
-- [RetroAchievements](https://retroachievements.org/) — the achievement set that gives the completion work its checklist.
-- The community RAM maps credited in [docs/reference/ram-map.md](docs/reference/ram-map.md).
+- [mGBA](https://mgba.io/) (MPL-2.0), the emulator core
+- [pret/pokefirered](https://github.com/pret/pokefirered), the decompilation the knowledge tables come from
+- [RetroAchievements](https://retroachievements.org/), whose set gives completion runs their checklist
+- The community RAM maps credited in [docs/reference/ram-map.md](docs/reference/ram-map.md)
 
 ## License
 

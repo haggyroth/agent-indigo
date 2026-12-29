@@ -7,7 +7,7 @@ This guide takes you from a fresh clone to a running agent, then covers the ways
 | | |
 |---|---|
 | **Python** | 3.11 or newer |
-| **libmgba 0.11+** | `brew install mgba` (macOS). The binding compiles against it. 0.10 does not work; many Linux distributions still package it, so on Linux you may need to [build mGBA from source](https://github.com/mgba-emu/mgba#compiling) and set `MGBA_PREFIX`. |
+| **libmgba 0.11+** | The emulator library the binding compiles against. **0.10 does not work** — see [libmgba 0.11 or newer](#libmgba-011-or-newer). |
 | **A C compiler** | Xcode Command Line Tools (macOS) or `build-essential` (Linux). cffi builds a small extension. |
 | **A tool-calling LLM** | A local server ([LM Studio](https://lmstudio.ai/), [Ollama](https://ollama.com/)) or any OpenAI-compatible cloud endpoint. The model **must support function/tool calling** — see [models](models.md). |
 | **The ROM** | Pokémon LeafGreen, US v1.0 (`.gba`, game code `AGB-BPGE`). Supply your own legally obtained copy; it is not part of this repository. |
@@ -26,9 +26,26 @@ pip install -r requirements.txt
 
 brew install mgba                    # 0.11 or newer
 python -m game._mgba_build           # compiles game/_mgba_native*.so
+python -m game._mgba_link_build      # optional: the link cable, for trades and trade evolutions
 ```
 
-Rebuild the binding (and the link module, if you built it) after upgrading libmgba. Verify it loads your ROM:
+### libmgba 0.11 or newer
+
+Both bindings need libmgba **0.11 or newer** (tested with 0.11.0). 0.10 does not compile: the link-cable (SIO lockstep) API was rewritten. On macOS
+`brew install mgba` gives you 0.11; if you still have 0.10, run `brew upgrade mgba` (check with `brew list --versions mgba`). Many Linux distributions still package
+0.10, so on Linux you may need to [build mGBA from source](https://github.com/mgba-emu/mgba#compiling) into its own prefix and point the builders at it:
+
+```sh
+MGBA_PREFIX=<prefix> python -m game._mgba_build
+MGBA_PREFIX=<prefix> python -m game._mgba_link_build
+```
+
+`MGBA_PREFIX` defaults to `/opt/homebrew`, and the built extension remembers the library's path, so you only need the variable while building. Save states made with
+0.10 still load.
+
+### Check it
+
+Rebuild both bindings after upgrading libmgba: an upgrade removes the library they link. Verify the emulator loads your ROM:
 
 ```sh
 python -c "from game.mgba_core import NativeMGBAClient as C; m=C(); print(m.get_game_title(), m.get_game_code(), m.verify_connection())"
@@ -84,7 +101,7 @@ Stop a run with `Ctrl+C` (or close the viewer window / press `Esc`); the journal
 
 ## 5. Watch what it is doing
 
-- The terminal shows the live **event stream**: tool calls, catches, level-ups, badges, battle results, heals, and `🏆 Achievement Unlocked - …` lines for the RetroAchievements the agent has earned (local tracking, always on). `LOG_LEVEL=quiet|events|debug` sets how much; `STATUS_EVERY=<ticks>` adds a one-line status.
+- The terminal shows the live **event stream**: tool calls, catches, level-ups, badges, battle results, heals, and `🏆 Achievement Unlocked - …` lines for the RetroAchievements the agent has earned (local tracking, always on). `LOG_LEVEL=quiet|events|debug` sets how much; a one-line status prints every `STATUS_EVERY` ticks (default 25, `0` = off).
 - Every run writes `logs/runs/<timestamp>/` with `run.jsonl` (each LLM call, tool call, event and observation), `meta.json`, and `checkpoints/`. This is the best place to look when a run misbehaves.
 - With `SHOW_WINDOW=true` the viewer renders the game; it holds the last frame while the model thinks (the game only advances when the agent runs frames).
 
@@ -93,9 +110,9 @@ Stop a run with `Ctrl+C` (or close the viewer window / press `Esc`); the journal
 | Symptom | Likely cause and fix |
 |---|---|
 | `ERROR: emulator not ready or wrong ROM` | `ROM_PATH` is wrong, or the ROM is not US v1.0 LeafGreen (`AGB-BPGE`). Check the verify command above. |
-| `ImportError` for `_mgba_native` | The binding is not built, or was built against an older libmgba (`Library not loaded: libmgba.0.10.dylib`): `python -m game._mgba_build`, and `python -m game._mgba_link_build` for trades. |
-| Build fails with `needs libmgba 0.11 or newer` | `brew upgrade mgba`, or point `MGBA_PREFIX` at a newer build. |
-| Build fails to find mgba headers | Point the builder at the prefix: `MGBA_PREFIX="$(brew --prefix)" python -m game._mgba_build`. |
+| `ImportError` for `_mgba_native` ("not built") | The binding is not built, or its libmgba is gone (`Library not loaded: libmgba.0.10.dylib` after an upgrade): `python -m game._mgba_build`, and `python -m game._mgba_link_build` for trades. |
+| Build fails with `needs libmgba 0.11 or newer` | `brew upgrade mgba`, or point `MGBA_PREFIX` at a newer build. See [libmgba 0.11 or newer](#libmgba-011-or-newer). |
+| Build fails to find mgba headers | Point the builder at the prefix that holds `include/mgba`: `MGBA_PREFIX=<prefix> python -m game._mgba_build`. |
 | Every call fails with "Context size exceeded" | `prompt + MAX_TOKENS` must fit the model's **loaded** context. Lower `MAX_TOKENS` or raise the loaded context. |
 | The model replies with text and never calls a tool | The model (or its chat template) does not support tool calling. Use one that does. |
 | Vision crashes or blows the context | `USE_VISION=false` — the text observation carries the key state. |

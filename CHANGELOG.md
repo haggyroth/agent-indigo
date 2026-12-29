@@ -5,6 +5,11 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Documentation
+
+- The README is rewritten, with screenshots, a battle-turn animation and charts of the two Hall of Fame playthroughs (`docs/assets/make_charts.py`).
+- `CLAUDE.md` and the guides are brought in line with the code: the badge and party addresses, the tool counts, the list of memory writes, the module map, the libmgba requirement, and errors in the game-knowledge reference (type chart, Ghost against Psychic, Shadow Ball's damage class, HM sources, Elite Four levels).
+
 ### Added
 
 - **The agent leaves caves by Escape Rope or Dig, and uses Teleport.** Before a trip or a `heal()` it compares walking with warping out (the save block says where each warp lands) and then walking or flying, and takes the warp when that is shorter. A rope has to save a real walk; Dig and Teleport are free. It never leaves Victory Road when the way on climbs back through it, because leaving resets the boulder puzzles.

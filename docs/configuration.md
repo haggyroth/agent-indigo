@@ -82,7 +82,7 @@ See [models](models.md) for how to choose and size a model.
 
 | Variable | Used by | Description |
 |---|---|---|
-| `MGBA_PREFIX` | `python -m game._mgba_build` | libmgba install prefix (default `/opt/homebrew`). |
+| `MGBA_PREFIX` | `python -m game._mgba_build`, `python -m game._mgba_link_build` | Install prefix of libmgba **0.11 or newer** (default `/opt/homebrew`; see [getting started](getting-started.md#libmgba-011-or-newer)). |
 | `LIVE_DIR` | live tests, `tools/live_suite.py` | Where the live-test fixtures live (default `saves/live/`). |
 | `EVAL_START_SAVE` | `python -m evals` | The `.sav` the eval scenarios boot from. |
 | `RUN_NAV_EVALS` | `tests/test_nav_scenarios.py` | `1` to enable the LLM-free navigation scenarios (they boot a real emulator). |

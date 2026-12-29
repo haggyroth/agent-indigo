@@ -16,7 +16,7 @@ left for the owner to decide.
 Workflow for a PR that touches guarded code:
 
 ```bash
-python tools/live_suite.py --changed origin/main --post-status     # hours the first time; the status then covers the head commit
+python tools/live_suite.py --changed origin/main --post-status     # runs the whole live suite; the status then covers the head commit
 ```
 
 **Enforced:** `live-suite` is a *required* status check on `main` (set 2026-11-28, #470), next to the four CI checks. A PR that touches guarded code cannot merge until `python tools/live_suite.py --changed origin/main --post-status`
@@ -51,11 +51,10 @@ Caveats, honestly:
 1. **Legal comfort is the owner's decision.** pret does this publicly, but the decomp's assets are still Nintendo's; building a game ROM in your own Actions runs is the same activity at a
    different address. Nothing here should be switched on without that decision.
 2. **Fixtures are the real blocker, not the ROM.** `*.ss1` states embed ROM-derived video memory, so they cannot be committed either. CI would have to *regenerate* them from a seed:
-   `work.sav` (a battery save: player data, no ROM content) plus scripted staging with the harness helpers (`fly_to`, `set_badges`, `give_item`, `patch_mon`, `boost_party`…). Today's 14
-   fixtures came from play-throughs and run checkpoints; a recipe-based generator needs one new primitive (`warp_to(map, x, y)` — write the warp destination and trigger the warp) and
-   about a day to reproduce the 13 states `tests/live` loads. `post_hof.ss1` is already produced by a test (`test_the_credits_end_in_a_soft_reset…`) from `league_champion.ss1`.
+   `work.sav` (a battery save: player data, no ROM content) plus scripted staging with the harness helpers (`fly_to`, `set_badges`, `give_item`, `patch_mon`, `boost_party`…). Most fixtures
+   came from play-throughs and run checkpoints; `tools/make_live_fixtures.py` rebuilds only some of them from recipes ([`tests/live/README.md`](../tests/live/README.md) lists both). `post_hof.ss1` is already produced by a test (`test_the_credits_end_in_a_soft_reset…`) from `league_champion.ss1`.
 3. **Cost.** The whole suite is long (see the measured baseline below); a per-PR run is unrealistic. A nightly or `workflow_dispatch` job on `main` is the realistic shape.
-4. **libmgba on ubuntu.** The bindings need libmgba 0.11 or newer, and Ubuntu's `libmgba-dev` is 0.10, so a Linux runner would have to build mGBA from source.
+4. **libmgba on ubuntu.** The bindings need libmgba 0.11 or newer, and Ubuntu's `libmgba-dev` is 0.10, so a Linux runner would have to build mGBA from source ([getting started](getting-started.md#libmgba-011-or-newer)).
 
 Suggested phasing if the owner wants it: (1) `tools/make_live_fixtures.py` working locally from `work.sav` (started: it rebuilds three fixtures from recipes with Fly / `add_mon` / `go_to` — no `warp_to` was needed for those; dungeon-interior states still do) (useful on its own: fixes "contributors are blocked on missing
 `.ss1` files"), (2) a manual `workflow_dispatch` job that builds the ROM, regenerates fixtures, builds the binding and runs a smoke subset, (3) nightly full run + status on `main`.
