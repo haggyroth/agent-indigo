@@ -1122,10 +1122,10 @@ class NavMixin:
                             "come back.")
                 return (f"Lost a trainer battle en route to {target_name} — heal (and "
                         f"revive any fainted mon), then go_to({target_name!r}) again.")
-            if self.reader.detect_context() == GameContext.IN_BATTLE:
+            if self._autopilot_unfinished():
                 # Still fighting after a full auto pass — take over for the hard call.
                 why = self._hand_back_reason() or (f"A tough trainer battle en route to {target_name} isn't resolving on autopilot.")
-                return f"{why} Take over with use_move / switch_pokemon / use_item, then go_to({target_name!r}) again."
+                return f"{why} Take over with use_move / switch_pokemon / use_item, then {call or f'go_to({target_name!r})'} again."
             if low_hp_stop and party and party[0].max_hp and party[0].hp_percent < self._TRAVEL_HP_FLOOR:
                 return (f"Beat a trainer en route to {target_name}, but your lead's HP is "
                         f"low ({party[0].hp_percent:.0%}) — call heal(), then "
@@ -1138,7 +1138,7 @@ class NavMixin:
             return f"A wild battle started en route to {target_name}. {flee} When it is over, go_to({target_name!r}) again."
         if "Got away" not in flee and mode == "flee":
             self._auto_fight()                     # a heal trip: no time to bother the model — win it and carry on
-            if self.reader.detect_context() != GameContext.IN_BATTLE:
+            if not self._autopilot_unfinished():
                 return None
         if "Got away" not in flee:
             back = self._hand_back_reason()

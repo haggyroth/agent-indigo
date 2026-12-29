@@ -15,6 +15,7 @@ from knowledge.places import place_name
 from knowledge.party import boss_lead as boss_lead_slot, travel_lead as travel_lead_slot
 from knowledge.run_modes import COMPLETIONIST
 from knowledge.travel_rules import no_walk_reason
+from knowledge.vr_data import FLOORS as VR_FLOORS
 
 ITEMFINDER_ITEM = 261
 FLAG_BEAT_RIVAL_IN_OAKS_LAB = 0x258       # from then on Mom heals the party at home in Pallet Town
@@ -108,7 +109,7 @@ class OverworldMixin:
         return (", ".join(new) if new else "an item"), ""
 
     def _pick_up_items(self) -> str:
-        """Collect every item ball currently visible on this map. For each, walks up
+        """Collect every item ball on this map: the ones on screen and, from the game's own flags, the ones too far off to be loaded. For each, walks up
         next to it, faces it, presses A, and advances the 'found ITEM!' text — the
         deterministic version of what the model would otherwise fumble. Confirms each
         pickup by the inventory growing (or the ball vanishing). A ball it cannot reach is left with
@@ -119,23 +120,27 @@ class OverworldMixin:
             return f"Can only pick up items while walking around. {now}"
         got: list[str] = []
         missed: dict[tuple, str] = {}
-        for _ in range(8):                       # bounded: at most 8 balls per call
-            balls = [b for b in self.reader.read_item_ball_tiles() if tuple(b) not in missed]
+        here = tuple(self.reader.read_current_map())
+        for _ in range(12):                      # bounded: at most 12 balls per call
+            off_screen = {(x, y): flag for flag, x, y in sweeps.open_items(here, self.reader.read_flag)}      # only balls near the player are loaded
+            balls = [b for b in {tuple(t) for t in self.reader.read_item_ball_tiles()} | set(off_screen) if b not in missed]
             if not balls:
                 break
             px, py = self.reader.read_player_pos()
-            bx, by = min(balls, key=lambda t: abs(t[0] - px) + abs(t[1] - py))
-            names, problem = self._pick_ball(bx, by)
+            bx, by = min(balls, key=lambda t: (abs(t[0] - px) + abs(t[1] - py), t))
+            names, problem = self._pick_ball(bx, by, flag=off_screen.get((bx, by)))
             if problem and self.reader.detect_context() != GameContext.OVERWORLD:
                 return self._pickup_result(got, f"{problem} — deal with that, then call pick_up_items() again")      # what stopped the walk comes first
             if problem:
-                missed[(bx, by)] = self._with_why(problem, (bx, by))
+                missed[(bx, by)] = problem if here in VR_FLOORS else self._with_why(problem, (bx, by))
                 continue
             got.append(names)
         left = list(missed.values())
+        if left and here in VR_FLOORS:        # the walker does not push boulders for an item, and quest('victory_road') goes to the Plateau, not to it
+            left.append("quest('sweep victory road') plans the boulder pushes to them")
         if self._completion_run():
             found, problems = self._pick_every_hidden_here()
-            return self._pickup_result(got + found, "; ".join(left + problems), every_hidden=True)
+            return self._pickup_result(got + found, "; ".join(left + problems), every_hidden=True, known_map=here in sweeps.MAP_AREA)
         got += self._pick_hidden_here()
         if self.reader.detect_context() == GameContext.IN_BATTLE:
             left.append("a battle started on the way to a hidden item — play it, then call pick_up_items() again")
@@ -218,11 +223,11 @@ class OverworldMixin:
         return "", f"the Itemfinder did not dig up the {item} at ({x},{y})"
 
     @staticmethod
-    def _pickup_result(got: list[str], problem: str = "", every_hidden: bool = False) -> str:
+    def _pickup_result(got: list[str], problem: str = "", every_hidden: bool = False, known_map: bool = True) -> str:
         if not got and problem:
             return f"No items picked up — {problem}."
         if not got:
-            return ("No item balls or hidden items left on this map." if every_hidden
+            return (("No item balls or hidden items left on this map." if known_map else "No item balls in sight and no hidden items left on this map.") if every_hidden
                     else "No item balls visible here (and no worthwhile hidden items known on this map).")
         head = f"Picked up {len(got)} item(s): {'; '.join(got)}."
         return head + (f" Not picked up: {problem}." if problem else "")
@@ -368,6 +373,17 @@ class OverworldMixin:
         return (f"The Elite Four's rooms are sealed — there is no Pokémon Center to leave for, and nothing more in the Bag is worth using now ({left}). "
                 "Press on with quest('elite_four'): win outright, or if the whole team faints the whiteout returns you to the Plateau's Center fully healed (the League resets).")
 
+    def _not_full_note(self) -> str:
+        """' Still not full: …' — who a heal from the Bag left hurt, sick or fainted ('' when the party is whole). The Bag heal saves Potions, so it must say what it skipped."""
+        left = []
+        for p in self.reader.read_party():
+            name = p.nickname or p.species_name
+            what = "fainted" if p.current_hp == 0 else ", ".join(
+                w for w in (f"{p.current_hp}/{p.max_hp}" if p.current_hp < p.max_hp else "", "" if p.status == "healthy" else p.status) if w)
+            if what:
+                left.append(f"{name} {what}")
+        return f" Still not full: {'; '.join(left)} — use_item(item, target=name) tops one up." if left else ""
+
     def _heal(self, force: bool = False) -> str:
         """Heal the whole party at a Pokémon Center. Travels to the nearest one if
         not already inside, walks to Nurse Joy, and advances the heal dialogue
@@ -392,13 +408,13 @@ class OverworldMixin:
             # Grinding in the cave (its wild L32-48 are the closest fit for a team past the gyms), a heal is a walk OUT to Viridian's Center — the reverse puzzle — not an item-by-item drain of the Bag,
             # which a long session cannot afford; and 1F is just the entrance hall (an empty Bag there means walk out, not "push on" through the boulders at 19 pushes to the first switch).
             grinding = bool(self._grind_run)
-            used = [] if grinding else self._field_heal()
+            used = [] if grinding else self._field_heal() + self._field_cure()
             if used:
-                return f"Victory Road has no Pokémon Center — healed from the Bag instead: {', '.join(used)}."
+                return f"Victory Road has no Pokémon Center — healed from the Bag instead: {', '.join(used)}.{self._not_full_note()}"
             nearer = (cave != (1, 39) or self._vr_forward) and self._plateau_center_nearer(cave)
             if not grinding and cave != (1, 39) and not nearer:
-                return ("Victory Road has no Pokémon Center and the Bag has nothing to heal with — push on to the Indigo Plateau Center "
-                        "(quest('victory_road') resumes) instead of walking back.")
+                return ("Victory Road has no Pokémon Center and there is nothing the Bag heal does here (it revives, cures a status and tops up anyone under half HP) — "
+                        f"push on to the Indigo Plateau Center (quest('victory_road') resumes) instead of walking back.{self._not_full_note()}")
             if nearer:
                 self._vr_forward = True
                 # Past the cave's middle the Plateau's Center is the near one: the way on is shorter than the reverse puzzle back out to Viridian (and a flight from there walks all the way
@@ -1332,8 +1348,9 @@ class OverworldMixin:
                         return f"A wild battle was met while healing ({why}). {fled} When it is over, call heal() / grind() again."
                 if self.reader.detect_context() == GameContext.IN_BATTLE:
                     self._auto_fight()
-                    if why_back := self._hand_back_reason():
-                        return f"{why_back} It is a battle met while healing ({why}) — finish it, then call heal() / grind() again."
+                    why_back = self._hand_back_reason()
+                    if why_back or self._autopilot_unfinished():
+                        return f"{why_back or 'The battle is still on.'} It is a battle met while healing ({why}) — finish it, then call heal() / grind() again."
                 continue
             out = self._heal()
             if not self._party_needs_heal():

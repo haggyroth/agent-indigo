@@ -1,5 +1,6 @@
 """Regressions found in watched runs, replayed on the real ROM (see tests/live/README.md)."""
 import json
+import re
 
 import pytest
 
@@ -1298,6 +1299,10 @@ def test_silph_co_trains_on_the_floors_first(live):
     for _ in range(40):
         live.boost_party(hp=None)                                    # survive the Rockets; the LEVELS stay short of the bar, so it keeps training
         if live.r.detect_context().name == "IN_BATTLE":
+            if c._hand_back_reason():                                    # Smokescreen: the autopilot leaves the fight to the model, so switch as the model would
+                party = live.r.read_party()
+                out_now = live.r.read_active_battle_species()
+                c._execute("switch_pokemon", json.dumps({"target": str(next(i for i, p in enumerate(party, 1) if p.current_hp and p.species_id != out_now))}))
             c._auto_fight()
             continue
         out = c._execute("quest", json.dumps({"name": "silph_co", "auto_trainers": True}))
@@ -1371,15 +1376,15 @@ def test_grind_from_route_4_pocket_goes_back_to_route_3_not_round_to_route_22(li
     assert tuple(live.r.read_current_map()) == (3, 21), out
 
 
-def test_shift_style_hands_the_free_switch_to_a_lagging_teammate_after_a_trainer_mon_faints(live):
+def test_shift_style_offers_the_free_switch_with_a_lagging_teammate_after_a_trainer_mon_faints(live):
     """Battle Style SHIFT on the real ROM: Surge's Voltorb faints with Ivysaur (L30) out and five L22 teammates behind it. The 'Will you change
-    POKéMON?' box comes up and the bot answers YES itself, sending in the strongest healthy laggard at no cost of a turn (the result says so)."""
+    POKéMON?' box comes up, the result puts it to the model with the lagging teammate to send in, and nothing is switched until the model says so."""
     from game.options import apply_battle_style
     live.load("vermilion_gym_surge")
     apply_battle_style(live.m, "shift")
     c = live.c
     ace = live.r.read_party()[0].species_id
-    auto = ""
+    offer = ""
     for _ in range(40):
         live.heal_hp()
         if live.r.detect_context().name != "IN_BATTLE":
@@ -1387,12 +1392,15 @@ def test_shift_style_hands_the_free_switch_to_a_lagging_teammate_after_a_trainer
             continue
         moves = live.r.read_active_battle_moves()[1]
         out = c._execute("use_move", json.dumps({"move": moves[0]}))
-        if "Auto: the free switch" in out:
-            auto = out
+        if "FREE SWITCH" in out:
+            offer = out
             break
-    assert auto, "no automatic free switch happened"
-    assert "FREE switch" in auto and not c._shift_prompt_live()
-    assert live.r.read_active_battle_species() != ace and live.r.read_party()[0].level >= 22
+    assert offer, "the free switch was never offered"
+    assert c._shift_prompt_live() and live.r.read_active_battle_species() == ace, offer
+    name = re.search(r"switch_pokemon\('([^<']+)'\) to send it in", offer).group(1)
+    out = c._execute("switch_pokemon", json.dumps({"target": name}))
+    assert "FREE switch" in out and not c._shift_prompt_live(), out
+    assert live.r.read_active_battle_species() != ace
 
 
 def test_free_switch_offer_names_the_trainers_next_pokemon(live, monkeypatch):
@@ -1402,7 +1410,6 @@ def test_free_switch_offer_names_the_trainers_next_pokemon(live, monkeypatch):
     live.load("vermilion_gym_surge")
     apply_battle_style(live.m, "shift")
     c = live.c
-    monkeypatch.setattr(c, "_shift_to_trainee", lambda: "")          # leave the box to the model (no automatic switch)
     out = ""
     for _ in range(40):
         live.heal_hp()

@@ -632,6 +632,16 @@ class LeafGreenReader:
         already face steps onto the tile instead of turning."""
         return self._FACING.get(self.client.read8(Addr.OW_PLAYER + 0x18) & 0x0F)
 
+    def read_foe_trainer_items(self) -> list[int]:
+        """The item ids the foe's trainer has left to use in this battle ([] when there are none, or no battle has set the list up)."""
+        resources = self.client.read32(Addr.BATTLE_RESOURCES_PTR)
+        if not 0x02000000 <= resources < 0x02040000:
+            return []
+        history = self.client.read32(resources + 0x18)
+        if not 0x02000000 <= history < 0x02040000:
+            return []
+        return [item for i in range(4) if (item := self.client.read16(history + 0x24 + 2 * i))]
+
     def read_enemy_party(self) -> list[PokemonStatus]:
         """The opponent's whole team (gEnemyParty[0..5], empty slots dropped) — HP as stored in the party structs, so the mon that is
         out right now may be stale until it leaves the field; use it to COUNT what a trainer has left, not to read the live foe."""

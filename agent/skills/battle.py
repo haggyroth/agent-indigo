@@ -5,6 +5,7 @@ from agent.skills.base import log_once
 from game.memory_reader import active_slot, sides
 from game.state import can_battle, shown_name, true_species
 import re
+from collections import Counter
 
 
 class BattleMixin:
@@ -330,7 +331,7 @@ class BattleMixin:
                 # resolve per policy rather than mashing A into an overwrite.
                 learn = self._maybe_drive_learn()
                 if learn:
-                    return f"Used {move_label}. {learn}."
+                    return f"Used {move_label}. {learn}. {self._battle_settle()}"      # played on: stopping here reported the fainted foe
                 if self.reader.detect_context() != GameContext.IN_BATTLE and self._battle_truly_over():
                     return f"Used {move_label} (battle ended). {self._after_battle()}".rstrip()
                 # The active mon fainted (or was swapped out) before the move resolved — its
@@ -801,29 +802,6 @@ class BattleMixin:
             self.mgba.tick(20)
         self._shift_offered = False
 
-    def _shift_to_trainee(self) -> str:
-        """Use the free switch ourselves when the ace is on the field and a lagging teammate can take the next fight (knowledge.party.pick_shift_trainee):
-        a watched run left the ace 8-11 levels over a team that never got a turn because the model never took the offer. '' = nothing done."""
-        from knowledge.party import pick_shift_trainee
-        try:
-            party = self.reader.read_party()
-            idx = active_slot(self.reader, party)
-            idx = -1 if idx is None else idx
-            left = [m.level for m in self.reader.read_enemy_party() if m.current_hp > 0]
-            pick = pick_shift_trainee(party, idx, left)
-        except Exception:
-            log_once("battle._shift_to_trainee", "battle._shift_to_trainee: tolerated failure (leaving the choice to the model)")
-            return ""
-        if pick is None:
-            return ""
-        out = self._switch_pokemon(str(pick + 1))
-        if not out.startswith("Switched in"):
-            self._decline_shift_prompt()
-            return ""
-        ace = party[idx]
-        return (f"{out} (Auto: the free switch sent the lagging {party[pick].nickname or party[pick].species_name} in so the team levels up evenly — "
-                f"{ace.nickname or ace.species_name} stays on the bench unless things go badly: switch_pokemon('{ace.nickname or ace.species_name}') swaps it back.)")
-
     def _shift_offer(self) -> str:
         """The model-facing text for that box ('' = nothing worth offering): who could be sent in, free of charge."""
         from knowledge.battle import shift_switch_offer
@@ -832,8 +810,8 @@ class BattleMixin:
             idx = active_slot(self.reader, party)
             idx = -1 if idx is None else idx
             foe = self.reader.read_enemy_lead()
-            left = sum(1 for m in self.reader.read_enemy_party() if m.current_hp > 0)
-            return shift_switch_offer(party, idx, left, (foe.level or 0) if foe else 0, self.reader.read_next_foe())
+            left = [m.level for m in self.reader.read_enemy_party() if m.current_hp > 0]
+            return shift_switch_offer(party, idx, len(left), (foe.level or 0) if foe else 0, self.reader.read_next_foe(), left)
         except Exception:
             log_once("battle._shift_offer", "battle._shift_offer: tolerated failure (declining the switch)")
             return ""
@@ -897,8 +875,6 @@ class BattleMixin:
             if learn:
                 return learn
             if self._shift_prompt_live():        # Battle Style SHIFT: put the free switch to the model ONCE; its next action answers the box
-                if (auto := self._shift_to_trainee()):
-                    return auto
                 if not self._shift_offered and (offer := self._shift_offer()):
                     self._shift_offered = True
                     return offer
@@ -1523,7 +1499,12 @@ class BattleMixin:
                 # The foe is down: the win text / the trainer's next send-out still has to play.
                 # Drive it to the next decision point NOW rather than leaving the model to guess
                 # (it spent ~190 calls pressing advance_dialog on this exact screen).
-                return f" [{'; '.join(bits)}] {self._battle_settle()}"
+                species = self.mgba.read16(Addr.BATTLE_MON0_SPECIES)
+                after = self._battle_settle()
+                # A Self-Destruct downs the foe before its damage lands on us: the HP read above can be from before it (a run was told 109 HP with 40 left).
+                if mx and self.mgba.read16(Addr.BATTLE_MON0_SPECIES) == species and (now := self.reader.read_active_battle_hp()) < mine:
+                    bits[-1] = f"yours {now}/{mx}"
+                return f" [{'; '.join(bits)}] {after}"
             warn = ""
             try:
                 from knowledge.party import low_hp_switch_hint
@@ -1695,7 +1676,8 @@ class BattleMixin:
         free = " It was a FREE switch (Battle Style SHIFT): no turn was spent." if shift else ""
         done = f"Switched in {mon.species_name} (L{mon.level}). It's now your active Pokémon.{free}"
         if forced or shift:
-            return done
+            # The foe's next Pokémon is still to come out: the reply used to carry the fainted one ("foe Seaking 0/82").
+            return f"{done} {self._battle_settle()}"
         # A switch costs the turn: play the foe's reply out before answering, or the next call meets it half-way (its Whirlwind had already dragged somebody else in).
         after = self._item_turn_summary()
         if self.reader.detect_context() == GameContext.IN_BATTLE and self.reader.read_active_battle_hp() and not is_out():
@@ -2025,6 +2007,51 @@ class BattleMixin:
             return ""
         return (f"Automatic fighting stopped: accuracy is badly lowered for {who}, so its moves keep missing. switch_pokemon restores it"
                 + (", or flee_battle()." if wild else "."))
+
+    def _foe_items_watch(self) -> tuple | None:
+        """What the foe's trainer still holds, read before a tool runs (the trainer picks the turn's item before we pick our move). None outside a trainer battle."""
+        from game.constants import Addr
+        try:
+            if not self._battle_is_on() or not self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER:
+                self._foe_items_seen = None
+                return None
+            who = tuple(m.personality for m in self.reader.read_enemy_party())
+            items = tuple(self.reader.read_foe_trainer_items())
+        except Exception:
+            log_once("battle._foe_items_watch", "battle._foe_items_watch: tolerated failure (a trainer's item will not be reported)")
+            return None
+        seen = self._foe_items_seen
+        if seen is None or seen[0] != who or Counter(items) - Counter(seen[1]):      # another battle (a rematch brings the items back)
+            self._foe_items_seen = (who, items)
+        return items
+
+    def _foe_item_note(self, name: str, result: str) -> str:
+        """The game prints a trainer's item in a text box we press through, and the model only saw the foe's HP go up: say what was used, after a call that played a turn."""
+        from knowledge.shopping import ITEM_NAMES, item_label
+        if (name not in ("use_move", "use_item", "switch_pokemon") or not result.startswith(("Used ", "Switched in", "Your lead fainted"))
+                or "It was a FREE switch" in result or self._foe_items_seen is None):
+            return ""
+        if not self._battle_is_on():                 # the game frees the list with the battle: an empty one then says nothing
+            return ""
+        items = tuple(self.reader.read_foe_trainer_items())
+        used = Counter(self._foe_items_seen[1]) - Counter(items)
+        if not used:
+            return ""
+        self._foe_items_seen = (self._foe_items_seen[0], items)
+        what = " and ".join(f"a {ITEM_NAMES.get(i, item_label(i))}" for i in used.elements())
+        return f" ⚠ The foe's trainer used {what} in that turn: HP or a status the foe got back is from it."
+
+    def _battle_is_on(self) -> bool:
+        """A battle is up, whatever screen it shows: the party screen the game forces after a faint reads as a menu."""
+        from game.state import GameContext
+        return self.reader.detect_context() == GameContext.IN_BATTLE or self._forced_replacement()
+
+    def _autopilot_unfinished(self) -> bool:
+        """Right after an _auto_fight: has the battle NOT ended? The game's outcome byte stays 0 until it does (a run took a rival fight that stopped on another screen for
+        a win, and started a trip to heal in the middle of it). Meaningless unless a battle was just on: the byte also reads 0 before the first one."""
+        from game.constants import Addr
+        from game.state import GameContext
+        return self.reader.detect_context() == GameContext.IN_BATTLE or self.mgba.read8(Addr.BATTLE_OUTCOME) == 0
 
     def _auto_fight(self) -> None:
         """Fight the current battle with the best damaging move each turn — to the end, unless it has to be handed back (_hand_back_reason)."""

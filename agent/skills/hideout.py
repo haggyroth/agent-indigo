@@ -64,20 +64,23 @@ class HideoutMixin:
 
     def _hideout_travel(self, dest: str, target: tuple, call: str, auto_trainers: bool):
         """One resumable travel leg. None = arrived; else the message to return (a battle for the model, or why it stopped)."""
+        still = 0
         for _ in range(8):
             if tuple(self.reader.read_current_map()) == target:
                 return None
+            before = (tuple(self.reader.read_current_map()), tuple(self.reader.read_player_pos()))
             out = self._go_to(dest, mode="yield", auto_trainers=auto_trainers, resume_call=call)
             if tuple(self.reader.read_current_map()) == target:
                 return None
-            if self.reader.detect_context() == GameContext.IN_BATTLE:
+            if self._battle_is_on():
                 return out
             if "heal()" in out or "Lost a trainer" in out:
                 heal = self._heal()
                 if not heal.startswith(("Healed", "Party is already")):
                     return f"Couldn't heal on the way to {dest} ({heal}) — heal(), then {call} again."
                 continue
-            if "Can't get to" in out or "No route" in out or "Blocked" in out or "gated" in out:
+            still = still + 1 if (tuple(self.reader.read_current_map()), tuple(self.reader.read_player_pos())) == before else 0
+            if still >= 2 or "Can't get to" in out or "No route" in out or "Blocked" in out or "gated" in out:
                 return f"Can't reach {dest}: {out}"
         return f"Didn't reach {dest} yet — call {call} again to continue (it resumes)."
 
@@ -88,8 +91,8 @@ class HideoutMixin:
         if auto_trainers:
             self._auto_fight()
             self._advance_to_control(tries=20)
-            if self.reader.detect_context() == GameContext.IN_BATTLE:
-                return self._quest_battle(call, label)
+            if self._autopilot_unfinished():
+                return self._quest_battle(call, label) or f"The trainer battle is still on — finish it, then call {call} again."
             return None
         return self._quest_battle(call, label)
 

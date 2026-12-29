@@ -340,10 +340,10 @@ def _next_foe_note(party, me, next_foe) -> str:
     return out + (" " + better if better else "")
 
 
-def shift_switch_offer(party, active_idx: int, foes_left: int, foe_level: int = 0, next_foe=None) -> str:
-    """The text for the trainer's 'Will you change POKéMON?' box (Battle Style SHIFT): a switch now is FREE (no turn lost). Names the lagging
-    teammate worth sending in, or says to stay. '' when there is nobody healthy to switch to. Pure."""
-    from knowledge.party import lagging_mons
+def shift_switch_offer(party, active_idx: int, foes_left: int, foe_level: int = 0, next_foe=None, foe_levels_left=()) -> str:
+    """The text for the trainer's 'Will you change POKéMON?' box (Battle Style SHIFT): a switch now is FREE (no turn lost). Suggests the lagging
+    teammate worth sending in (knowledge.party.pick_shift_trainee), or says to stay; the model decides. '' when there is nobody healthy to switch to. Pure."""
+    from knowledge.party import pick_shift_trainee
     if not 0 <= active_idx < len(party):
         return ""
     fit = [(i, p) for i, p in enumerate(party) if i != active_idx and p.max_hp and can_battle(p)]
@@ -353,10 +353,10 @@ def shift_switch_offer(party, active_idx: int, foes_left: int, foe_level: int = 
             f"{f' ({foes_left} left)' if foes_left > 0 else ''} and the game asks if you want to change yours — a switch now costs NO turn.")
     me = party[active_idx]
     head += _next_foe_note(party, me, next_foe)
-    trail = [(i, p) for i, p in lagging_mons(party) if i != active_idx and p.current_hp / p.max_hp >= 0.6]
     top = max(p.level for p in party)
-    if trail and me.level >= top - 7:
-        i, weak = max(trail, key=lambda ip: ip[1].level)             # the strongest of the laggards: the likeliest to survive
+    pick = pick_shift_trainee(party, active_idx, foe_levels_left)
+    if pick is not None:
+        weak = party[pick]
         nm = weak.nickname or weak.species_name
         return (f"{head} {me.nickname or me.species_name} (L{me.level}) is your top level (L{top}) and keeps taking the XP while {nm} (L{weak.level}) "
                 f"trails — switch_pokemon('{nm}') to send it in (it takes the next fight; once it has shared the XP you can switch the ace back in), "

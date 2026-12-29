@@ -55,7 +55,7 @@ def test_a_healthy_party_still_auto_fights_a_travel_trainer_in_flee_mode():
     from game.constants import Addr
     c = client()
     fought = []
-    c.mgba = NS(read32=lambda a: Addr.BATTLE_TYPE_TRAINER if a == Addr.BATTLE_TYPE_FLAGS else 0, read8=lambda a: 0)
+    c.mgba = NS(read32=lambda a: Addr.BATTLE_TYPE_TRAINER if a == Addr.BATTLE_TYPE_FLAGS else 0, read8=lambda a: Addr.B_OUTCOME_WON)
     c._has_must_need = lambda: False
     c._lagging_mons = lambda: []
     c._auto_fight = lambda: fought.append(1)
@@ -69,7 +69,7 @@ def test_only_heal_hands_the_trainer_over_gym_puzzles_and_grind_keep_the_autopil
     from game.constants import Addr
     c = client()
     fought = []
-    c.mgba = NS(read32=lambda a: Addr.BATTLE_TYPE_TRAINER if a == Addr.BATTLE_TYPE_FLAGS else 0, read8=lambda a: 0)
+    c.mgba = NS(read32=lambda a: Addr.BATTLE_TYPE_TRAINER if a == Addr.BATTLE_TYPE_FLAGS else 0, read8=lambda a: Addr.B_OUTCOME_WON)
     c._has_must_need = lambda: True                                   # a hurt party
     c._lagging_mons = lambda: []
     c._auto_fight = lambda: fought.append(1)

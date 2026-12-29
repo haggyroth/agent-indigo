@@ -77,6 +77,7 @@ class SkillState:
     _failed_grass = lazy(dict)    # {grass map: times go_to ended there without arriving (stall / budget)} — 2 strikes and grind stops picking it
     _own_switch = False           # we sent somebody in ourselves since use_move began (the automatic free switch after a KO): not the foe's Whirlwind
     _shift_offered = False        # the trainer's 'Will you change POKéMON?' box (Battle Style SHIFT) was already put to the model: a 2nd look declines it
+    _foe_items_seen: tuple | None = None   # battle: (the foe's team, the items its trainer still held) as last told to the model; None outside a trainer battle
     _sealed_grass = lazy(set)     # maps whose only grass is walled off (a Cut-tree pocket) and the party cannot Cut: skip them
     _edge_fail = lazy(dict)       # {(map, direction): n} seamless-edge crossings that failed
     _avoid_maps = ()              # maps travel must not route through (the Safari Zone quest keeps clear of its own exit)

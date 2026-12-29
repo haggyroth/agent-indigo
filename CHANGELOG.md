@@ -17,10 +17,18 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Changed
 
+- **The free switch is the model's choice.** After a trainer's Pokémon fainted the agent switched a lagging teammate in by itself; in one run it did so seven times and the model spent a turn switching out again five times. The offer now names the teammate worth sending in and waits for the model.
+- **Before the League, `shop()` buys Revives and healing ahead of Ultra Balls.** With legendaries uncaught a run spent about ¥47,000 on balls and reached the Elite Four with ¥688. The League's base stock of heals is bought first, then a handful of balls, then extra heals, and balls only from what is left.
 - **Automatic fighting hands a battle back when accuracy is badly lowered** (three stages or more: Sand Attack, Smokescreen, Flash). It used to carry on missing: `grind` kept a 4 HP Jigglypuff at accuracy −6 using Rollout until the watchdog stopped it. The model now gets the battle, to switch (which restores accuracy) or flee.
 
 ### Fixed
 
+- **A move tutor on Victory Road is reached, or the reason is given.** `tutor()` used the ordinary walker, which cannot push boulders, and answered "call tutor again" every time. It now plans the pushes, and a trip that stops moving hands over its reason (the Safari and Hideout trips too).
+- **`pick_up_items` finds item balls that are not on screen.** Only nearby balls are loaded, so a floor with eight untaken items read as empty.
+- **A fight the autopilot did not finish is not taken for a win.** A rival battle that stopped on another screen started a heal trip in the middle of the battle.
+- **Battle replies show what happened.** A trainer's item is named on the turn it is used; a free or forced switch no longer reports the fainted foe; our HP after a Self-Destruct is read after the damage lands.
+- **`quest('victory_road')` no longer says "Reached Indigo Plateau" at the cave door on Route 23**: it waits for the door to finish and walks the rest.
+- **Healing from the Bag inside Victory Road cures status too**, and says who is still hurt, sick or fainted.
 - **Two-on-two battles are played choice by choice.** The agent only looked at the left-hand Pokémon on each side. Once the left foe had fainted every turn read "foe fainted" and A was pressed through whole turns until the watchdog stopped it; when the partner's first move was Disabled the battle froze. The memory reader now knows which of our two is choosing and which foe still stands. The model picks a move, a switch or an item for each of its two Pokémon, and the observation shows all four.
 - **A Pokémon blown away by Whirlwind or Roar has not "fainted", and nobody else's move is used in its place.** `switch_pokemon` answered before the foe's reply had played, and the next `use_move` pressed its slot number on whichever Pokémon had been dragged in. A switch now plays its turn out and reports it, and a move is only pressed for the Pokémon it was meant for.
 - **`grind()` trains for the rematch it was called for.** After a loss in a gym `challenge_leader` asked for eight more levels in all and named `grind()`, which answered that the party was balanced and did nothing. It now lifts everybody to the level that brings that total.

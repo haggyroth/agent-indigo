@@ -112,6 +112,8 @@ class Addr:
     # offered MOVE_TO_LEARN. 0 at battle start, walks the party after each KO, PARTY_SIZE (6) once everyone has had theirs. Verified live: 1 for the whole prompt of a
     # switched-in slot-2 Pikachu, then 6.
     BATTLE_STRUCT_PTR  = 0x02023FE8
+    # gBattleResources (struct BattleResources *): +0x18 battleHistory, whose +0x24 holds the foe trainer's four u16 items. The AI zeroes one as it decides to use it.
+    BATTLE_RESOURCES_PTR = 0x02023FF4
     EXP_GETTER_OFFSET  = 0x10
     # gBattleScripting.learnMoveState (u8) — the level-up move-learn state machine.
     # Derived + verified live: 0 in a normal battle; 1 ("Delete a move?" box, waiting
@@ -176,7 +178,7 @@ class Addr:
     CB2_MAP_LOAD    = 0x0805671D
     # The whole warp-load run of callback2 values (CB2_OVERWORLD -> these three -> CB2_OVERWORLD). While any of them is live a map is loading: never a menu, whatever the stale
     # MENU_OPEN byte says (it is not a boolean — it stays 1, or any other value, after a menu closes — and a warp that followed read as IN_MENU, #402).
-    CB2_MAP_LOAD_SET = (0x0805671D, 0x080C9BD1, 0x0805674D, 0x08056809)       # the last one: back to the field from a battle or a full-screen menu (it read IN_MENU: MENU_OPEN over-stays)
+    CB2_MAP_LOAD_SET = (0x0805671D, 0x080C9BD1, 0x080C9BA5, 0x0805674D, 0x08056809)       # the last one: back to the field from a battle or a full-screen menu (it read IN_MENU: MENU_OPEN over-stays)
     # gTasks (16 × 0x28 bytes: func u32, isActive u8 …). On the field callback the Start menu is a task (0x0806F1F1, present only while it is open) and a warp's fade-out / fade-in
     # are tasks too; they are what tells a menu from a warp fade when the stale MENU_OPEN byte and FIELD_LOCKED read the same for both.
     TASKS_BASE, TASK_STRIDE, TASK_COUNT = 0x03005090, 0x28, 16
