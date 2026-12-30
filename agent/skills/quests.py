@@ -291,7 +291,7 @@ class QuestMixin:
             from knowledge.gates import _FLY_HINT
             return f"Not yet — Fly first. {_FLY_HINT}"              # a gate, not a warning: the cave has no way home without it
         from config import LEAGUE_LOSS_BUMP, LEAGUE_LOSS_RULE
-        from knowledge.beat_readiness import hard_wall, loss_advice, readiness
+        from knowledge.beat_readiness import beat_for_map, hard_wall, level_shortfall, loss_advice, readiness
         from knowledge.league_rooms import LEAGUE_ROOM_MAPS
         # The level wall and the readiness advice guard the League's DOOR. Once inside a room there is nothing to be ready for: the rooms are sealed, the only ways on are to win or to
         # lose, and refusing there strands the player (a chain run under LEAGUE_LOSS_RULE=wall beat Lorelei, stood in her room under the raised bar and looped grind / quest until the stall detector ended it).
@@ -300,7 +300,7 @@ class QuestMixin:
         inside_league = beat.key == "elite_four" and tuple(self.reader.read_current_map()) in LEAGUE_ROOM_MAPS
         losses = int(self.ltm.data.get("league_losses", 0)) if beat.key == "elite_four" and not rematch else 0
         if not inside_league:
-            if (wall := "" if rematch else hard_wall(beat.key, self.reader.read_party(), losses, LEAGUE_LOSS_BUMP, LEAGUE_LOSS_RULE)):
+            if (wall := "" if rematch else hard_wall(beat.key, self.reader.read_party(), losses, LEAGUE_LOSS_BUMP, LEAGUE_LOSS_RULE, self._bag_or_none())):
                 if not self.nuzlocke:
                     return wall                                  # the League's level wall: every call, no "go anyway" (a run threw itself at it eleven times)
                 if "elite_four:wall" not in self._ready_warned:  # a Nuzlocke's dead can put five L46+ out of reach for good: advice there, said once
@@ -324,7 +324,10 @@ class QuestMixin:
                                       hint(max((p.level for p in party), default=0), int(data.get("badges_earned", 0)), self.reader.read_flag, self._has_bicycle()) if losses and party else "")):
                     return wall                                  # a whiteout inside this beat raised its bar: no "go anyway"
             rkey = "elite_four_rematch" if rematch else beat.key
-            if rkey not in self._ready_warned and (warn := readiness(rkey, self.reader.read_party(), self._bag_or_none())):
+            # Already standing in the beat's own area, short of nothing but supplies: go on. Refusing there sent a run with ¥532 out of Victory Road to shop, where it could buy nothing, and back.
+            party = self.reader.read_party()
+            already_there = beat_for_map(tuple(self.reader.read_current_map())) == beat.key and not level_shortfall(beat.key, party)
+            if rkey not in self._ready_warned and not already_there and (warn := readiness(rkey, party, self._bag_or_none())):
                 self._ready_warned.add(rkey)                # once per beat: a second call (or a resumed one) goes ahead
                 return warn
         return {"ss_ticket": self._get_ss_ticket, "cut": self._get_cut, "surf": self._get_surf,

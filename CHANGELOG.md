@@ -5,6 +5,21 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Changed
+
+- **`grind()` hands every wild battle to the model.** The `auto_battles` argument is gone, and a balancing session no longer fights 12 encounters by itself. While `grind()` runs, a trainer met on the way to heal, or a wild Pokémon that will not let the party go, is also the model's. Trips still run from wild Pokémon when healing or relocating.
+
+### Fixed
+
+- **The walks back and forth through Victory Road after the eighth badge.** Once the Indigo Plateau can be reached, `grind()` trains in the east pocket of Victory Road 2F, next to the Plateau's Pokémon Center, instead of on 1F with a heal in Viridian City.
+- A heal from 2F walks to the Plateau's Center instead of walking to the town, out again and flying back.
+- The distance from a door on Route 23's north half no longer counts the whole route, so a short walk no longer loses to a flight.
+- A lead under 60% HP is healed from the Bag in the cave, and a scratch with nothing in the Bag no longer makes `heal()` leave it.
+- `grind()` stops to heal when two Pokémon (or half the team) have fainted. When only the Pokémon in training is hurt and the Bag holds a potion, it offers that first.
+- The teammate suggested to finish a training fight is chosen by type matchup before level.
+- The Elite Four's level wall, and `grind()`, say what the Rare Candies in the Bag would do about the gap.
+- `quest('victory_road')` no longer sends a party already inside the cave away for supplies.
+
 ### Documentation
 
 - The README is rewritten, with screenshots, a battle-turn animation and charts of the two Hall of Fame playthroughs (`docs/assets/make_charts.py`).

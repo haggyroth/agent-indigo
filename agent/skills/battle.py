@@ -1510,7 +1510,7 @@ class BattleMixin:
                 from knowledge.party import low_hp_switch_hint
                 party = self.reader.read_party()
                 idx = active_slot(self.reader, party)
-                warn = low_hp_switch_hint(party, -1 if idx is None else idx, mine, mx, (foe.level or 0) if foe else 0)
+                warn = low_hp_switch_hint(party, -1 if idx is None else idx, mine, mx, (foe.level or 0) if foe else 0, self._battle_types()[1])
             except Exception:
                 log_once("battle._turn_summary.hint", "battle._turn_summary: switch hint unavailable (continuing without it)")
             return (f" [{'; '.join(bits)}] Still in battle — call use_move again (do NOT press A or wait)."

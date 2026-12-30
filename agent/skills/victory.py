@@ -173,6 +173,10 @@ class VictoryMixin:
             elif (b := self._hideout_fight(call, "Victory Road", auto_trainers)):
                 return b
             budget -= 0 if fighting else 1            # a wild fight played on autopilot is not a puzzle step: a cave this thick with encounters used to run the budget dry mid-puzzle
+            # A trip for Route 23's north half itself ends there, BEFORE the "already on the Plateau's side" stop: after one visit to the Plateau that stop walked a heal trip from 2F on to the
+            # town, the trip walked back out to Route 23, and a flight took it to the town again.
+            if to_route23 and tuple(self.reader.read_current_map()) == ROUTE_23 and map_graph.region_at(ROUTE_23, *self.reader.read_player_pos()) == "0":
+                return None
             if not back and self.reader.read_flag(FLAG_INDIGO) and self._plateau_side():
                 break
             if self.reader.detect_context() != GameContext.OVERWORLD:
@@ -218,8 +222,10 @@ class VictoryMixin:
         if back:
             return f"Made progress on the way out of Victory Road — call {call} again to continue (it resumes)."
         self._advance_to_control(tries=30)                     # the cave's door is still fading in: the screen reads as a menu until the map has loaded
+        if to_route23 and tuple(self.reader.read_current_map()) == ROUTE_23 and self._plateau_side():
+            return None
         if tuple(self.reader.read_current_map()) == ROUTE_23 and self._plateau_side():          # out of the cave is not at the Plateau: walk the rest
-            if (msg := self._hideout_travel("Indigo Plateau", INDIGO_PLATEAU, call, auto_trainers)):
+            if (msg := self._hideout_travel("Indigo Plateau", INDIGO_PLATEAU, call, auto_trainers, mode=mode)):
                 return msg
         if tuple(self.reader.read_current_map()) == INDIGO_PLATEAU or self._plateau_side():      # the Plateau flag alone is set by any earlier visit: it says nothing about where the player is now
             return "Reached Indigo Plateau. Heal and save at its Pokémon Center, stock up, then the Elite Four's door (north)."

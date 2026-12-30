@@ -58,7 +58,7 @@ from knowledge import story_beats as sb          # noqa: E402
 def client(levels, beaten_flags=(), losses=0):
     c = AgentClient.__new__(AgentClient)
     flags = set(beaten_flags)
-    c.reader = NS(read_party=lambda: [mon(lv) for lv in levels], read_flag=lambda f: f in flags, read_key_items=lambda: [], read_bag=lambda: {})
+    c.reader = NS(read_party=lambda: [mon(lv) for lv in levels], read_flag=lambda f: f in flags, read_key_items=lambda: [], read_bag=lambda: {}, read_current_map=lambda: (3, 6))
     c.ltm = NS(data={"beat_losses": {"silph_co": losses}} if losses else {})
     c._story = lambda: {b.key: "next" for b in sb.BEATS}
     c._bag_or_none = lambda: None

@@ -43,6 +43,8 @@ def _grind(live, args, rounds=60):
         if "forcing a replacement" in out:             # the model would switch_pokemon; the auto-sender stands in
             live.c._send_next_mon()
             continue
+        if "Top it up with" in out:                    # grind() offers a potion for a hurt trainee; calling again as it is sends it to a Center
+            continue
         if "still going" not in out and ("while grinding" not in out or live.r.detect_context() != GameContext.IN_BATTLE):
             break
         live.fight_on()                                     # play the encounter out (it may take several passes)
@@ -57,9 +59,7 @@ def test_grind_balance_never_spins_with_attacks_out_of_pp(live, monkeypatch):
     live.load("threemon")
     live.patch_mon(0, [33, 45, 73, 22], [0, 40, 0, 0], level=19, exp=4575)   # attacks gone, L19
     live.patch_mon(2, [106, 81, 0, 0], [30, 40, 0, 0])                         # Harden-only trainee
-    out = live.c._execute("grind", json.dumps({"auto_battles": 0}))   # one call: it must end (heal, hand over, or time limit).
-    # auto_battles=0 pins the model-driven path: the new autopilot default changes how much game/Python state this leaves behind, and
-    # test_watchdog_cuts_off… (next) is sensitive to that (it relies on the watchdog firing before its stubbed relocation can matter)
+    out = live.c._execute("grind", json.dumps({}))   # one call: it must end (heal, hand over, or time limit).
     assert "no progress" not in out, out          # a stall = the bug; a plain time limit is fine
     assert ("heal" in out or "time limit" in out or "Party balanced" in out or "Training progress" in out
             or "while grinding" in out), out
@@ -86,9 +86,13 @@ def test_watchdog_cuts_off_the_old_status_spam_bug(live, monkeypatch):
     monkeypatch.setattr(live.c, "_no_attack_turn", lambda: live.c._use_move("Growl"))
     monkeypatch.setattr(kp, "can_attack", lambda m: True)
     monkeypatch.setattr(kp, "attack_pp", lambda m: 99)
-    monkeypatch.setattr(live.c, "_relocate_to_grass", lambda **kw: True)       # stay in the forest: this test is about the fights
-    monkeypatch.setattr(live.c, "_grind_futile", lambda best, target: "")      # (grind(40) at L19 in Viridian Forest is rightly refused as futile; here we want the fights)
-    out = live.c._execute("grind", json.dumps({"level": 40, "auto_battles": 50}))   # autopilot: the bug lives there
+    assert live.wild_battle()
+
+    def fight_forever(*_a):                        # grind() fights nothing itself any more: drive the autopilot under its frame budget, which is where the spin lived
+        while True:
+            live.c._auto_fight()
+    monkeypatch.setattr(live.c, "_grind_inner", fight_forever)
+    out = live.c._execute("grind", json.dumps({}))
     assert "was stopped" in out and "no progress" in out, out
 
 

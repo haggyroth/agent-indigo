@@ -10,6 +10,7 @@ from game.memory_reader import active_slot
 from game.state import GameContext
 from knowledge import sweeps
 from knowledge.game_corner_data import COIN_CASE
+from knowledge.grind_routes import VR_1F, VR_POCKET
 from knowledge.league_rooms import LEAGUE_ROOM_MAPS
 from knowledge.navigation import MAP_NAMES
 from knowledge.places import place_name
@@ -324,6 +325,16 @@ class OverworldMixin:
         except Exception:
             return False
 
+    def _cave_can_wait(self) -> bool:
+        """Is the party good enough to stay in Victory Road: nobody fainted, under half HP, carrying a status or out of attacking PP? go_to's "heal first" also asks 60% of the lead,
+        which in the cave meant leaving it (a walk back to Viridian) over a scratch."""
+        from knowledge.party import out_of_attacks, party_needs_restock
+        from knowledge.readiness import HURT_FRACTION
+        party = self.reader.read_party()
+        if not party or any(p.max_hp and (p.current_hp < HURT_FRACTION * p.max_hp or p.status != "healthy" or out_of_attacks(p)) for p in party):
+            return False
+        return not party_needs_restock(party, HURT_FRACTION)
+
     def _next_center(self, tried):
         """The nearest Pokémon Center from here that is not in `tried` — the ones a heal trip already failed to reach (None if there is no other)."""
         from knowledge.map_graph import nearest_of_kind, node_for
@@ -409,15 +420,19 @@ class OverworldMixin:
             # Grinding in the cave (its wild L32-48 are the closest fit for a team past the gyms), a heal is a walk OUT to Viridian's Center — the reverse puzzle — not an item-by-item drain of the Bag,
             # which a long session cannot afford; and 1F is just the entrance hall (an empty Bag there means walk out, not "push on" through the boulders at 19 pushes to the first switch).
             grinding = bool(self._grind_run)
-            used = [] if grinding else self._field_heal() + self._field_cure()
+            from knowledge.readiness import LEAD_FRACTION
+            used = [] if grinding else self._field_heal(lead_below=LEAD_FRACTION) + self._field_cure()      # the lead's bar is the one go_to refuses at
             if used:
                 return f"Victory Road has no Pokémon Center — healed from the Bag instead: {', '.join(used)}.{self._not_full_note()}"
+            if not grinding and not force and self._cave_can_wait():
+                return ("Nothing here is worth leaving Victory Road for: nobody has fainted, is under half HP, has a status condition or is out of attacking PP. "
+                        f"Carry on (quest('victory_road') / go_to resume); go_to('Pokemon Center') still goes to one if you want it anyway.{self._not_full_note()}")
             nearer = (cave != (1, 39) or self._vr_forward) and self._plateau_center_nearer(cave)
             # An Escape Rope or Dig beats both walks when a flight can follow: out to Route 23, then the Plateau's Center (visited) or Viridian's. Only where the walk was going back anyway, or ends
             # at the Plateau: a first crossing is not thrown away.
             visited = bool(self.reader.read_flag(FLAG_INDIGO))
-            back = grinding or (cave == (1, 39) and not nearer)
-            refuge = "map:13,0" if visited and not grinding else "map:5,4" if back else None
+            back = (grinding or cave == (1, 39)) and not nearer
+            refuge = "map:13,0" if visited and (nearer or not grinding) else "map:5,4" if back else None
             escaped = self._escape_ahead(refuge) if refuge else ""
             if escaped:
                 self._vr_forward = False
@@ -1100,6 +1115,8 @@ class OverworldMixin:
         dest = f"map:{here[0]},{here[1]},{min(ways)[1]}"
         for _ in range(3):                            # go_to stops early for a battle or a text box: call it again
             out = self._go_to(dest, mode="flee")
+            if self.reader.detect_context() == GameContext.IN_BATTLE:
+                return True
             if tuple(self.reader.read_current_map()) == here and self._nearest_grass() is not None:
                 return True
             if out.startswith(("Blocked", "Arrived")) or "gated" in out or "Lost " in out:
@@ -1130,8 +1147,8 @@ class OverworldMixin:
         if level is None:
             level = (self._grind_run or {}).get("lvl") or 0
         # From the Indigo Plateau or inside Victory Road the road back south is the cave's puzzle run in reverse (and Route 23's Surf gap): chain run 10 got wedged on
-        # Victory Road 2F looking for grass. Fly out instead when someone can.
-        if tuple(self.reader.read_current_map()) in (_VICTORY_ROAD | {(3, 9)}):
+        # Victory Road 2F looking for grass. Fly out instead when someone can — unless the training spot is next door (2F's east pocket, off Route 23's north half).
+        if tuple(self.reader.read_current_map()) in (_VICTORY_ROAD | {(3, 9)}) and not self._pocket_open():
             from knowledge.team import hm_status
             try:
                 knower, _cap = hm_status(self.reader.read_party(), "Fly")
@@ -1163,6 +1180,9 @@ class OverworldMixin:
             if goal_map == (bank, mid):
                 return self._nearest_grass() is not None
             name = MAP_NAMES.get(goal_map)
+            if goal_map == VR_POCKET[:2] and self._pocket_open():
+                name = f"map:{VR_POCKET[0]},{VR_POCKET[1]},{VR_POCKET[2]}"
+                self._reach_plateau_side()
             if not name:
                 avoid.add(goal_map)
                 continue
@@ -1174,6 +1194,8 @@ class OverworldMixin:
                 out = self._go_to(name, mode="flee")           # relocation is plain travel: flee wild battles
                 if self.reader.read_current_map() == goal_map:
                     break
+                if self.reader.detect_context() == GameContext.IN_BATTLE:
+                    return True                                 # a battle grind() hands to the model: the trip is not a failure, it resumes on the next call
                 if out.startswith("Blocked") or "gated" in out:
                     break
                 if "Lost a trainer" in out or "Lost to a trainer" in out:
@@ -1195,6 +1217,35 @@ class OverworldMixin:
             self._failed_grass[goal_map] = failures + 1     # a watched run spent 100 min x 14 grind() calls walking toward Route 21 (open water)
             avoid.add(goal_map)
         return self._reach_grass_part()
+
+    def _pocket_open(self) -> bool:
+        """Can Victory Road 2F's east pocket be reached without the boulder puzzles: the Plateau has been visited, and we are on its side or someone can Fly there?"""
+        from knowledge.grind_routes import PLATEAU_TOWN, on_plateau_side
+        try:
+            if not self.reader.read_flag(FLAG_INDIGO):
+                return False
+            return on_plateau_side(self._routing_start()) or PLATEAU_TOWN in self._fly_towns()
+        except Exception:
+            log_once("overworld._pocket_open", "overworld._pocket_open: tolerated failure (the pocket is not offered)")
+            return False
+
+    def _reach_plateau_side(self) -> None:
+        """From south of the cave, get to the Indigo Plateau: out of the cave's south door first (Fly is refused inside), then fly. No-op once on that side."""
+        from knowledge.grind_routes import on_plateau_side
+        if on_plateau_side(self._routing_start()):
+            return
+        if tuple(self.reader.read_current_map()) in _VICTORY_ROAD:
+            for _ in range(4):                                  # resumable travel: a battle or a text box ends a call early
+                self._go_to("map:3,42,1", mode="flee")
+                if tuple(self.reader.read_current_map()) not in _VICTORY_ROAD or self.reader.detect_context() == GameContext.IN_BATTLE:
+                    break
+        if self.reader.detect_context() == GameContext.OVERWORLD:
+            self._fly_to("Indigo Plateau")
+
+    def _leave_far_side_of_cave(self, level: int) -> None:
+        """Standing on Victory Road 1F when the pocket is open: move there before the session starts — a heal from 1F is the walk back to Viridian every time."""
+        if tuple(self.reader.read_current_map()) == VR_1F and self._pocket_open():
+            self._relocate_to_grass(exclude_current=True, level=level)
 
     def _add_gate_why(self, why: str) -> None:
         """Remember one more reason a grass route was skipped (up to three, each once) for _why_no_grass."""
@@ -1323,7 +1374,7 @@ class OverworldMixin:
                         plan["tagged"] = True                     # tag out NOW, for good
                         run = self._grind_run or {}
                         ace = ace_index(party) if run.get("balance") else None
-                        fin = pick_finisher(party, t, foe_lv, bench=() if ace is None else (ace,))
+                        fin = pick_finisher(party, t, foe_lv, bench=() if ace is None else (ace,), foe_types=self._battle_types()[1])
                         if fin is not None:
                             if fin == ace:
                                 run["ace_fought"] = run.get("ace_fought", 0) + 1
@@ -1369,11 +1420,8 @@ class OverworldMixin:
                     fled = self._flee_battle()
                     if fled.startswith(self.FLEE_FAINTED):
                         return f"A wild battle was met while healing ({why}). {fled} When it is over, call heal() / grind() again."
-                if self.reader.detect_context() == GameContext.IN_BATTLE:
-                    self._auto_fight()
-                    why_back = self._hand_back_reason()
-                    if why_back or self._autopilot_unfinished():
-                        return f"{why_back or 'The battle is still on.'} It is a battle met while healing ({why}) — finish it, then call heal() / grind() again."
+                if self.reader.detect_context() == GameContext.IN_BATTLE:      # a trainer, or a wild one that would not let us go
+                    return f"A battle met while healing ({why}) is still on — fight it, then call heal() / grind() again."
                 continue
             out = self._heal()
             if not self._party_needs_heal():
@@ -1407,14 +1455,17 @@ class OverworldMixin:
                     f"grind(pokemon='{pokemon}', level={min(100, mon.level + 5)}).")
         return mon, max(1, min(int(level), 100))
 
-    def _grind(self, target_level: int = 0, catch: bool = True, auto_battles: int | None = None, pokemon: str = "") -> str:
+    def _grind(self, target_level: int = 0, catch: bool = True, pokemon: str = "") -> str:
         """See _grind_inner. A session is resumable across calls (self._grind_run); the strongest Pokémon is put back
         in front when the session ENDS (done / stopped / interrupted), not between encounters handed to the model."""
+        self._in_grind = True              # while this runs, no battle is fought for the model — not on the grass, not on a trip to heal
         try:
-            out = self._grind_inner(target_level, catch, auto_battles, pokemon)
+            out = self._grind_inner(target_level, catch, pokemon)
         except BaseException:
             self._grind_finish()
             raise
+        finally:
+            self._in_grind = False
         if self._grind_run is None:
             self._grind_finish()
         return out
@@ -1502,9 +1553,7 @@ class OverworldMixin:
         self._set_lead_by(lambda party: story_boss_lead(party, boss, starter))
 
     # ── grind(): resumable sessions that hand encounters to the model ─────────────────────────────
-    _GRIND_MAX_BATTLES = 150          # encounters (handed over or automatic) one session may take before it reports
-    _GRIND_AUTO_DEFAULT = 12          # boring fights a balancing grind() session autopilots per call when auto_battles is omitted
-    _GRIND_AUTO_MARGIN = 2            # an auto_battles fight needs a foe at most (active level + this)
+    _GRIND_MAX_BATTLES = 150          # encounters one session may take before it reports
 
     _GRIND_FUTILE_GAP = 12            # a level-target grind is futile when the best OPEN grass tops out this far below the Pokémon
 
@@ -1534,6 +1583,31 @@ class OverworldMixin:
                 f"and a kill that far below L{best} gives almost no XP. Don't grind on it. Trainer fights, dungeons and the next story "
                 "step give far more; use team_report to judge whether the team already answers the next gym, and balance the weaker "
                 "members with grind() (no level), which trains them where it pays.")
+
+    def _grind_candy_note(self, run, party) -> str:
+        """Once per session, with the League's level wall still ahead: what the Rare Candies in the Bag would do about it ('' otherwise)."""
+        from knowledge.beat_readiness import NEEDS, candy_note
+        if run.get("candy_told") or not self._league_floor():
+            return ""
+        note = candy_note(NEEDS["elite_four"], party, _safe_call(lambda: dict(self.reader.read_items_pocket())))
+        run["candy_told"] = bool(note)
+        return note
+
+    def _grind_potion_offer(self, run, lag, again: str) -> str:
+        """Only the Pokémon being trained is hurt and the Bag holds a potion: say so ONCE and let the model choose — a potion, or (calling grind again as it is) the trip to a Center.
+        '' when there is nothing to offer or it was already offered."""
+        from knowledge.shopping import ITEM_NAMES
+        if run.get("potion_offered") or not lag[0][1].current_hp:        # a potion does nothing for a fainted one: go to the Center
+            return ""
+        have = _safe_call(lambda: dict(self.reader.read_items_pocket())) or {}
+        item = next((ITEM_NAMES[i] for i in (13, 22, 21, 20, 19) if have.get(i)), None)
+        if item is None:
+            return ""
+        run["potion_offered"] = True
+        mon = lag[0][1]
+        who = mon.nickname or mon.species_name
+        return (f"Grinding paused: only the Pokémon being trained is hurt ({who} {mon.current_hp}/{mon.max_hp}); the rest of the team can fight. Top it up with "
+                f"use_item('{item}', target='{who}') and call {again} — or call {again} as it is and it goes to a Pokémon Center.")
 
     def _grind_level(self, party, lag) -> int:
         """The level of the Pokémon being trained: the lowest lagging member, else the best (target-level mode)."""
@@ -1649,20 +1723,20 @@ class OverworldMixin:
                    + ". Fight with use_move / use_item.")
         head = "A TRAINER battle" if trainer else f"A wild {what}"
         knows = f" {lead_name} knows: {moves}." if moves else ""
+        candy = self._grind_candy_note(run, party)
         return (f"{head} started at {where} while grinding.{verdict}{knows} {who} Battle {run['battles']}; "
-                f"when it is over call {again} to continue.")
+                f"when it is over call {again} to continue.{candy}")
 
-    def _grind_inner(self, target_level: int = 0, catch: bool = True, auto_battles: int | None = None, pokemon: str = "") -> str:
+    def _grind_inner(self, target_level: int = 0, catch: bool = True, pokemon: str = "") -> str:
         """Level up by fighting wild Pokémon in tall grass. grind() walks/paces on grass (healing at a Pokémon Center
         itself when HP or attack PP runs low) until an encounter, then ENDS THE CALL so the model fights it like any
         other battle (use_move / items / catch / flee); the model then calls grind() again — the session (floor,
-        starting levels, battle count) persists between calls. `auto_battles=N` lets the next N *boring* wild fights
-        (foe at most 2 levels above the active Pokémon, nothing worth a ball) run on autopilot to save LLM turns.
+        starting levels, battle count) persists between calls. No encounter is fought for the model.
 
         target_level > 0  → raise the BEST Pokémon to that level; teammates more than 7 levels under it
-                            take turns leading each fight (tag-switch) so the team doesn't fall further behind.
+                            take turns leading each fight so the team doesn't fall further behind.
         pokemon given    → raise THAT party member to target_level (default: its next level evolution), leading
-                            every fight; no fight runs on autopilot unless auto_battles asks.
+                            every fight.
         target_level == 0 → BALANCE the team up to a floor FIXED when the session starts (top − 7, capped at the next
                             gym's recommended level) — the ace's gains no longer move the goal. The ace is benched:
                             never a finisher unless nobody else is fit. Stops with a diagnosis if after 20+ battles
@@ -1726,10 +1800,6 @@ class OverworldMixin:
         elif balance:
             run["floor"] = max(run["floor"], self._rematch_floor(party))       # lost to a Leader since the session began
         run["catch"] = bool(catch)
-        # A BALANCING session (grind() with no level: train the weakest) plays its boring wild fights itself unless told
-        # otherwise — a watched run spent ~30 s and ~60k tokens of LLM turns per L13 Spearow, so the trainees gained about
-        # one level in 15 minutes while the ace, fed by the forced trainer fights on the way, ended up twice their level.
-        run["auto_left"] = max(0, int(auto_battles)) if auto_battles is not None else (self._GRIND_AUTO_DEFAULT if run["balance"] else 0)
         again = "grind()" if balance else f"grind({target_level})"
         if focus:
             again = f"grind(pokemon='{run['query']}', level={target_level})"
@@ -1740,6 +1810,7 @@ class OverworldMixin:
         lvl0 = self._grind_level(party, lag0)
         run["lvl"] = lvl0
         if self.reader.detect_context() == GameContext.OVERWORLD:
+            self._leave_far_side_of_cave(lvl0)
             if self._nearest_grass() is None:
                 if not self._relocate_to_grass(level=lvl0):
                     self._grind_run = None
@@ -1774,18 +1845,8 @@ class OverworldMixin:
                         f"battle, then call {again} to continue.")
             if ctx == GameContext.IN_BATTLE:
                 trainer = bool(self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER)
-                back = self._hand_back_reason()                # an automatic fight that stopped short: already counted
-                if back or not self._grind_auto_ok(run, trainer, party):
-                    run["battles"] += 0 if back else 1
-                    return (f"{back} " if back else "") + self._grind_yield(run, again, trainer, party)
-                run["auto_left"] -= 1
                 run["battles"] += 1
-                ok = [p for _, p in lag if healthy_enough(p, self._GRIND_HP_FLOOR)]
-                if ok:
-                    self._train_fight((ok[0].species_id, ok[0].max_hp))
-                else:
-                    self._auto_fight()
-                st["stuck"] = 0
+                return self._grind_yield(run, again, trainer, party)
             elif ctx == GameContext.OVERWORLD:
                 if balance:
                     why_stop = ace_runaway(run["start"], party, run["battles"])
@@ -1796,9 +1857,14 @@ class OverworldMixin:
                         self._grind_run = None
                         return out
                 # Between fights: top up HP/PP before the next one rather than into a stalemate.
-                why = party_needs_restock(party, self._GRIND_HP_FLOOR)
+                living = [p for p in party if not (self.nuzlocke and self.nuzlocke.is_dead(p))]      # a Nuzlocke's dead are no reason to heal
+                why = party_needs_restock(living, self._GRIND_HP_FLOOR)
                 if not why and lag and not any(healthy_enough(p, self._GRIND_HP_FLOOR) for _, p in lag):
                     why = "the lagging Pokémon are hurt"
+                    if (offer := self._grind_potion_offer(run, lag, again)):
+                        return offer
+                else:
+                    run["potion_offered"] = False
                 if why:
                     if run["heals"] >= self._AUTO_HEALS:
                         out = (f"Grinding paused ({why}) after {run['heals']} automatic heals. "
@@ -1808,7 +1874,10 @@ class OverworldMixin:
                     run["heals"] += 1
                     abort = self._restock(why)
                     if abort:
-                        self._grind_run = None
+                        if self.reader.detect_context() == GameContext.IN_BATTLE:
+                            run["yielded"] = True             # a battle on the way: the session waits for the model to finish it
+                        else:
+                            self._grind_run = None
                         return abort
                     continue
                 lvl = self._grind_level(party, lag)
@@ -1869,27 +1938,4 @@ class OverworldMixin:
             return bool(forced_party_screen(self.mgba, self.reader))
         except Exception:
             log_once("overworld._forced_replacement", "overworld._forced_replacement: tolerated failure (continuing with a default)")
-            return False
-
-    def _grind_auto_ok(self, run, trainer: bool, party) -> bool:
-        """May this encounter run on autopilot (auto_battles budget)? Only boring wild fights: a foe at most 2
-        levels above the active Pokémon, and nothing worth a ball when catching is on."""
-        if trainer or run.get("auto_left", 0) <= 0 or self._protected_wild():
-            return False
-        try:
-            foe = self.reader.read_enemy_lead()
-            if not foe or not foe.species_id or not foe.max_hp or (foe.species_name or "").startswith("#"):
-                return False
-            mine = party[active_slot(self.reader, party) or 0]
-            if foe.level > mine.level + self._GRIND_AUTO_MARGIN or getattr(foe, "is_shiny", False):       # a shiny is never autopiloted: it is caught, not beaten
-                return False
-            if run["catch"] and self._ball_count() > 0:
-                from knowledge.catch_policy import evaluate
-                dex = self.reader.read_dex_owned(foe.species_id)
-                if evaluate(party, foe.species_id, foe.level, dex_owned=dex,
-                            stored=self._stored_species()).catch:
-                    return False
-            return True
-        except Exception:
-            log_once("overworld._grind_auto_ok", "overworld._grind_auto_ok: tolerated failure (continuing with a default)")
             return False

@@ -77,10 +77,10 @@ class FieldItemMixin:
             return pick_pp_target(party, iid)           # whoever is shortest of PP (None = nobody)
         return 0
 
-    def _field_heal(self, max_uses: int = 10, below: float = 0.5) -> list[str]:
+    def _field_heal(self, max_uses: int = 10, below: float = 0.5, lead_below: float | None = None) -> list[str]:
         """Heal from the Bag when no Pokémon Center can be reached (deep in Victory Road, the Surf gap on Route 23): Revives for the
         fainted, then the smallest Potion that fills the gap for whoever is hurt worst. Returns the item names used (empty = nothing
-        usable or nothing needed). Stops once nobody is under `below` of their HP (half by default; the Elite Four's sealed rooms ask for more)."""
+        usable or nothing needed). Stops once nobody is under `below` of their HP (half by default; the Elite Four's sealed rooms ask for more). `lead_below` asks more of the first slot."""
         used: list[str] = []
         for _ in range(max_uses):
             party = self.reader.read_party()
@@ -88,7 +88,7 @@ class FieldItemMixin:
                 break
             bag = dict(self.reader.read_items_pocket())
             dead = [p for p in party if p.current_hp == 0]
-            hurt = [p for p in party if 0 < p.current_hp < below * p.max_hp]
+            hurt = [p for i, p in enumerate(party) if 0 < p.current_hp < (lead_below if i == 0 and lead_below else below) * p.max_hp]
             if dead and bag.get(24) and not self.nuzlocke:
                 item = 24
             elif hurt:

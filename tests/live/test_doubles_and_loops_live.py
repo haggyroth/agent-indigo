@@ -248,5 +248,5 @@ def test_grind_trains_for_the_rematch_it_was_sent_away_for(live):
     refused = _call(live, "challenge_leader")
     goal = live.c._rematch_floor(live.r.read_party())
     assert "You blacked out in this gym" in refused and f"to L{goal}" in refused and goal > max(levels)
-    out = _call(live, "grind", auto_battles=0)
+    out = _call(live, "grind")
     assert "Party is balanced" not in out, out

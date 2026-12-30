@@ -47,8 +47,7 @@ your lead is strong enough and has the right move:
   (and the level to use it) before you challenge him.
 - **If you are under that level, GRIND to level up: stand in TALL GRASS (Route 1/
   Route 2 or Viridian Forest) and call `grind(13)`.** It paces on grass until a wild Pokémon
-  appears, then hands you the battle: fight it with `use_move`, then call `grind(13)` again (with
-  `auto_battles=N` it plays N boring fights itself). It heals at a Pokémon Center on its own when HP/PP run low. (Do not `flee_battle()` while levelling — that's for when you
+  appears, then hands you the battle: fight it with `use_move`, then call `grind(13)` again. It heals at a Pokémon Center on its own when HP/PP run low. (Do not `flee_battle()` while levelling — that's for when you
   DON'T want the fight.)
 - When your lead reaches the target (watch the "Lead: … L<level>" field), `heal()`,
   then go to the Gym and `save_state` before the leader.

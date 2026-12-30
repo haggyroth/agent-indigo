@@ -56,16 +56,3 @@ def test_the_flee_battle_skill_refuses_to_run_from_a_shiny():
     c._wait_idle = lambda: (_ for _ in ()).throw(RuntimeError("reached the flee code"))
     with pytest.raises(RuntimeError, match="reached the flee code"):
         c._flee_battle()
-
-
-def test_grind_autopilot_never_takes_a_shiny():
-    pytest.importorskip("openai")
-    from types import SimpleNamespace as NS
-    from agent.lm_studio_client import AgentClient
-    c = AgentClient.__new__(AgentClient)
-    foe = NS(species_id=114, species_name="TANGELA", level=10, max_hp=40, is_shiny=True)
-    c.reader = NS(read_enemy_lead=lambda: foe, read_active_battle_species=lambda: 6)
-    party = [NS(species_id=6, level=40)]
-    assert c._grind_auto_ok({"auto_left": 3, "catch": False}, False, party) is False
-    foe.is_shiny = False
-    assert c._grind_auto_ok({"auto_left": 3, "catch": False}, False, party) is True

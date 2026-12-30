@@ -98,21 +98,21 @@ def test_wild_encounter_ends_the_call_and_the_session_persists():
     fought = []
     c._auto_fight = lambda: fought.append(1)
     c._train_fight = lambda sig: fought.append(2)
-    out = c._grind(0, True, 0)
+    out = c._grind(0, True)
     assert "wild RATTATA L6" in out and "Keep Ace2 OUT" in out and "grind()" in out
     assert fought == [] and c._grind_run["battles"] == 1 and c._grind_run["floor"] == 23
-    again = c._grind(0, True, 0)                       # calling grind AGAIN while that battle is still going: refused, not recounted
+    again = c._grind(0, True)                       # calling grind AGAIN while that battle is still going: refused, not recounted
     assert "still going" in again and c._grind_run["battles"] == 1 and fought == [] and c._grind_run["floor"] == 23
     w.ctx = GameContext.OVERWORLD
     seen = []
     c._restock = lambda why: seen.append(c._grind_run["yielded"]) or "stop here"            # the battle is over: the session resumes
-    assert c._grind(0, True, 0) == "stop here" and seen == [False]
+    assert c._grind(0, True) == "stop here" and seen == [False]
 
 
 def test_the_floor_does_not_follow_the_ace_up():
     w = FakeWorld([mon(8, 1), mon(30, 2)], ctx=GameContext.IN_BATTLE)
     c = grind_client(w)
-    c._grind(0, True, 0)
+    c._grind(0, True)
     w.party = [mon(8, 1), mon(37, 2)]                  # the ace levelled a lot
     assert c._grind_run["floor"] == 23                 # moving rule would now say 30
     assert [p.species_id for _, p in c._lagging_mons(w.party)] == [1]
@@ -121,70 +121,34 @@ def test_the_floor_does_not_follow_the_ace_up():
 def test_balanced_party_reports_the_floor_and_starts_no_session():
     w = FakeWorld([mon(25, 1), mon(30, 2)])
     c = grind_client(w)
-    out = c._grind(0, True, 0)
+    out = c._grind(0, True)
     assert "balanced" in out and "L23" in out and c._grind_run is None
 
 
-def test_auto_battles_plays_only_boring_fights_itself():
+@pytest.mark.parametrize("target", [0, 40])
+def test_every_encounter_is_the_models_however_boring(target):
+    """grind() used to fight up to 50 wild Pokémon by itself; now each one ends the call, for a balancing session and a level target alike."""
     w = FakeWorld([mon(8, 1), mon(30, 2)], ctx=GameContext.IN_BATTLE, foe_level=7)
     c = grind_client(w)
-    fights = []
-
-    def train(sig):                                    # the fight ends and the trainee jumps to the floor
-        fights.append(sig)
-        w.ctx = GameContext.OVERWORLD
-        w.party = [mon(25, 1), mon(30, 2)]
-    c._train_fight = train
-    out = c._grind(0, True, 3)
-    assert len(fights) == 1 and out.startswith("Party balanced") and c._grind_run is None
-
-    w2 = FakeWorld([mon(8, 1), mon(30, 2)], ctx=GameContext.IN_BATTLE, foe_level=15)   # too strong to autopilot
-    c2 = grind_client(w2)
-    c2._train_fight = lambda sig: pytest.fail("should have been handed to the model")
-    assert "wild RATTATA L15" in c2._grind(0, True, 3)
+    c._auto_fight = c._train_fight = lambda *a: pytest.fail("fought for the model")
+    assert "wild RATTATA L7" in c._grind(target, True) and c._grind_run["battles"] == 1
+    assert c._in_grind is False                                        # the flag only holds while the call runs
 
 
-def test_a_balancing_grind_autopilots_boring_fights_by_default():
-    """Watched run: every L13 Spearow cost ~30 s / 60k tokens of LLM turns, so the trainees crawled while the ace out-levelled them
-    2x. grind() with no auto_battles now autopilots (a balancing session only); an explicit 0 still means 'I play every one'."""
-    def trainee_world():
-        return FakeWorld([mon(8, 1), mon(30, 2)], ctx=GameContext.IN_BATTLE, foe_level=7)
-    w = trainee_world()
-    c = grind_client(w)
-    fights = []
-
-    def train(sig):
-        fights.append(sig)
-        w.ctx = GameContext.OVERWORLD
-        w.party = [mon(25, 1), mon(30, 2)]
-    c._train_fight = train
-    assert c._grind(0, True, None).startswith("Party balanced") and len(fights) == 1      # omitted → autopilot
-    w0 = trainee_world()
-    c0 = grind_client(w0)
-    c0._train_fight = lambda sig: pytest.fail("an explicit 0 means the model plays it")
-    assert "wild RATTATA L7" in c0._grind(0, True, 0)
-    w1 = trainee_world()
-    c1 = grind_client(w1)
-    c1._train_fight = lambda sig: pytest.fail("a level-target grind stays model-driven unless asked")
-    assert "wild RATTATA L7" in c1._grind(40, True, None)
-
-
-def test_worth_a_ball_is_never_autopiloted_and_is_pointed_out():
+def test_worth_a_ball_is_pointed_out():
     w = FakeWorld([mon(8, 1), mon(30, 2)], ctx=GameContext.IN_BATTLE, foe_level=7)
     w.foe = NS(species_id=25, species_name="PIKACHU", level=7, current_hp=14, max_hp=14)   # a new type
     w.read_dex_owned = lambda sid: False
     c = grind_client(w)
     c._ball_count = lambda: 5
-    c._train_fight = lambda sig: pytest.fail("a catch-worthy foe must go to the model")
-    out = c._grind(0, True, 3)
+    out = c._grind(0, True)
     assert "Worth a ball" in out and "5 Poké Balls" in out
 
 
-def test_trainer_battles_are_always_handed_over():
+def test_trainer_battles_are_handed_over():
     w = FakeWorld([mon(8, 1), mon(30, 2)], ctx=GameContext.IN_BATTLE, trainer=True)
     c = grind_client(w)
-    c._train_fight = lambda sig: pytest.fail("trainers go to the model")
-    assert "TRAINER battle" in c._grind(0, True, 5)
+    assert "TRAINER battle" in c._grind(0, True)
 
 
 def test_session_stops_when_the_grind_is_feeding_the_ace():
@@ -193,11 +157,11 @@ def test_session_stops_when_the_grind_is_feeding_the_ace():
     c._grind_run = None
     c._grind_inner  # noqa: B018  (session is created by the first call; seed it, then let the ace run away)
     w.ctx = GameContext.IN_BATTLE
-    c._grind(0, True, 0)                                # creates the session (floor 23)
+    c._grind(0, True)                                # creates the session (floor 23)
     c._grind_run["battles"] = 25
     w.ctx = GameContext.OVERWORLD
     w.party = [mon(8, 1), mon(34, 2)]
-    out = c._grind(0, True, 0)
+    out = c._grind(0, True)
     assert out.startswith("Grinding stopped") and "feeding the ace" in out and c._grind_run is None
 
 
@@ -230,7 +194,7 @@ def test_the_yield_text_lists_the_active_pokemons_moves():
     w = FakeWorld([mon(8, 1, name="Rat"), mon(30, 2, name="Ace")], ctx=GameContext.IN_BATTLE)
     w.party[0].move_names = ["Scratch", "Leer", "", ""]
     c = grind_client(w)
-    out = c._grind(0, True, 0)
+    out = c._grind(0, True)
     assert "Rat1 knows: Scratch, Leer." in out
 
 
@@ -250,10 +214,10 @@ def test_a_level_target_grind_is_refused_when_no_open_grass_gives_xp(monkeypatch
     c = grind_client(w)
     w.read_current_map = lambda: (3, 6)
     c._best_open_grass = lambda here, level, avoid=(): ((3, 26), [])            # Route 8: wild L18-22
-    out = c._grind(42, True, None)
+    out = c._grind(42, True)
     assert "can't get your L38" in out and "Route 8" in out and c._grind_run is None
     c._best_open_grass = lambda here, level, avoid=(): ((3, 42), [])            # Route 23: wild L32-44 → worth it
-    assert "can't get your" not in c._grind(42, True, None)
+    assert "can't get your" not in c._grind(42, True)
 
 
 # ── a watched run: grind() walked into Cerulean's rival ambush again and again ──────────────────────────────────────────────────
@@ -309,16 +273,6 @@ def test_route_21_is_gated_behind_surf():
     from knowledge.map_graph import route_to
     unmet = unmet_gates(route_to((3, 0), (3, 39)), lambda req: False)
     assert unmet and unmet[0][1].value == "Surf"
-
-
-def test_grind_hands_back_an_automatic_fight_that_stopped_short():
-    world = FakeWorld([mon(10, 1), mon(30, 2)], ctx=GameContext.IN_BATTLE)
-    c = grind_client(world)
-    c._hand_back_reason = lambda: "Automatic fighting stopped: accuracy is badly lowered."
-    c._battle_settle = lambda tries=0: ""
-    c._auto_fight = c._train_fight = lambda *a: pytest.fail("fought on")
-    out = c._grind(0, True, 5)
-    assert out.startswith("Automatic fighting stopped") and "when it is over call grind()" in out, out
 
 
 def test_the_nearest_grass_is_never_a_tile_somebody_stands_on():
