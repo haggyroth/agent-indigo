@@ -1,6 +1,6 @@
-openai>=3.74.1
+openai>=3.76.1
 rich>=15.0.0
-python-dotenv>=1.2.4
+python-dotenv>=1.2.5
 
 # Emulator: builds the in-process libmgba
 # binding. Requires Homebrew libmgba 0.11 or newer at build time: brew install mgba
