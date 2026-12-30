@@ -9,6 +9,7 @@ def sold_at(bank, mid):
     return set(next(items for b, m, _x, _y, items in SHOPS if (b, m) == (bank, mid)))
 
 
+VERMILION = sold_at(9, 5)
 FUCHSIA, SAFFRON, CELADON_2F, VIRIDIAN, INDIGO, CERULEAN = sold_at(11, 1), sold_at(14, 5), sold_at(10, 1), sold_at(5, 3), sold_at(13, 0), sold_at(7, 7)
 
 
@@ -166,3 +167,21 @@ def test_the_hints_say_where_shop_goes_so_the_model_does_not_pick_a_mart_itself(
     assert "low on Potions" in shop and "nearest mart" in shop, shop
     rich = next(n.text for n in assess([mon], balls=20, potions=0, money=2600, gyms_beaten=list(range(8))) if n.code == "shop")      # ¥2,600 was too little for the old ¥3,600 bar and bought one Max Potion
     assert "Saffron" in rich, rich
+
+
+# ── a late mart with no strong heal still sells what it has (shop() bought nothing twice at Vermilion, 8 badges, ¥2,328, 0 Potions) ─────────────
+
+def test_vermilion_late_buys_super_potions():
+    g = got(compute_stock_plan({4: 51}, 8, 2328, VERMILION, reserve=465))
+    assert g == {22: 2}                                                # both the money allows: nothing else at this mart competes for it
+    assert got(compute_stock_plan({4: 51, 22: 2}, 8, 928, VERMILION, reserve=185)) == {22: 1}      # and a second call makes up the three
+
+
+def test_super_potions_are_a_stopgap_and_never_stocked_deep():
+    g = got(compute_stock_plan({4: 51}, 8, 20000, VERMILION, reserve=500))
+    assert g[22] == 8
+
+
+def test_a_mart_with_better_heals_still_buys_those():
+    assert 22 not in got(compute_stock_plan({}, 8, 20000, SAFFRON, reserve=500))
+    assert 22 not in got(compute_stock_plan({}, 8, 11000, INDIGO, reserve=500))
