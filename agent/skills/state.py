@@ -93,6 +93,7 @@ class SkillState:
     _vr_forward = False          # a heal inside Victory Road chose the way on to the Plateau's Center (the planner's route doubles back through 2F's west half: the choice must stick)
     _grind_run = None            # the grind session in progress (None = none); abandoned by any other travel tool
     _training_swapped = False    # the ace is benched behind a lagging lead until the session ends (see _grind_finish)
+    _in_grind = False            # a grind() call is running: every battle is the model's, on the grass and on a trip to heal
     _wander_dir = "Up"           # heading while wandering the grass
     _paced = 0                    # steps a deliberate pacing loop took: part of the watchdog's progress signature (two-tile pacing looks still when sampled)
     _hunt_spot = None             # quest('hunt <species>'): (species id, spot) being hunted, kept while the trip or the session is resumed

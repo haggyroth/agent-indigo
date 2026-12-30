@@ -1081,7 +1081,7 @@ class NavMixin:
         from game.constants import Addr
         from game.state import GameContext
         is_trainer = bool(self.mgba.read32(Addr.BATTLE_TYPE_FLAGS) & Addr.BATTLE_TYPE_TRAINER)
-        if mode == "yield" and not (is_trainer and auto_trainers):
+        if (mode == "yield" and not (is_trainer and auto_trainers)) or (is_trainer and self._in_grind):
             return self._yield_encounter(target_name, is_trainer, resume, call)
         if not is_trainer and (self._wild_shiny() or self._protected_wild()):          # never auto-flee or auto-fight a shiny (or a Nuzlocke's catchable encounter): the model catches it, whatever the trip's mode
             return self._yield_encounter(target_name, False, resume, call)
@@ -1136,7 +1136,7 @@ class NavMixin:
             if self.reader.detect_context() == GameContext.OVERWORLD:
                 return f"A wild battle en route to {target_name} was lost. {flee} Then go_to({target_name!r}) again."
             return f"A wild battle started en route to {target_name}. {flee} When it is over, go_to({target_name!r}) again."
-        if "Got away" not in flee and mode == "flee":
+        if "Got away" not in flee and mode == "flee" and not self._in_grind:
             self._auto_fight()                     # a heal trip: no time to bother the model — win it and carry on
             if not self._autopilot_unfinished():
                 return None
@@ -1416,9 +1416,11 @@ class NavMixin:
         dest = str(destination).lower()
         exempt = any(k in dest for k in ("pokemon center", "poke center", "pokecenter", "mart"))
         needs = self._readiness()
-        if tuple(self.reader.read_current_map()) in ((1, 40), (1, 41)):
+        here = tuple(self.reader.read_current_map())
+        if here in ((1, 40), (1, 41)) or (here == (1, 39) and any(n.code == "heal" for n in needs) and self._cave_can_wait()):
             # Victory Road's upper floors have no Center to reach, and heal() there only uses the Bag: a "heal first" gate would refuse every go_to forever (24 refusals in the latest runs,
-            # the model's way out was force=true). The hurt party stays a warning; quest('victory_road') / the next floor's trip carry on.
+            # the model's way out was force=true). The hurt party stays a warning; quest('victory_road') / the next floor's trip carry on. On 1F a scratched party (heal() itself stays in the
+            # cave for it) is no refusal either.
             needs = [n for n in needs if n.code != "heal"]
         if (not force and not exempt and self.reader.detect_context() == GameContext.OVERWORLD
                 and blocking(needs)):
@@ -1530,7 +1532,8 @@ class NavMixin:
             if target is None:
                 return ""
             cur = tuple(self.reader.read_current_map())
-            route = route_to(node_for(*cur, *self.reader.read_player_pos()), tuple(target), avoid_maps=self._avoid_maps)
+            start = node_for(*cur, *self.reader.read_player_pos())
+            route = route_to(start, tuple(target), avoid_maps=self._avoid_maps)
             if not route:
                 return ""
             party = self.reader.read_party()
@@ -1538,7 +1541,7 @@ class NavMixin:
             if lead is None:
                 return ""
             uncaught = (lambda sid: self.reader.read_dex_owned(sid) is False) if spare_uncaught and self._completion_run() else None
-            iid = travel_item([cur] + [dest for _kind, _arg, dest in route], route_tiles(route, cur), lead.level,
+            iid = travel_item([cur] + [dest for _kind, _arg, dest in route], route_tiles(route, start), lead.level,
                               self.reader.read_var(VAR_REPEL_STEP_COUNT), self.reader.read_bag(), len(party), uncaught)
             if iid is None or not self._field_use_item(ITEM_NAMES[iid]).startswith("Used"):
                 return ""
@@ -1605,14 +1608,14 @@ class NavMixin:
         if no_walk_reason(cur, target, (px, py)):
             walk, route = None, None                         # no walking route at all: any flight is the way (the advice used to say "fly there if you can")
         else:
-            walk = route_tiles(route, cur) + cave_toll(route, cur) if route else None
+            walk = route_tiles(route, start) + cave_toll(route, cur) if route else None
         leave, out_map, out_node = 0.0, None, None
         if not can_teleport(cur):                            # indoors: Fly works only outdoors — walk out first when the door is near
             if not route:
                 return ""
             for i, (_kind, _arg, dest) in enumerate(route):
                 if can_teleport(tuple(dest[:2])):
-                    leave, out_map, out_node = route_tiles(route[:i + 1], cur) + cave_toll(route[:i + 1], cur), tuple(dest[:2]), tuple(dest)
+                    leave, out_map, out_node = route_tiles(route[:i + 1], start) + cave_toll(route[:i + 1], cur), tuple(dest[:2]), tuple(dest)
                     break
             if out_map is None or leave > self._FLY_LEAVE_MAX:
                 return ""
@@ -1647,10 +1650,11 @@ class NavMixin:
         def rest(town):
             if goal is None and tuple(town[:2]) == target:
                 return 0.0
-            way = route_to(node_for(*town, *FLY_LANDINGS[tuple(town[:2])]), goal or target, avoid_maps=self._avoid_maps)
+            landed = node_for(*town, *FLY_LANDINGS[tuple(town[:2])])
+            way = route_to(landed, goal or target, avoid_maps=self._avoid_maps)
             if way is None or self._redoes_the_cave(leaving, way):
                 return None
-            return route_tiles(way, town) + cave_toll(way)
+            return route_tiles(way, landed) + cave_toll(way)
         return rest
 
     def _redoes_the_cave(self, leaving: tuple | None, way) -> bool:
@@ -1719,7 +1723,7 @@ class NavMixin:
         route = route_to(node_for(*cur, px, py), goal or target, avoid_maps=self._avoid_maps)
         if not route or no_walk_reason(cur, target, (px, py)):
             return ""
-        walk = route_tiles(route, cur) + cave_toll(route, cur)
+        walk = route_tiles(route, node_for(*cur, px, py)) + cave_toll(route, cur)
 
         landing = node_for(*exit_map, *exit_pos)
         if "center" in destination.lower().replace("é", "e") and not destination.startswith("map:"):          # "the nearest Center" is judged from where the warp lands, not from here
@@ -1728,7 +1732,7 @@ class NavMixin:
                 return ""
             target, goal = tuple(found[0]), None
         onward = route_to(landing, goal or target, avoid_maps=self._avoid_maps)
-        costs = [route_tiles(onward, exit_map) + cave_toll(onward)] if onward is not None and not self._redoes_the_cave(cur, onward) else []
+        costs = [route_tiles(onward, landing) + cave_toll(onward)] if onward is not None and not self._redoes_the_cave(cur, onward) else []
         towns = self._fly_towns()
         flight = cheapest_flight(target, towns, here=exit_map, rest=self._walk_from_town(target, goal, leaving=cur)) if towns else None
         if flight:

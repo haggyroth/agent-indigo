@@ -82,11 +82,38 @@ def lagging_mons(party, floor: int | None = None) -> list:
     return sorted(lag, key=lambda ip: (ip[1].level, ip[0]))
 
 
-def pick_finisher(party, trainee_idx: int, foe_level: int = 0, bench=()):
+def matchup_tier(mon, foe_types) -> int:
+    """How `mon` is placed against a foe of `foe_types` (3-letter codes), lower is better: 0 has a super-effective attack and takes no double damage from the foe's own types,
+    1 an ordinary matchup, 2 its attacks are resisted or the foe's types hit it super-effectively, 3 nothing it has can damage the foe. 1 when the foe's types are unknown."""
+    if not foe_types:
+        return 1
+    from knowledge.leafgreen_data import MOVE_POWER, MOVE_TYPE, POKEMON_TYPES
+    from knowledge.type_chart import get_effectiveness
+
+    def against(attack, defender) -> float:
+        out = 1.0
+        for t in defender:
+            out *= get_effectiveness(attack, t)
+        return out
+
+    pps = getattr(mon, "pp", None) or []
+    hits = [against(MOVE_TYPE[m], foe_types) for i, m in enumerate(getattr(mon, "move_names", None) or [])
+            if m and m in MOVE_TYPE and MOVE_POWER.get(m, 0) > 0 and (i >= len(pps) or pps[i] > 0)]
+    best = max(hits, default=0.0)
+    if best == 0:
+        return 3
+    mine = POKEMON_TYPES.get((getattr(mon, "species_name", "") or "").upper().strip(), ())
+    weak = bool(mine) and any(against(t, mine) > 1 for t in foe_types)
+    if best < 1 or weak:
+        return 2
+    return 0 if best > 1 else 1
+
+
+def pick_finisher(party, trainee_idx: int, foe_level: int = 0, bench=(), foe_types=()):
     """Index of the teammate who finishes a training fight once the trainee has been tagged out: healthy
-    (>= 40% HP), not the trainee, and CAPABLE (level >= the foe's). Among the capable ones the LOWEST level is
-    chosen, so the finishing XP rotates through the whole team instead of always feeding the ace; with no
-    capable teammate it is simply the strongest healthy one. None when nobody is fit."""
+    (>= 40% HP), not the trainee, and CAPABLE (level >= the foe's). Among the capable ones the best type matchup against
+    `foe_types` wins (matchup_tier), then the LOWEST level, so the finishing XP rotates through the whole team instead of
+    always feeding the ace; with no capable teammate it is the strongest healthy one that is not badly matched. None when nobody is fit."""
     fit = [(i, q) for i, q in enumerate(party)
            if i != trainee_idx and q.max_hp and can_battle(q) and q.current_hp / q.max_hp >= 0.4]
     if not fit:
@@ -98,8 +125,8 @@ def pick_finisher(party, trainee_idx: int, foe_level: int = 0, bench=()):
             fit = rest
     capable = [(i, q) for i, q in fit if q.level >= foe_level]
     if capable:
-        return min(capable, key=lambda iq: (iq[1].level, iq[0]))[0]
-    return max(fit, key=lambda iq: (iq[1].level, -iq[0]))[0]
+        return min(capable, key=lambda iq: (matchup_tier(iq[1], foe_types), iq[1].level, iq[0]))[0]
+    return min(fit, key=lambda iq: (matchup_tier(iq[1], foe_types) >= 2, -iq[1].level, iq[0]))[0]
 
 
 # ── PP awareness ────────────────────────────────────────────────────────────────
@@ -117,6 +144,12 @@ def can_attack(mon) -> bool:
     return attack_pp(mon) > 0
 
 
+def out_of_attacks(mon) -> bool:
+    """True if `mon` knows a damaging move and has PP left in none of them (one that never had an attack is not "out")."""
+    from knowledge.leafgreen_data import MOVE_POWER
+    return not can_attack(mon) and any(MOVE_POWER.get(n, 0) > 0 for n in getattr(mon, "move_names", None) or [])
+
+
 def healthy_enough(mon, floor: float = 0.35) -> bool:
     return bool(mon.max_hp) and can_battle(mon) and mon.current_hp / mon.max_hp >= floor
 
@@ -124,10 +157,14 @@ def healthy_enough(mon, floor: float = 0.35) -> bool:
 def party_needs_restock(party, hp_floor: float = 0.35, pp_floor: int = 2) -> str:
     """'' if the team can keep fighting, else why not. The CLOSER is the strongest healthy mon that
     can still attack; it must have more than `pp_floor` attack PP, or the next wild fight can end
-    in a spam-the-status-move stalemate."""
+    in a spam-the-status-move stalemate. Two fainted (or half the team) is reason enough too: nobody is left to
+    finish a fight for the trainee, and a watched grind lost three while the closer looked fine."""
     alive = [p for p in party if healthy_enough(p, hp_floor)]
     if not alive:
         return "everyone is hurt"
+    down = sum(1 for p in party if p.max_hp and not p.current_hp)
+    if down >= 2 or (down and down * 2 >= len(party)):
+        return f"{down} Pokémon have fainted"
     strikers = [p for p in alive if can_attack(p)]
     if not strikers:
         return "no healthy Pokémon has attacking PP left"
@@ -140,12 +177,12 @@ def party_needs_restock(party, hp_floor: float = 0.35, pp_floor: int = 2) -> str
 LOW_HP_SWITCH = 0.35        # an active Pokémon at or below this share of its HP is about to faint
 
 
-def low_hp_switch_hint(party, active_idx: int, cur: int, mx: int, foe_level: int = 0) -> str:
+def low_hp_switch_hint(party, active_idx: int, cur: int, mx: int, foe_level: int = 0, foe_types=()) -> str:
     """'' normally; when the ACTIVE Pokémon is nearly out and a fit teammate exists, a warning naming the switch. A weak trainee
     (a fresh L3 catch) loses these exchanges every time and a model that keeps attacking just feeds the foe a free faint."""
     if not mx or cur <= 0 or cur / mx > LOW_HP_SWITCH or not 0 <= active_idx < len(party):
         return ""
-    pick = pick_finisher(party, active_idx, foe_level)
+    pick = pick_finisher(party, active_idx, foe_level, foe_types=foe_types)
     if pick is None:
         return ""
     me, mate = party[active_idx], party[pick]

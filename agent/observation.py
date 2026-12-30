@@ -561,7 +561,8 @@ def _battle(t: Tick) -> list[str]:
             out.append(f"Foe IVs (peek enabled): {q.summary()}")
     session = t.grind or {}
     ace_goal = int(session.get("target") or 0) if session and not session.get("balance") else 0        # grind(<level>) trains the best Pokémon: never also nudge the laggard
-    xp = _safe("xp_share", lambda: xp_share_hint(party, active, enemy.level if enemy and enemy.max_hp else 0, ace_goal, active_i=at), "")
+    foe_types = POKEMON_TYPES.get((enemy.species_name or "").upper().strip(), ()) if enemy and enemy.max_hp else ()
+    xp = _safe("xp_share", lambda: xp_share_hint(party, active, enemy.level if enemy and enemy.max_hp else 0, ace_goal, active_i=at, foe_types=foe_types), "")
     if xp:
         out.append(xp)
     if held:

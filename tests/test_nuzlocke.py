@@ -214,16 +214,12 @@ def test_the_client_refuses_state_tools_and_everything_after_the_end(tmp_path):
 
 def test_no_code_flees_or_fights_a_catchable_encounter(tmp_path):
     from agent.skills.battle import BattleMixin
-    from agent.skills.overworld import OverworldMixin
     game, run = a_run(tmp_path)
     run.tick()
     game.foe = mon(pid=100)
     host = BattleMixin()
     host.nuzlocke = run
     assert host._protected_wild() and not BattleMixin()._protected_wild()
-    grinder = OverworldMixin()
-    grinder._protected_wild = host._protected_wild
-    assert grinder._grind_auto_ok({"auto_left": 5, "catch": False}, False, game.party) is False
 
 
 def test_the_dead_are_boxed_into_the_last_box_and_never_withdrawn(tmp_path):

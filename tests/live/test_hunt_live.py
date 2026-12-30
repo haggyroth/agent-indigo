@@ -147,7 +147,7 @@ def test_grind_trains_the_named_pokemon_through_its_evolution(live):
     out = ""
     for _ in range(40):
         live.heal_hp()
-        out = _call(live, "grind", pokemon="caterpie", level=7, auto_battles=20)
+        out = _call(live, "grind", pokemon="caterpie", level=7)
         if live.r.detect_context() == GameContext.IN_BATTLE:
             assert sweep_stage.win_battle(live), out
         _call(live, "advance_dialog")

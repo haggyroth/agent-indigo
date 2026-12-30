@@ -283,7 +283,7 @@ def battle_idle_nudge(action_history: list[str], best_move: str | None, limit: i
             f"switch_pokemon). Do not press A or wait_frames.")
 
 
-def xp_share_hint(party, active_species: int, foe_level: int = 0, grind_target: int = 0, active_i: int | None = None) -> str:
+def xp_share_hint(party, active_species: int, foe_level: int = 0, grind_target: int = 0, active_i: int | None = None, foe_types=()) -> str:
     """One line for model-driven battles: how to get XP into a lagging teammate. Gen III splits a kill's XP
     between every Pokémon that was on the field while the foe was out, so a weak mon that STARTS the fight and is
     switched out on turn one still shares the XP — without taking a hit. '' when the team is balanced.
@@ -308,7 +308,7 @@ def xp_share_hint(party, active_species: int, foe_level: int = 0, grind_target: 
     top = max(p.level for p in party)
     idx = active_i if active_i is not None else next((i for i, p in enumerate(party) if p.species_id == active_species), None)
     if idx is not None and any(i == idx for i, _ in lag):
-        fin = pick_finisher(party, idx, foe_level)
+        fin = pick_finisher(party, idx, foe_level, foe_types=foe_types)
         if fin is None:
             return ""
         weak, strong = party[idx], party[fin]

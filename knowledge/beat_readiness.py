@@ -8,6 +8,7 @@ from dataclasses import dataclass
 HEAL_ITEMS = frozenset({13, 22, 21, 20, 19})       # Potion, Super / Hyper / Max Potion, Full Restore
 REVIVES = frozenset({24, 25})                      # Revive, Max Revive
 HEAL_HP = {13: 20, 22: 50, 21: 200, 20: 999, 19: 999}      # HP each restores
+RARE_CANDY = 68
 GRADE_FROM_TOP = 40        # from this level up, a heal counts for what it restores: 10 Potions (20 HP) do not heal a L50 team (a watched run reached the League with ¥0 and no real heals)
 HP_PER_LEVEL = 2.5         # one "full" heal restores about this × the best Pokémon's level in HP (a Hyper Potion's 200 at L80); smaller potions count for the fraction
 
@@ -93,6 +94,35 @@ def _shortfall(need: Need, party) -> list:
     return short
 
 
+def candy_note(need: Need, party, bag) -> str:
+    """What the Rare Candies in `bag` ({item id: count}) do for the level gaps under `need`: who to give how many to close them, or, when they cannot, to keep them for the slowest
+    levels. '' with no candy or no gap. A run sat six levels from the League's wall with three candies in the Bag while it ground a trainee the wall did not need."""
+    n = (bag or {}).get(RARE_CANDY, 0)
+    if not n or not party or not _shortfall(need, party):
+        return ""
+    ranked = sorted(party, key=lambda p: -p.level)
+    plan: dict[int, int] = {}                       # index in `ranked` -> candies
+    levels = [p.level for p in ranked]
+    if levels[0] < need.top:
+        plan[0] = need.top - levels[0]
+        levels[0] = need.top
+    for i in range(len(ranked)):                    # the depth: the nearest to the floor first
+        if sum(1 for lv in levels if lv >= need.floor) >= need.depth:
+            break
+        if levels[i] < need.floor:
+            plan[i] = plan.get(i, 0) + need.floor - levels[i]
+            levels[i] = need.floor
+    total = sum(plan.values())
+    have = f"{n} Rare Cand{'y' if n == 1 else 'ies'} in the Bag"
+    if total <= n and sum(1 for lv in levels if lv >= need.floor) >= need.depth:
+        uses = ", ".join(f"{k}× on {ranked[i].nickname or ranked[i].species_name} (L{ranked[i].level} → L{ranked[i].level + k})" for i, k in plan.items())
+        return f" With {have} this gap closes now: use_item('Rare Candy', target=…) {uses}."
+    lead = ranked[0].nickname or ranked[0].species_name
+    best = plan.get(0, 0)
+    what = (f"{best}× on {lead} meets the best-Pokémon bar" if 0 < best <= n else f"a candy on {lead} saves the slowest ones")
+    return (f" You have {have}; the gap is {total} level-ups and {what} — use_item('Rare Candy', target='{lead}') — then grind() for the rest.")
+
+
 def loss_advice(party, losses: int, bump: int, rule: str = "advise") -> str:
     """The optional LEAGUE_LOSS_RULE's nudge: '' when the rule is off, there are no losses, or the party already meets the raised levels; else why the bar went up
     and what is short. Encouragement, not force: the caller shows it once per loss count in "advise" mode (the next call goes ahead) and on every call in "wall" mode."""
@@ -119,7 +149,7 @@ def level_shortfall(key: str, party) -> list[str]:
     return _shortfall(need, party) if need is not None else []
 
 
-def hard_wall(key: str, party, losses: int = 0, bump: int = 0, rule: str = "advise") -> str:
+def hard_wall(key: str, party, losses: int = 0, bump: int = 0, rule: str = "advise", bag=None) -> str:
     """'' unless beat `key` is level-gated for good (HARD_LEVELS) and the party falls short: then the refusal, which no second call overrides. With LEAGUE_LOSS_RULE="wall" the
     Elite Four's levels are the raised ones (after `losses` losses, `bump` levels each); otherwise the base levels."""
     if key not in HARD_LEVELS:
@@ -130,7 +160,8 @@ def hard_wall(key: str, party, losses: int = 0, bump: int = 0, rule: str = "advi
         return ""
     return (f"Not ready for quest('{key}') — and this one cannot be skipped: {'; '.join(short)}. It means {need.why}. Throwing a team this far under at it only costs "
             f"money and time: a loss resets the whole League and sends you back to the Plateau's Center, and the rooms are sealed (no Center, no shop), so every fight is the same fight "
-            f"with what the Bag holds. Train first: grind() with no level lifts the weaker members, grind({need.top}) the ace (Victory Road's wild L32-48 are nearest); then call quest('{key}') again.")
+            f"with what the Bag holds. Train first: grind() with no level lifts the weaker members, grind({need.top}) the ace (Victory Road's wild L32-48 are nearest); then call quest('{key}') again."
+            f"{candy_note(need, party, bag)}")
 
 
 def readiness(key: str, party, bag=None) -> str:
@@ -145,7 +176,7 @@ def readiness(key: str, party, bag=None) -> str:
         return ""
     parts = []
     if short:
-        parts.append(f"{'; '.join(short)} — it means {need.why}. grind() with no level lifts the weaker members (grind({need.top}) the ace)")
+        parts.append(f"{'; '.join(short)} — it means {need.why}. grind() with no level lifts the weaker members (grind({need.top}) the ace){candy_note(need, party, bag).rstrip('.')}")
     if stock:
         from knowledge.shopping import HYPER_DETOUR_YEN
         parts.append(f"only {'; '.join(stock)} — shop() for Potions and Revives — Hyper Potions (¥1,200, +200 HP) and Revives are the best value; Hyper Potions are sold only in Saffron and Cinnabar, not at the Plateau (its clerk has Max Potions ¥2,500 and Full Restores ¥3,000), so shop() picks the mart itself — with ¥{HYPER_DETOUR_YEN:,} or more it takes you to Cinnabar's (by Fly) or Saffron's for the Hyper Potions, with less it buys at the nearest mart (don't fly to one yourself); shop(sell=true) turns spare treasure into money")

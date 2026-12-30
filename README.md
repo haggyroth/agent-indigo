@@ -69,7 +69,7 @@ Most "an LLM plays a game" projects hand the model a screenshot and a D-pad, so 
 - **Code decides how.** Each tool is a skill: A\* over the real tilemap, menu driving, outcomes checked by reading memory back. It succeeds, or stops and says why and what to call instead.
 - **The harness supplies what a player would know.** The foe's types and ability, which moves are super effective or do nothing, catch odds per ball, what the next Gym needs, which Pokémon a trainer sends out next.
 - **Advice, not walls, with a few exceptions** where a mistake is expensive or permanent (see [what the harness refuses](#what-the-harness-refuses)).
-- **Battles go to the model.** A trip, a `grind` or a quest ends on an encounter and hands it over. Automatic fighting exists only when the model asks for it (`auto_trainers` / `auto_battles` on a call). The one exception to "an encounter comes back" is a `heal()` trip, which runs from wild Pokémon (never a shiny).
+- **Battles go to the model.** A trip, a `grind` or a quest ends on an encounter and hands it over. Automatic fighting exists only when the model asks for it (`auto_trainers` on `go_to` or `quest`); `grind` fights nothing by itself. The one exception to "an encounter comes back" is a `heal()` trip, which runs from wild Pokémon (never a shiny).
 
 The emulator is headless and runs far faster than real time, so the wait in a run is the model, not the game.
 

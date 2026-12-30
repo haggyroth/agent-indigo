@@ -56,13 +56,13 @@ def test_the_quest_gate_warns_about_supplies_once_then_goes_ahead():
     pytest.importorskip("openai")
     from agent.lm_studio_client import AgentClient
     c = AgentClient.__new__(AgentClient)
-    c.reader = NS(read_party=lambda: team(40, 30, 30), read_bag=lambda: {}, read_items_pocket=lambda: [])
+    c.reader = NS(read_party=lambda: team(40, 30, 30), read_bag=lambda: {}, read_items_pocket=lambda: [], read_current_map=lambda: (3, 6))
     c._story = lambda: {b.key: "next" for b in sb.BEATS}
     ran = []
     c._get_silph_scope = lambda auto: (ran.append(1), "driver ran")[1]
     out = c._quest_tool("rocket_hideout")
     assert out.startswith("Not ready for quest('rocket_hideout')") and "Potions" in out and not ran
-    c.reader = NS(read_party=lambda: team(40, 30, 30), read_bag=lambda: {13: 9, 24: 2}, read_items_pocket=lambda: [(13, 9), (24, 2)])
+    c.reader = NS(read_party=lambda: team(40, 30, 30), read_bag=lambda: {13: 9, 24: 2}, read_items_pocket=lambda: [(13, 9), (24, 2)], read_current_map=lambda: (3, 6))
     c._ready_warned.discard("rocket_hideout")
     assert c._quest_tool("rocket_hideout") == "driver ran"
 

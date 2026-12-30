@@ -76,7 +76,7 @@ New pieces: an area table generated from the decomp's map sections, and a run le
 
 | Trap | Fix |
 |---|---|
-| `heal()` flees wild battles and `grind(auto_battles=N)` plays them, so either can silently burn an area's first encounter | a fresh area's encounter is recorded as soon as it is seen and always goes back to the model |
+| `heal()` flees wild battles and `grind` (when this was written) could play them by itself, so either could silently burn an area's first encounter | a fresh area's encounter is recorded as soon as it is seen and always goes back to the model |
 | A dead Pokémon is revived by a Pokémon Center | box it inside `heal()`, before it can fight; block Revives |
 | Until it is boxed, a dead Pokémon looks hurt to the health checks that stop `go_to` | left as is: they ask for `heal()`, which buries it |
 | The Elite Four level wall (best L54, five at L46+) may be unreachable after deaths | advise only in this mode |

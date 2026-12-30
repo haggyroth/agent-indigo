@@ -43,7 +43,7 @@ from agent.lm_studio_client import AgentClient   # noqa: E402
 
 def test_quest_warns_once_for_an_underlevelled_party_then_runs_the_driver():
     c = AgentClient.__new__(AgentClient)
-    c.reader = NS(read_party=lambda: team(25, 12, 12))
+    c.reader = NS(read_party=lambda: team(25, 12, 12), read_current_map=lambda: (3, 6))
     c._story = lambda: {b.key: "next" for b in sb.BEATS}
     ran = []
     c._get_silph_scope = lambda auto: (ran.append(1), "driver ran")[1]

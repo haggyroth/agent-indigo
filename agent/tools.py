@@ -157,17 +157,14 @@ TOOLS = [
                        "encounter ENDS the call — fight it, then call grind again (the session persists). grind(level=13) raises your "
                        "best Pokémon; grind() BALANCES the team to a floor (best − 7, capped at the next gym's level), the weakest "
                        "leading and the ACE BENCHED; grind(pokemon='Abra') trains that one (to level=, else its next evolution). "
-                       "Heals at a Center when HP/PP run low; stops if the ace takes the XP. Balancing autopilots 12 boring fights "
-                       "per call (auto_battles=N overrides).",
+                       "Heals at a Center when HP/PP run low; stops if the ace takes the XP.",
         "parameters": {"type": "object", "properties": {
             "level": {"type": "integer",
                       "description": "target level, e.g. 13. Omit (or 0) to balance the team."},
             "pokemon": {"type": "string",
                         "description": "train this one (species, nickname or slot)."},
             "catch": {"type": "boolean",
-                      "description": "point out wild Pokémon worth a ball and never autopilot them (default true)."},
-            "auto_battles": {"type": "integer", "minimum": 0, "maximum": 50,
-                             "description": "boring wild fights to autopilot (default 12 balancing, else 0 = you play each)."},
+                      "description": "point out wild Pokémon worth a ball (default true)."},
         }, "required": []},
     }},
     {"type": "function", "function": {
