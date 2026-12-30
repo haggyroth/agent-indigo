@@ -111,3 +111,65 @@ def test_a_refused_item_leaves_no_menu_open():
     c._bag_pocket_open = c._bag_cursor_to = lambda *a, **k: True
     c._advance_to_control = lambda tries=10: None
     assert "would not let" in c._use_vs_seeker() and shut
+
+
+# ── charging the battery: pace on tiles that are really free (a run pressed into the trainer it had just beaten 1,664 times) ──
+
+class Ground:
+    """A fake field for the charging walk: open floor except `walls`, people on `npcs`, unseen blockers on `invisible`, water at x >= `water_from`."""
+    def __init__(self, at=(5, 5), npcs=(), walls=(), warps=(), invisible=(), water_from=None, surfing=False):
+        self.at, self.npcs, self.walls, self.warps, self.invisible = at, set(npcs), set(walls), list(warps), set(invisible)
+        self.water_from, self.surfing, self.steps, self.tried = water_from, surfing, 0, []
+
+    def grid(self, surf=False):
+        def floor(x, y):
+            water = self.water_from is not None and x >= self.water_from
+            return (x, y) not in self.walls and (surf or not water)
+        return [[floor(x, y) for x in range(12)] for y in range(12)], 12, 12
+
+    def walk(self, x, y):
+        self.tried.append((x, y))
+        assert abs(x - self.at[0]) + abs(y - self.at[1]) == 1, "the charging walk only ever takes one step"
+        if (x, y) not in self.npcs | self.walls | self.invisible:
+            self.at, self.steps = (x, y), self.steps + 1
+        return ""
+
+
+def _charger(ground, bag_steps=0):
+    c = _client()
+    state = lambda: {"bag_steps": min(100, bag_steps + ground.steps), "charge_steps": 0, "ready": {}}      # noqa: E731
+    c.reader.read_vs_seeker, c.reader.read_player_pos, c.reader.is_surfing = state, (lambda: ground.at), (lambda: ground.surfing)
+    c.tilemap = SimpleNamespace(refresh=lambda: None, passable_grid=ground.grid, read_warps=lambda: ground.warps)
+    c._npc_tiles, c._walk_to = (lambda: set(ground.npcs)), ground.walk
+    return c
+
+
+def test_charging_never_steps_into_the_trainer_standing_beside_us():
+    ground = Ground(npcs={(6, 5)})                                    # east, the first tile it looks at
+    assert _charger(ground)._rematch_charge(100) == 100
+    assert (6, 5) not in ground.tried and len(ground.tried) == 100
+
+
+def test_charging_tries_another_tile_when_a_step_fails():
+    ground = Ground(invisible={(6, 5)})
+    assert _charger(ground, bag_steps=90)._rematch_charge(10) == 10
+    assert ground.tried.count((6, 5)) == 1
+
+
+def test_charging_leaves_doors_alone():
+    ground = Ground(warps=[(6, 5)])
+    _charger(ground, bag_steps=90)._rematch_charge(10)
+    assert ground.tried and (6, 5) not in ground.tried
+
+
+def test_charging_while_surfing_stays_on_the_water():
+    ground = Ground(at=(5, 5), water_from=5, surfing=True)            # the shore is just west of us
+    assert _charger(ground, bag_steps=80)._rematch_charge(20) == 20
+    assert all(x >= 5 for x, _y in ground.tried)
+
+
+def test_boxed_in_it_gives_up_and_does_not_ask_to_be_called_again():
+    ground = Ground(npcs={(6, 5)}, walls={(4, 5), (5, 4), (5, 6)})
+    out = _charger(ground)._rematch("")
+    assert not ground.tried
+    assert "couldn't take a step" in out and "walk_to an open spot" in out and "walked 0 steps" not in out

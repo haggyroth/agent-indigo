@@ -58,3 +58,34 @@ def test_rematch_end_to_end_charge_use_and_fight(live):
             break
     assert live.r.detect_context() == GameContext.IN_BATTLE, out
     assert live.m.read32(0x02022B4C) & 0x08
+
+
+def _steps_short(live, short: int):
+    live.m.write16(live.m.read32(Addr.SAVEBLOCK1_PTR) + Addr.VSSEEKER_STEPS_OFFSET, 100 - short)
+
+
+def test_charging_next_to_a_beaten_trainer_walks_instead_of_pressing_into_them(live):
+    """A real run stood just west of the trainer it had re-beaten and pressed Right into them 1,664 times: east is the first tile the pacing looks at."""
+    _prepare(live)
+    live.strong_lead()
+    live.repel()
+    live.c._walk_to(18, 9)                                               # Lass Janice stands at (19,9)
+    assert live.r.detect_context() == GameContext.OVERWORLD and tuple(live.r.read_player_pos()) == (18, 9)
+    assert (19, 9) in live.c._npc_tiles()
+    _steps_short(live, 10)
+    assert live.c._rematch_charge(10) == 10
+    assert live.r.read_vs_seeker()["bag_steps"] == 100
+
+
+def test_charging_while_surfing_stays_on_the_water(live):
+    import json
+    live.load("route3_weak_team")
+    live.give_key_item(362)
+    live.fly_to("Pallet Town", badges=0xFF)
+    live.patch_mon(0, moves=[57, 22, 33, 0], pps=[15, 25, 35, 0])         # Surf
+    live.repel()
+    out = live.c._execute("use_hm", json.dumps({"move": "surf"}))
+    assert live.r.is_surfing(), out
+    _steps_short(live, 12)
+    assert live.c._rematch_charge(12) == 12
+    assert live.r.is_surfing() and live.r.detect_context() == GameContext.OVERWORLD

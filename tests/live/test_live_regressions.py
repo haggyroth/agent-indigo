@@ -3383,3 +3383,20 @@ def test_area_progress_is_read_from_the_real_flags(live):
     assert sweeps.progress("Rocket Hideout", live.r.read_flag)["items"][0] == 0   # story-conditional items are not counted as 'taken' from the start
     out = live.c._sweep_listing()
     assert "AREA SWEEPS started, not finished" in out and "Viridian Forest: 1/5 trainers" in out and "⚠ S.S. Anne" in out
+
+
+def test_shop_buys_super_potions_at_vermilion_before_the_league(live):
+    """8 badges, ¥2,328, no Potions at Vermilion's Mart: no Hyper / Max Potion is sold there and shop() bought nothing, twice, while the game text promised what the clerk sells."""
+    live.load("vermilion")
+    live.set_badges(0xFF)
+    live.c.ltm.data["badges_earned"] = 8
+    live.warp_to((9, 5))
+    sb1 = live.m.read32(Addr.SAVEBLOCK1_PTR)
+    for i in range(Addr.ITEMS_SLOTS):                                     # an empty Items pocket
+        live.m.write16(sb1 + Addr.ITEMS_OFFSET + 4 * i, 0)
+    live.give_balls(4, 51)
+    live.set_money(2328)
+    out = live.c._execute("shop", "{}")
+    assert out.startswith("Bought 2× Super Potion (¥1400)"), out
+    assert dict(live.r.read_items_pocket()).get(22) == 2 and live.r.read_money() == 928
+    assert live.r.detect_context() == GameContext.OVERWORLD

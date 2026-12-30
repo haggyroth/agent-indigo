@@ -204,6 +204,7 @@ CHAMPION_BALL_STOCK_SHARE = 0.3      # once the League is beaten the spare money
 MAX_REPEL, REPEL_PAR, REPEL_SHARE = 84, 10, 0.35      # Max Repels come last, from at most this share of what everything else left over
 HEAL_TIERS = (19, 20, 21, 22, 13)    # Full Restore, Max Potion, Hyper, Super, Potion
 FULL_HEAL, REVIVE = 23, 24
+SUPER_POTION = 22
 CURES = (14, 18, 17, 15, 16)         # Antidote, Paralyze Heal, Awakening, Burn Heal, Ice Heal
 # par (what it keeps in the bag) and stock-up par (what it keeps when there is spare money), by item: the dearer the item, the fewer
 BASE_PAR = {2: 10, 3: 10, 4: 10, 19: 3, 20: 4, 21: 6, 22: 8, 13: 8, 23: 5, 24: 2, 14: 2, 18: 2, 17: 2, 15: 1, 16: 1}
@@ -216,9 +217,10 @@ LATE_BADGES = 7                      # the Elite Four is next: it wants ~12 stro
 # Revives and Hyper Potions are what the League runs on: a Revive (¥1500) brings a whole Pokémon back for the rest of the fight, a Hyper Potion (¥1200) heals 200 HP — twice the HP per yen of a Max
 # Potion (¥2500) and 2.5× a Full Restore (¥3000). A watched League run (27 losses) bought Max Potions and Full Restores at the Plateau's clerk, which sells no Hyper Potion, and Revives last.
 LATE_PAR = {19: 1, 20: 3, 21: 12, 24: 5, 23: 3}    # base par from LATE_BADGES badges (STOCK_PAR is raised to match when money allows); Full Restore / Max Potion only matter where no Hyper Potion is sold
-LATE_STOCK_PAR = {19: 10, 20: 15, 21: 40, 24: 20, 23: 12}
+LATE_STOCK_PAR = {19: 10, 20: 15, 21: 40, 22: 8, 24: 20, 23: 12}      # 22: Super Potions are a stopgap (LATE_NO_HYPER_TIERS), never stocked deep
 LATE_HEAL_TIERS = (21, 22, 13)        # Hyper Potion heals 200 for ¥1200: a full heal for a L50-60 team, 2× the HP per yen of a Max Potion (¥2500) — so it wins whenever the mart sells it
-LATE_NO_HYPER_TIERS = (20, 19)        # a mart with no Hyper Potion (the Plateau's): Max Potion (¥2500) before Full Restore (¥3000 for the same HP; Full Heals cure status for ¥600)
+LATE_NO_HYPER_TIERS = (20, 19, 22)    # a mart with no Hyper Potion: Max Potion (¥2500) before Full Restore (¥3000 for the same HP; Full Heals cure status for ¥600), else Super Potion
+#                                       (most town marts have nothing better: without it shop() bought nothing at Vermilion while telling the model it would buy what the clerk sells)
 LEAGUE_BALL_FLOOR = 5                # balls bought after the League's base par of heals and before the extra stock
 LATE_SHARE = {"ball": 0.1, "heal": 0.5, "revive": 0.45}   # the League is next: Balls matter less than the Revives and heals no mart will sell inside it
 HYPER, HYPER_DETOUR_YEN = 21, 2400   # two Hyper Potions (one Max Potion is ¥2,500 at the Plateau's clerk): the money from which shop() goes to a mart that sells them instead of buying Max Potions at one that does not
@@ -324,6 +326,8 @@ def compute_stock_plan(bag: dict[int, int], badges: int, money: int, sold, reser
             stock_par[ULTRA_BALL] = max(stock_par[ULTRA_BALL], u_par)
             share["ball"] = u_share
     heal = best_tier(heal_tiers, sold, budget * share["heal"], par, max_units=3 if late else 99)
+    if late and heal == SUPER_POTION and not {REVIVE, FULL_HEAL} & sold:        # nothing else here competes for the potion money
+        share["heal"] = 1.0
     wants: list[tuple[int, str]] = []                       # (item id, family) in priority order
     if ball:
         wants.append((ball, "ball"))
