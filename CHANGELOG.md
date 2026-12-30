@@ -5,6 +5,8 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-30
+
 ### Changed
 
 - **`grind()` hands every wild battle to the model.** The `auto_battles` argument is gone, and a balancing session no longer fights 12 encounters by itself. While `grind()` runs, a trainer met on the way to heal, or a wild Pokémon that will not let the party go, is also the model's. Trips still run from wild Pokémon when healing or relocating.
@@ -2832,7 +2834,8 @@ A run from the title screen took the parcel from the Viridian Mart clerk and the
 - fix: removed unused imports and a duplicate move-type key that silently dropped an entry
 - fix(build): disabled setuptools auto-discovery so the cffi extension builds in CI
 
-[Unreleased]: https://github.com/haggyroth/agent-indigo/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/haggyroth/agent-indigo/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/haggyroth/agent-indigo/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/haggyroth/agent-indigo/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/haggyroth/agent-indigo/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/haggyroth/agent-indigo/compare/v0.32.0...v0.33.0
