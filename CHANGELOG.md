@@ -31,6 +31,7 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ### Fixed
 
+- **The VS Seeker's charging walk no longer gets stuck on a person.** It paced between your tile and a neighbouring one chosen from the map alone, so after a rematch it could be the trainer just beaten: one call pressed into them 1,664 times, moved 0 steps and asked to be called again. It now picks a free tile before every step, stays on the water while surfing, and says to move somewhere open when it cannot take a step.
 - **Travel no longer walks Victory Road backwards to fly.** The "step outside and fly" step counted the boulder floors as free, walked out to Route 23's south end, then turned round. One watched `heal()` walks 262 tiles instead of 388.
 - **A heal trip flees wild Pokémon inside Victory Road**, as it does everywhere else. It used to stop at each one; a run ended on ten `heal()` and ten `flee_battle()` calls.
 - **The quest autopilot (`auto_trainers`) no longer fights wild Pokémon.** It played 31 of them in one run, out of the model's sight, and one cost a Raticate.

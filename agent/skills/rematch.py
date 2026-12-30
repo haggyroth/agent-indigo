@@ -93,6 +93,9 @@ class RematchMixin:
                 if self.reader.detect_context() == GameContext.IN_BATTLE:
                     continue
                 left = 100 - self.reader.read_vs_seeker()["bag_steps"]
+                if left > 0 and not moved and self.reader.detect_context() == GameContext.OVERWORLD:      # calling again from the same tile would change nothing
+                    notes.append(f"couldn't take a step here to charge the battery ({left} more steps needed): walk_to an open spot first, then call {call} again")
+                    break
                 notes.append(f"walked {moved} steps to charge the battery" + (f" — {left} more steps still needed: call {call} again" if left > 0 else ""))
                 if left > 0:
                     break
@@ -113,24 +116,37 @@ class RematchMixin:
         return " ".join(bits)
 
     def _rematch_charge(self, need: int) -> int:
-        """Walk back and forth between the tile we stand on and a free neighbour: one step per press, and the battery charges per step. Stops on a battle."""
+        """Pace between two tiles: one step per press, and the battery charges per step. Stops on a battle.
+
+        The next tile is picked before every step: never one with a person on it (after a rematch the trainer just beaten stands right beside us, and pacing "into" them pressed 1,664 times
+        without moving) and never a door. A tile a step failed to enter is not tried again, and with no tile left the walk gives up. While surfing, only water counts: stepping ashore ends Surf."""
         self.tilemap.refresh()
-        grid, w, h = self.tilemap.passable_grid()
+        surfing = self._surfing()
+        grid, w, h = self.tilemap.passable_grid(surf=surfing)
         if not grid:
             return 0
-        a = self.reader.read_player_pos()
-        nb = [(a[0] + dx, a[1] + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))]
-        free = [(x, y) for x, y in nb if 0 <= x < w and 0 <= y < h and grid[y][x]]
-        if not free:
-            return 0
-        b = free[0]
+        if surfing:
+            land = self.tilemap.passable_grid(surf=False)[0]
+            grid = [[bool(grid[y][x]) and not land[y][x] for x in range(w)] for y in range(h)]
+        warps = set(self.tilemap.read_warps())
+        failed: set[tuple[int, int]] = set()
+        previous = None
         start = self.reader.read_vs_seeker()["bag_steps"]
-        here, there = a, b
         for _ in range(min(CHARGE_STEPS, max(need, 1) + 4)):
             if self.reader.detect_context() != GameContext.OVERWORLD or self.reader.read_vs_seeker()["bag_steps"] >= 100:
                 break
+            here = tuple(self.reader.read_player_pos())
+            closed = self._npc_tiles() | warps | failed
+            nb = [(here[0] + dx, here[1] + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+            free = [(x, y) for x, y in nb if 0 <= x < w and 0 <= y < h and grid[y][x] and (x, y) not in closed]
+            if not free:
+                break
+            there = previous if previous in free else free[0]
             self._walk_to(*there)
-            here, there = there, here
+            if tuple(self.reader.read_player_pos()) != here:
+                previous = here
+            elif self.reader.detect_context() == GameContext.OVERWORLD:
+                failed.add(there)                                 # something the map does not show is in the way
         return max(0, self.reader.read_vs_seeker()["bag_steps"] - start)
 
     def _use_vs_seeker(self) -> str:
