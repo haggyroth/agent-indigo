@@ -5,6 +5,8 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+## [0.36.3] - 2026-12-31
+
 ### Fixed
 
 - **A sign on the Cycling Road could trap a run.** The bike rolls into the sign below it and keeps pushing, so the sign opens again the frame it closes: A and B only page through it. `advance_dialog`, `close_menus` and the travel tools now step to one side of it (found in a model run that sat at Route 17 until it was stopped).
@@ -2855,7 +2857,8 @@ A run from the title screen took the parcel from the Viridian Mart clerk and the
 - fix: removed unused imports and a duplicate move-type key that silently dropped an entry
 - fix(build): disabled setuptools auto-discovery so the cffi extension builds in CI
 
-[Unreleased]: https://github.com/haggyroth/agent-indigo/compare/v0.36.2...HEAD
+[Unreleased]: https://github.com/haggyroth/agent-indigo/compare/v0.36.3...HEAD
+[0.36.3]: https://github.com/haggyroth/agent-indigo/compare/v0.36.2...v0.36.3
 [0.36.2]: https://github.com/haggyroth/agent-indigo/compare/v0.36.1...v0.36.2
 [0.36.1]: https://github.com/haggyroth/agent-indigo/compare/v0.36.0...v0.36.1
 [0.36.0]: https://github.com/haggyroth/agent-indigo/compare/v0.35.0...v0.36.0
