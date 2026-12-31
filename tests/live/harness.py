@@ -253,15 +253,41 @@ class Live:
         src, dst = Addr.PARTY_DATA, Addr.PARTY_DATA + 100 * n
         for i in range(100):
             self.m.write8(dst + i, self.m.read8(src + i))
-        old = self.m.read32(src)
-        new = (old + 24) & 0xFFFFFFFF
-        for i in range(4):
-            self.m.write8(dst + i, (new >> (8 * i)) & 0xFF)
-        for i in range(48):                                                        # the struct is XORed with personality ^ OT id: re-key it
-            self.m.write8(dst + 32 + i, self.m.read8(dst + 32 + i) ^ (((old ^ new) >> (8 * (i % 4))) & 0xFF))
+        self.set_personality(n, self.m.read32(src) + 24)
         self.m.write8(Addr.PARTY_COUNT, n + 1)
         self.heal_hp()
         return n
+
+    def set_personality(self, slot: int, value: int) -> None:
+        """Stage: give party member `slot` the personality `value`, re-keying its encrypted struct. `value` must differ from the current one by a multiple of 24 (the substruct order)."""
+        b = Addr.PARTY_DATA + 100 * slot
+        old, new = self.m.read32(b), value & 0xFFFFFFFF
+        assert old % 24 == new % 24, (old, new)
+        for i in range(4):
+            self.m.write8(b + i, (new >> (8 * i)) & 0xFF)
+        for i in range(48):                                                        # the struct is XORed with personality ^ OT id
+            self.m.write8(b + 32 + i, self.m.read8(b + 32 + i) ^ (((old ^ new) >> (8 * (i % 4))) & 0xFF))
+
+    def set_nickname(self, slot: int, name: str) -> None:
+        """Stage: write party member `slot`'s nickname (up to 10 characters of the game's text)."""
+        from game.constants import GEN3_CHARSET
+        code = {ch: byte for byte, ch in GEN3_CHARSET.items() if ch and len(ch) == 1}
+        raw = [code[ch] for ch in name[:10]] + [0xFF] * (10 - len(name[:10]))
+        for i, byte in enumerate(raw):
+            self.m.write8(Addr.PARTY_DATA + 100 * slot + 8 + i, byte)
+
+    def real_stats(self) -> None:
+        """Stage: give every party member the battle stats the game would compute for its species, level, IVs, EVs and nature, and full HP. For a team that must play like a real one:
+        boost_party's 400 HP / 220 stats are undone by the first level-up."""
+        from knowledge.base_stats import BASE_STATS
+        for slot, mon in enumerate(self.r.read_party()):
+            base = BASE_STATS[mon.species_id][0]                                    # (HP, Atk, Def, Spe, SpA, SpD), the party struct's order too
+            core = [(2 * base[k] + mon.ivs[k] + mon.evs[k] // 4) * mon.level // 100 for k in range(6)]
+            up, down = divmod(mon.personality % 25, 5)                              # nature: +10% / -10% on one of Atk..SpD (equal = neutral)
+            hp = core[0] + mon.level + 10
+            stats = [(core[k] + 5) * (100 + 10 * ((k - 1 == up) - (k - 1 == down))) // 100 for k in range(1, 6)]
+            for off, value in zip((0x56, 0x58, 0x5A, 0x5C, 0x5E, 0x60, 0x62), [hp, hp, *stats]):
+                self.m.write16(Addr.PARTY_DATA + 100 * slot + off, value)
 
     def boost_party(self, hp: int | None = 400, stat: int = 220) -> None:
         """Stage: raise every party member's stored battle stats (HP, Atk, Def, Spe, SpA, SpD) and refill HP, so a test about a long dungeon is not

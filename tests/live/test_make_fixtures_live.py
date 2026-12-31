@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from live.harness import Live
-from tools.make_live_fixtures import RECIPES
+from tools.make_live_fixtures import LEAGUE_TRAINER_IDS, RECIPES
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -24,6 +24,14 @@ def test_the_fixture_recipes_generate_states_that_load_and_match_their_descripti
     fresh.load("league_door")
     party = fresh.r.read_party()
     assert tuple(fresh.r.read_current_map()) == (3, 9) and len(party) == 6 and all(p.level == 70 for p in party) and fresh.r.read_badges()[0] == 8
+    from knowledge import beat_readiness
+    fresh.load("elite_four")                                                                  # the eval's start: nothing may refuse or distract a model at the door
+    party, bag = fresh.r.read_party(), fresh.r.read_bag()
+    assert tuple(fresh.r.read_current_map()) == (3, 9) and len({p.personality for p in party}) == 6 and all(p.level == 62 for p in party)
+    assert beat_readiness.hard_wall("elite_four", party, bag=bag) == "" and beat_readiness.supplies_short("elite_four", bag) == [] and fresh.c._lagging_mons(party) == []
+    assert not any(fresh.r.read_flag(0x500 + t) for t in LEAGUE_TRAINER_IDS)                  # work.sav marks every trainer beaten: the Champion's room would play nothing
+    main_beats = fresh.c._execute("quest", "{}").split("SIDE")[0]
+    assert main_beats.count("▶") == 1 and "▶ elite_four" in main_beats, main_beats             # the League is the only story beat left
     for name, dest in (("mt_moon_1f", (1, 1)), ("rock_tunnel_1f", (1, 81)), ("silph_co_1f", (1, 47)), ("victory_road_1f", (1, 39))):
         fresh.load(name)
         assert tuple(fresh.r.read_current_map()) == dest and fresh.r.detect_context().name == "OVERWORLD", (name, fresh.r.read_current_map())
