@@ -13,7 +13,7 @@ open_menu() opens them and the caller navigates with the D-pad + screen.
 """
 from __future__ import annotations
 
-from game.constants import Addr
+from game.constants import FLAG_SYS_ON_CYCLING_ROAD, Addr
 from game.memory_reader import active_task_funcs
 from game.state import GameContext, can_battle
 
@@ -39,6 +39,23 @@ def canonical_menu_name(name: str) -> str | None:
         if v.lower() == n:
             return v
     return None
+
+
+def step_off_sign(mgba, reader) -> bool:
+    """Get out of a sign the Cycling Road rolled the bike into. True if that gave control back.
+
+    The bike keeps pushing into the sign below it, so the game opens the sign again the frame it closes: A and B only page through it for ever. A sideways press walks away
+    from a sign (the game's own cancel); B is held so the bike moves one tile and stays put. Any other dialogue ignores the press."""
+    read_flag = getattr(reader, "read_flag", None)
+    if read_flag is None or not read_flag(FLAG_SYS_ON_CYCLING_ROAD) or reader.detect_context() != GameContext.DIALOG_OPEN:
+        return False
+    for side in ("Left", "Right"):                  # the sign may stand against one edge of the road
+        with mgba.holding("B"):
+            mgba.tap(side)
+            mgba.tick(30)
+        if reader.detect_context() == GameContext.OVERWORLD:
+            return True
+    return False
 
 
 def forced_party_screen(mgba, reader) -> bool:
@@ -255,6 +272,8 @@ class MenuDriver:
                 self.mgba.tap("B"); pressed += 1            # the trainer's "Will you change Pokémon?" opened the party screen: A on the lead does nothing — B declines
                 self.mgba.tick(25)
                 continue
+            if c == GameContext.DIALOG_OPEN and step_off_sign(self.mgba, self.reader):
+                return "Stepped aside from a sign the bike was rolling into; back on the field."
             self.mgba.tap("A"); pressed += 1
             self.mgba.tick(25)
         return f"Dialogue still open after {pressed} presses (state={self.ctx().name})."
@@ -283,6 +302,8 @@ class MenuDriver:
                 continue
             stable = 0
             if c == GameContext.DIALOG_OPEN:
+                if step_off_sign(self.mgba, self.reader):
+                    continue
                 self.mgba.tap("A"); self.mgba.tick(30)         # a scripted text box ignores B (it waits for A); a Yes/No reads IN_MENU and gets the B below
                 continue
             self.mgba.tap("B"); self.mgba.tick(30)
