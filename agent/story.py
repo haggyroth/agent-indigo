@@ -1,7 +1,7 @@
 """Reads the game's state into the story chain (knowledge.story_beats): which beats are done, which is next.
 
 Pure glue — the only I/O is what the reader / long-term memory already expose (flags, key items, badge byte, milestones)."""
-from knowledge import story_beats
+from knowledge import sevii, story_beats
 
 
 def make_done_check(reader, ltm):
@@ -37,7 +37,12 @@ def make_done_check(reader, ltm):
 
 def story_status(reader, ltm, overrides=None) -> dict:
     """{beat key: 'done' | 'next' | 'blocked'} for the whole chain, from the live game. `overrides` = {key: bool} for beats whose driver
-    has a stricter notion of done (Cut taught, Surf taught)."""
+    has a stricter notion of done (Cut taught, Surf taught). The first Sevii trip is always judged by its own rule (knowledge.sevii.detour_done): the beat's
+    "visited One Island" flag is set long before the trip is over."""
+    try:
+        overrides = {"sevii_one_island": sevii.detour_done(reader.read_flag, reader.read_var), **(overrides or {})}
+    except Exception:
+        pass                                          # a reader that cannot say leaves the beat to its flag
     return story_beats.evaluate(make_done_check(reader, ltm), overrides)
 
 

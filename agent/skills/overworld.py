@@ -937,8 +937,7 @@ class OverworldMixin:
             if not lines or (cheapest and money < cheapest):
                 if cand:
                     return self._shop_broke(money, cheapest)
-            return ("At the Mart but bought nothing (this mart doesn't sell the "
-                    "recommended items, or you couldn't afford them).")
+            return self._shop_nothing(cur, money, lines, sold)
         msg = f"Bought {', '.join(bought)} (¥{spent}). Money left: ¥{self.reader.read_money()}."
         from agent import events
         events.emit("shop", f"bought {', '.join(bought)} (−¥{spent}, ¥{self.reader.read_money()} left)")
@@ -947,6 +946,24 @@ class OverworldMixin:
         if stock["missing"]:
             msg += f" (A better grade: {', '.join(stock['missing'])} — other marts sell it: Saffron / Cinnabar for Hyper Potions, Fuchsia / Celadon / Indigo for the rest.)"
         return msg
+
+    def _shop_nothing(self, cur: tuple, money: int, lines: list, sold: set) -> str:
+        """Nothing was bought and lack of money is not the whole story: say what was wanted, why it was not had, and what this counter DOES sell. "This mart doesn't sell the
+        recommended items, or you couldn't afford them" read to a model at the Indigo Plateau as "there is no shop here"."""
+        from knowledge.shop_stock import PRICES, SHOP_NAMES
+        from knowledge.shopping import item_label
+        why = []
+        for line in lines:
+            iid = line["item_id"]
+            if iid not in sold:
+                why.append(f"{item_label(iid)} isn't sold here")
+            elif PRICES.get(iid, 0) > money:
+                why.append(f"{item_label(iid)} costs ¥{PRICES[iid]}")
+            else:
+                why.append(f"the counter did not take the order for {item_label(iid)}")
+        goods = ", ".join(f"{item_label(i)} ¥{PRICES[i]}" for i in sorted(sold) if PRICES.get(i))
+        return (f"At the shop in {SHOP_NAMES.get(cur) or place_name(cur)} but bought nothing: {'; '.join(why) or 'the restock list has nothing to buy from this counter'}. "
+                f"You have ¥{money}. It sells: {goods}. shop(item='<name>') buys one of these.")
 
     def _shop_broke(self, money: int, cheapest: int = 0) -> str:
         """Nothing could be bought for lack of money: remember it, so the "shop()" need stays quiet until the money grows (one run made 13 pointless trips at ¥600, another kept being told at ¥688)."""

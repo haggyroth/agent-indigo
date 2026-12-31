@@ -8,7 +8,7 @@ VAR_GAME_CORNER = 0x4079           # Two Island's Game Corner: 0 not visited, 1 
 VAR_THREE_ISLAND = 0x407B          # 2 the bikers are there, 3 they challenged you, 4 beaten
 VAR_MT_EMBER = 0x407F              # 1: the grunts' password scene is waiting
 
-FLAG_DETOUR_FINISHED = 0x2A1       # set entering Three Island's port; the PC storage works again
+FLAG_DETOUR_FINISHED = 0x2A1       # set entering Three Island's port (where the ferry lands, BEFORE the bikers); the PC storage works again
 FLAG_RESCUED_LOSTELLE = 0x2A3
 FLAG_GAME_CLEAR = 0x82C
 FLAG_NATIONAL_DEX = 0x840
@@ -26,6 +26,21 @@ FLAG_PICKED_HM07 = 0x1F1
 NEED_KANTO_CAUGHT = 60             # Prof. Oak's bar for the National Pokédex
 
 MOVE_CUT, MOVE_STRENGTH, MOVE_WATERFALL = 15, 70, 127
+
+
+
+def detour_done(flag, var) -> bool:
+    """The first Sevii trip is over: Three Island's bikers are beaten AND the port has been entered. The port's flag alone does not say so — the Seagallop lands there, before the
+    bikers (a watched run's quest reported the trip finished with their challenge still waiting). A delivered Meteorite or a rescued Lostelle come after both."""
+    if var(VAR_ONE_ISLAND) >= 2 or flag(FLAG_RESCUED_LOSTELLE):
+        return True
+    return bool(flag(FLAG_DETOUR_FINISHED)) and var(VAR_THREE_ISLAND) >= 4
+
+
+def home_hint(flag) -> str:
+    """How to get back to Kanto after the first trip: nothing to add once Lostelle is rescued (Bill has sailed the party home)."""
+    return "" if flag(FLAG_RESCUED_LOSTELLE) else " The way home is Lostelle's rescue: quest('berry_forest') (Bill sails you back once it is done)."
+
 
 # ── maps (bank, id) ──────────────────────────────────────────────────────────────────────────────────────
 PALLET_TOWN, OAKS_LAB = (3, 0), (4, 3)

@@ -5,6 +5,14 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Fixed
+
+- **The loop at Three Island's bikers.** `quest('sevii_one_island')` reported the trip finished as soon as the ferry landed, with the bikers still waiting. It now goes on to beat them. A save already in that state is picked up where it is.
+- **Walking no longer answers Yes/No boxes.** `walk_to` / `go_to` could press into a script's question, where the B held for the Running Shoes answers NO; one `shop()` call pressed over a thousand times between the bikers and the tile they push you back to. Travel now stops and hands the question to the model.
+- The note that the foe's trainer used an item is attached to the turn it was used in, not the one before.
+- `quest('todo')` lists Sevii areas the ferry does not reach yet as not reachable, with the pass they need, instead of offering them.
+- A `shop()` visit that buys nothing says why, and what that counter sells, instead of reading as if there were no shop.
+
 ## [0.36.0] - 2026-12-30
 
 ### Changed

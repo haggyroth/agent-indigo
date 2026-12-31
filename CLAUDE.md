@@ -227,6 +227,9 @@ else:                                     # full-screen menu has its own callbac
     else:                                 #              -> TRANSITIONING  (load screens)
 ```
 
+**Walking never answers a question.** `walk_to` / `go_to` stop and hand back when a script's Yes/No or multiple-choice box is up (`Addr.SCRIPT_CHOICE_TASKS`) and press no direction
+into a dialogue: the B held for the Running Shoes answers NO, A answers YES. A quest that means to say yes does it itself.
+
 **A new field menu needs its task in `Addr.MENU_TASKS`** (found by scanning the ROM for callers of the menu-input routines), or it reads as a dialogue. Do not use
 `SCRIPT_RAM` byte[0] to ask whether a script runs: it is the script's call depth, 0 in many running scripts — `reader.script_running()` reads the status.
 

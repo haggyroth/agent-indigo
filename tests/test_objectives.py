@@ -5,7 +5,7 @@ import pytest
 
 from game.state import GameContext
 from knowledge import objectives as ob
-from knowledge import sweeps
+from knowledge import sevii, sweeps
 from knowledge.area_sweeps import AREAS
 from knowledge.run_modes import COMPLETIONIST, HALL_OF_FAME, completionist_text
 
@@ -98,6 +98,21 @@ def test_the_observation_line_says_what_is_here_and_what_would_be_lost():
     assert line.startswith("TO DO HERE (optional, your call): Cerulean Gym 2 trainers — GONE once you beat Misty")
     everything = [f for a in AREAS.values() for f in a["trainers"] + a["items"]]
     assert ob.here_line(ob.objectives(game(flags=everything, owned=range(1, 152)))) == ""
+
+
+def test_islands_the_ferry_does_not_reach_yet_are_not_offered():
+    """A watched run read Five and Six Island off the list with only the Tri-Pass and took all the islands for open."""
+    tri_pass = game(var={sevii.VAR_ONE_ISLAND: 1})
+    objs = ob.objectives(tri_pass)
+    five, three = by_name(objs, "Five Island region"), by_name(objs, "Two-Three Island (Cape Brink, Bond Bridge, Berry Forest)")
+    assert "Rainbow Pass" in five.needs and five.call == ""
+    assert three.needs == "" and three.call.startswith("quest('sweep")
+    text = ob.listing(objs)
+    assert "quest('sweep Five Island region')" not in text and "NOT REACHABLE YET" in text and "Five Island region" in text.split("NOT REACHABLE YET")[1]
+    rainbow = ob.objectives(game(var={sevii.VAR_ONE_ISLAND: 5}))
+    assert by_name(rainbow, "Five Island region").needs == "" and "NOT REACHABLE" not in ob.listing(rainbow)
+    before = by_name(ob.objectives(game()), "Kindle Road / Mt. Ember")
+    assert "sevii_one_island" in before.needs
 
 
 # ── the harness side ─────────────────────────────────────────────────────────────────────────────

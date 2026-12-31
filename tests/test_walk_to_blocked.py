@@ -10,6 +10,7 @@ import pytest
 pytest.importorskip("openai")
 
 from agent.lm_studio_client import AgentClient   # noqa: E402
+from game.constants import Addr                   # noqa: E402
 from game.state import GameContext                # noqa: E402
 
 _DELTA = {"Up": (0, -1), "Down": (0, 1), "Left": (-1, 0), "Right": (1, 0)}
@@ -177,6 +178,9 @@ class MenuThenOverworld(FakeWorld):
             return                       # menu absorbs the input — player can't move
         super().tap(mv)
 
+    def read_range(self, _addr, n):
+        return bytes(n)                  # no task asks anything: a plain menu, not a question
+
 
 def test_walk_to_regains_control_from_lingering_menu():
     # walk_to called while still IN_MENU (post-heal / post-battle) must clear the state
@@ -214,3 +218,50 @@ def test_a_passable_goal_blocked_by_something_unseen_is_still_retried():
     world = CountingWorld(grid, start=(1, 0), mystery={(1, 3)})
     _client(world)._walk_to(1, 3)
     assert world.taps > 6                                      # an NPC / hidden obstacle on a WALKABLE goal may move: the retries stay
+
+
+class ScriptAsks(FakeWorld):
+    """A trigger tile starts a scene that ends in a Yes/No box, as with Three Island's bikers. `presses` lists every button that went in once the box or its text was up: there must
+    be no direction among them (the Running Shoes' B answers NO) and no A on the box (it answers YES)."""
+    def __init__(self, grid, start, trigger=None, asking=False):
+        super().__init__(grid, start)
+        self.trigger, self.presses = trigger, []
+        self.state = GameContext.IN_MENU if asking else GameContext.OVERWORLD
+
+    def detect_context(self):
+        return self.state
+
+    def trainer_approaching(self):
+        return False
+
+    def read_range(self, addr, n):
+        raw = bytearray(n)
+        if addr == Addr.TASKS_BASE and self.state == GameContext.IN_MENU:
+            raw[0:5] = (0x0809CE29).to_bytes(4, "little") + bytes([1])          # the script's Yes/No task
+        return bytes(raw)
+
+    def tap(self, mv):
+        if self.state != GameContext.OVERWORLD:
+            self.presses.append(mv)
+            if self.state == GameContext.DIALOG_OPEN and mv == "A":
+                self.state = GameContext.IN_MENU                              # the text ends in its question
+            return
+        super().tap(mv)
+        if self.pos == self.trigger:
+            self.state = GameContext.DIALOG_OPEN
+
+
+def test_walk_to_leaves_a_question_that_is_already_up_alone():
+    world = ScriptAsks(_open(5, 5), start=(2, 4), asking=True)
+    msg = _client(world)._walk_to(2, 0)
+    assert "answer_prompt" in msg and world.presses == [] and world.pos == (2, 4)
+
+
+def test_walk_to_stops_at_a_scripts_question_instead_of_answering_it():
+    world = ScriptAsks(_open(1, 5), start=(0, 4), trigger=(0, 2))
+    client = _client(world)
+    first = client._walk_to(0, 0)
+    assert "dialog opened" in first and world.presses == []
+    second = client._walk_to(0, 0)                              # walking on presses through the text, and stops at the box
+    assert "answer_prompt" in second, second
+    assert world.presses == ["A"] and world.pos == (0, 2) and world.state == GameContext.IN_MENU

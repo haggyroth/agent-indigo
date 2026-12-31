@@ -2025,19 +2025,20 @@ class BattleMixin:
             self._foe_items_seen = (who, items)
         return items
 
-    def _foe_item_note(self, name: str, result: str) -> str:
-        """The game prints a trainer's item in a text box we press through, and the model only saw the foe's HP go up: say what was used, after a call that played a turn."""
+    def _foe_item_note(self, name: str, result: str, held: tuple) -> str:
+        """The game prints a trainer's item in a text box we press through, and the model only saw the foe's HP go up: say what was used, after a call that played a turn.
+
+        `held` is what _foe_items_watch read BEFORE the tool ran, and that is the list to judge by: the trainer takes the item off it when the turn BEGINS to be chosen,
+        so what has gone by then is used in the turn this call plays. Read after the call, the list already misses the NEXT turn's item (a watched run was told of a
+        Hyper Potion a turn early, and nothing on the turn it healed)."""
         from knowledge.shopping import ITEM_NAMES, item_label
         if (name not in ("use_move", "use_item", "switch_pokemon") or not result.startswith(("Used ", "Switched in", "Your lead fainted"))
                 or "It was a FREE switch" in result or self._foe_items_seen is None):
             return ""
-        if not self._battle_is_on():                 # the game frees the list with the battle: an empty one then says nothing
-            return ""
-        items = tuple(self.reader.read_foe_trainer_items())
-        used = Counter(self._foe_items_seen[1]) - Counter(items)
+        used = Counter(self._foe_items_seen[1]) - Counter(held)
         if not used:
             return ""
-        self._foe_items_seen = (self._foe_items_seen[0], items)
+        self._foe_items_seen = (self._foe_items_seen[0], held)
         what = " and ".join(f"a {ITEM_NAMES.get(i, item_label(i))}" for i in used.elements())
         return f" ⚠ The foe's trainer used {what} in that turn: HP or a status the foe got back is from it."
 
