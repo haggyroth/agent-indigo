@@ -141,3 +141,11 @@ def test_a_list_that_stops_taking_input_is_abandoned_after_three_dead_presses():
     c = _client(shop)
     assert c._buy_one_item(14, 2, shop.unit) == -1
     assert len(shop.taps) <= 5, shop.taps                                              # it was 40 dead presses per item (120 for three)
+
+
+def test_a_visit_that_buys_nothing_says_why_and_what_the_counter_sells():
+    """A watched run at the Indigo Plateau (no Hyper Potion there) took the old one-size message to mean the building had no shop."""
+    c = AgentClient.__new__(AgentClient)
+    out = c._shop_nothing((13, 0), 2044, [{"item_id": 21, "qty": 1}, {"item_id": 20, "qty": 1}], {2, 20, 24, 84})
+    assert "bought nothing" in out and "Indigo Plateau" in out and "Hyper Potion isn't sold here" in out and "Max Potion costs ¥2500" in out
+    assert "You have ¥2044" in out and "Revive ¥1500" in out and "Max Repel ¥700" in out and "shop(item=" in out

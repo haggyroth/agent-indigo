@@ -6,7 +6,7 @@ from game.constants import Addr
 from game.state import GameContext
 from live import sweep_stage
 
-ONE_ISLAND_SCENE, CINNABAR_SCENE = 0x4076, 0x4071
+ONE_ISLAND_SCENE, CINNABAR_SCENE, THREE_ISLAND_SCENE = 0x4076, 0x4071, 0x407B
 
 
 def _var(live, n: int, v: int) -> None:
@@ -52,6 +52,7 @@ def test_sevii_one_island_then_berry_forest_from_a_beaten_blaine(live):
 
     out = _drive(live, "sevii_one_island")
     assert live.r.read_flag(0x2A1), out                                # Three Island's port: the detour is over, the PC works
+    assert live.r.read_var(THREE_ISLAND_SCENE) == 4, out               # … and the bikers were fought: the port's flag alone is set on landing, before them
     assert "berry_forest" in out                                       # … and it says how to get home
 
     out = _drive(live, "berry_forest")

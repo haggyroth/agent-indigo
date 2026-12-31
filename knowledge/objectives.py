@@ -4,9 +4,10 @@ Information for the model, never a wall: nothing here stops a move. Every point 
 flags, nothing is claimed. The snapshot of the game it reads is built by agent/objectives.py."""
 from typing import Callable, NamedTuple
 
-from knowledge import sweeps
+from knowledge import sevii, sweeps
 from knowledge.gifts import QUEST_FOR
 from knowledge.area_sweeps import AREAS
+from knowledge.ferry import RAINBOW_STAGE, island_of_map
 from knowledge.national_sources import NATIONAL_WILD
 from knowledge.navigation import MAP_NAMES
 from knowledge.places import place_name
@@ -51,6 +52,7 @@ class Objective(NamedTuple):
     loses: str = ""                          # the event after which it is gone ('' = it stays)
     lost: bool = False
     achievement: str = ""                    # the achievement it counts for
+    needs: str = ""                          # what the ferry still asks for before this can be reached ('' = reachable)
 
 
 _MISSABLE_TITLES = {aid: title for aid, title, _d, _p, kind in ACHIEVEMENTS if kind == "missable"}
@@ -124,6 +126,18 @@ def _gym_bit(area: str) -> int | None:
     return sweeps.GYM_AREAS.index(area) if area in sweeps.GYM_AREAS else None
 
 
+def island_lock(maps, g: Game) -> str:
+    """What still stands between the player and these maps when they are on Sevii islands the ferry does not reach yet; '' when reachable, or not on an island."""
+    islands = {i for m in maps if (i := island_of_map(m))}
+    if not islands or island_of_map(g.here) in islands:
+        return ""
+    if max(islands) >= 4:                                              # the Rainbow Pass: Four to Seven Island
+        return "" if g.var(sevii.VAR_ONE_ISLAND) >= RAINBOW_STAGE else "the Rainbow Pass (quest('sevii_ruby'), after the National Pokédex)"
+    if g.var(sevii.VAR_ONE_ISLAND) >= 1 or g.flag(sevii.FLAG_VISITED_ONE_ISLAND):
+        return ""
+    return "the first trip to the Sevii Islands (quest('sevii_one_island'))"
+
+
 def area_objective(area: str, g: Game) -> Objective | None:
     """What is left of one area, and how it could be lost; None when nothing is left to say."""
     d = AREAS[area]
@@ -156,7 +170,8 @@ def area_objective(area: str, g: Game) -> Objective | None:
     here = sweeps.area_of_map(g.here) == area or (bit is not None and tuple(g.here) in (GYM_TOWNS[bit], GYM_MAPS[bit]))
     aid = _AREA_ACHIEVEMENT.get(area)
     title = _TITLES[aid] if aid and g.achievements.get(aid) != "yes" else ""
-    return Objective("area", area, left, "" if lost else f"quest('sweep {area}')", here and not lost, loses, lost, title)
+    needs = "" if lost else island_lock(d["maps"], g)
+    return Objective("area", area, left, "" if lost or needs else f"quest('sweep {area}')", here and not lost, loses, lost, title, needs)
 
 
 def catch_here(g: Game) -> list:
@@ -179,7 +194,7 @@ def catch_here(g: Game) -> list:
 def objectives(g: Game) -> list:
     out = [o for area in AREAS if (o := area_objective(area, g))]
     if g.hidden:                                                      # maps no named area covers: a sweep never goes there
-        out += [Objective("hidden", place_name(m), _count(n, "hidden item"), "pick_up_items()", tuple(g.here) == m)
+        out += [Objective("hidden", place_name(m), _count(n, "hidden item"), "" if (needs := island_lock([m], g)) else "pick_up_items()", tuple(g.here) == m, needs=needs)
                 for m, n in sweeps.hidden_outside_areas(g.flag)]
     if (wild := catch_here(g)):
         out.append(Objective("catch", place_name(g.here), ", ".join(n + ("" if m == "grass" else f" ({m})") for n, m in wild), "", True))
@@ -203,11 +218,15 @@ def _line(o: Objective) -> str:
         text += f" — {o.call}"
     if o.loses and not o.lost:
         text += f" (gone once {o.loses})"
+    if o.needs:
+        text += f" — needs {o.needs}"
     return text
 
 
 def listing(objs: list, show_all: bool = False, limit: int = 8) -> str:
-    """quest('todo'): what is open here, what can be lost, what already is, and how much is open elsewhere."""
+    """quest('todo'): what is open here, what can be lost, what cannot be reached yet, what already is lost, and how much is open elsewhere."""
+    locked = [o for o in objs if o.needs and not o.lost]
+    objs = [o for o in objs if o not in locked]
     here = [o for o in objs if o.here and not o.lost]
     losable = [o for o in objs if not o.here and o.loses and not o.lost]
     lost = [o for o in objs if o.lost]
@@ -230,6 +249,12 @@ def listing(objs: list, show_all: bool = False, limit: int = 8) -> str:
         areas = sum(1 for o in elsewhere if o.kind == "area")
         quests = sum(1 for o in elsewhere if o.kind == "quest")
         parts.append(f"OPEN ELSEWHERE: {_count(areas, 'area')}, {_count(quests, 'side quest')} — quest('todo all') lists them.")
+    if show_all:
+        block("NOT REACHABLE YET", locked)
+    else:
+        for needs in dict.fromkeys(o.needs for o in locked):           # named, not counted: the model must not take them for open (nor forget them)
+            names = [o.name for o in locked if o.needs == needs]
+            parts.append(f"NOT REACHABLE YET ({len(names)}): {', '.join(names[:limit])}{' …' if len(names) > limit else ''} — needs {needs}.")
     block("ALREADY LOST", lost)
     return "\n".join(parts) if parts else "Nothing is left on the objective list."
 

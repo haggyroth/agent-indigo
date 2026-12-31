@@ -442,7 +442,7 @@ class NavMixin:
         # (a beaten trainer's "…I lost!" line, or a warp fade, left control un-returned).
         # Regain real overworld control first: A advances dialog/text and waits out a fade.
         if self.reader.detect_context() not in (GameContext.OVERWORLD, GameContext.IN_BATTLE):
-            if self._advance_to_control(tries=12) == GameContext.IN_BATTLE:
+            if self._advance_to_control(tries=12, stop_at_question=True) == GameContext.IN_BATTLE:
                 return f"A battle started before walking (at {self.reader.read_player_pos()})."
         start_map = self.reader.read_current_map()
         warps = set(self.tilemap.read_warps())
@@ -469,6 +469,8 @@ class NavMixin:
             if not (0 <= px < w and 0 <= py < h):
                 self.mgba.tick(15)
                 continue
+            if self._question_up():                 # a solver below (talk to the NPC in the way, cut, push) would answer it
+                return self._question_message()
             if (px, py) == (tx, ty):
                 # On a door/stairs tile, stepping onto it isn't enough — you have to
                 # step through (usually Down, the exit direction). Nudge each way, but
@@ -612,6 +614,10 @@ class NavMixin:
                 self.mgba.tick(8)
                 continue
             saw_path = True
+            if self.reader.detect_context() == GameContext.DIALOG_OPEN:      # its Yes/No box can appear by itself, under a held direction
+                if self.reader.trainer_approaching() and self._advance_to_control(tries=30) == GameContext.IN_BATTLE:
+                    return f"A trainer saw you, and the battle started (at {self.reader.read_player_pos()})."
+                return f"A dialog opened while walking (at {self.reader.read_player_pos()})."
             goal_wall = False                   # the step that failed was INTO the goal, and the goal is a wall / counter: no replan can get there
             run = expected is None and not spin_dirs and not ice and self._can_run(start_map)
             for step_i, mv in enumerate(path):
@@ -640,6 +646,8 @@ class NavMixin:
                         if self.reader.trainer_approaching() and self._advance_to_control(tries=30) == GameContext.IN_BATTLE:
                             return f"A trainer saw you, and the battle started (at {self.reader.read_player_pos()})."      # nothing to decide in between
                         return f"A dialog opened while walking (at {self.reader.read_player_pos()})."
+                    if ctx == GameContext.IN_MENU and self._question_up():
+                        return self._question_message()
                     if self.reader.read_player_pos() != before:
                         break   # stepped
                 if expected is not None and self.reader.read_player_pos() != before and tuple(self.reader.read_player_pos()) != expected[step_i]:
@@ -1180,11 +1188,26 @@ class NavMixin:
             if still >= 2:
                 return
 
-    def _advance_to_control(self, tries: int = 10):
+    def _question_up(self) -> bool:
+        """A script's Yes/No or multiple-choice box is waiting for an answer. Walking must never press into one: A answers it YES, and the B held for the Running Shoes
+        answers it NO (Three Island's bikers: a walk said No, was pushed back a tile and walked up to them again, over a thousand presses in one shop() call)."""
+        from game.constants import Addr
+        from game.memory_reader import active_task_funcs
+        from game.state import GameContext
+        if self.reader.detect_context() != GameContext.IN_MENU:
+            return False
+        return bool(active_task_funcs(self.mgba) & Addr.SCRIPT_CHOICE_TASKS)
+
+    def _question_message(self) -> str:
+        return (f"A question came up on the way (at {self.reader.read_player_pos()}) and is waiting for your answer: answer_prompt('yes' / 'no') for a Yes/No box "
+                "(for a list, D-pad + A). Then carry on where you were going.")
+
+    def _advance_to_control(self, tries: int = 10, stop_at_question: bool = False):
         """Press A to advance a dialog / menu / trainer-engagement into either
         overworld control or a battle. Dungeons are full of trainers whose spotting
         scene locks the player (DIALOG_OPEN / TRANSITIONING); without
-        this, walk_to/go_to can't act and the agent is pinned. Returns the context."""
+        this, walk_to/go_to can't act and the agent is pinned. Returns the context.
+        `stop_at_question` (the travel tools) leaves a script's question unanswered for the model."""
         from game.state import GameContext
         for _ in range(tries):
             ctx = self.reader.detect_context()
@@ -1203,7 +1226,10 @@ class NavMixin:
             # A stray full-screen menu (Bag / party / summary / TM Case / map): A would USE or
             # SELECT things in it (that is how a left-open Bag drank potions in a loop) — back out.
             in_screen = self.mgba.read32(Addr.GMAIN_CALLBACK2) in Addr.FULLSCREEN_MENU_CB2
-            back = in_screen or self._bill_scene_pending()
+            bill = self._bill_scene_pending()                                # its question is always declined (B): see _answer_prompt
+            if stop_at_question and not bill and self._question_up():
+                return ctx
+            back = in_screen or bill
             self.mgba.tap("B" if back else "A")
             self.mgba.tick(30 if in_screen else 10)    # menu inputs drop mid-fade: give B time
         return self.reader.detect_context()
@@ -1471,7 +1497,7 @@ class NavMixin:
 
     def _stop(self, reason: str, msg: str) -> str:
         """Record WHY the current trip ended (arrived / battle / lost / low_hp / no_route / gated / no_walk / stall /
-        blocked / budget / nested / scene / unknown_destination) and return the message unchanged."""
+        blocked / budget / nested / scene / question / unknown_destination) and return the message unchanged."""
         self._stop_reason = reason
         return msg
 
@@ -1806,7 +1832,9 @@ class NavMixin:
             # or a battle before trying to route — otherwise we're pinned in a maze.
             ctx = self.reader.detect_context()
             if ctx not in (GameContext.OVERWORLD, GameContext.IN_BATTLE):
-                ctx = self._advance_to_control()
+                ctx = self._advance_to_control(stop_at_question=True)
+            if self._question_up():
+                return self._stop("question", self._question_message())
             if ctx == GameContext.IN_BATTLE:
                 stop = self._handle_travel_battle(target_name, mode, auto_trainers, destination, resume_call)
                 if stop:
@@ -1887,6 +1915,9 @@ class NavMixin:
                 res = self._walk_to(*arg)
             else:   # warp: walk onto the door/stairs tile (walk_to steps through)
                 res = self._walk_to(*self._warp_exit_tile(arg))
+
+            if self._question_up():                 # before the warp probes below press directions into it
+                return self._stop("question", self._question_message())
 
             if kind_step == "warp" and self.reader.read_current_map() == before:
                 self._press_on_warp(self._warp_exit_tile(arg))
@@ -2306,6 +2337,8 @@ class NavMixin:
             # A wild battle/dialog interrupted the walk to the edge — bail so we
             # don't mash the step direction into a battle/dialog menu.
             if self.reader.detect_context() != GameContext.OVERWORLD:
+                if self._question_up():
+                    return self._question_message()
                 ctx_now = self.reader.detect_context()
                 text_up = ctx_now == GameContext.DIALOG_OPEN
                 return (f"Interrupted while walking to the {direction} edge (a script's text box is open — advance_dialog(), then go_to again)." if text_up

@@ -197,6 +197,7 @@ class Addr:
         STORAGE_MENU_TASK,
         0x080EB7F5, 0x080EC0B1, 0x080EC135, 0x080EC2FD,   # the player's PC: top menu, item storage, mail, mail Yes/No
     ))
+    SCRIPT_CHOICE_TASKS = frozenset((0x0809CC6D, 0x0809CE29, 0x0809CFB1))   # the MENU_TASKS that are a script asking something: multichoice, Yes/No, multichoice grid
     WARP_TASKS = (0x0807E6ED, 0x08079D91, 0x0807F1D9, 0x0807F2D1)   # a warp's fade-out, fade-in and the arrival pop-ups (sampled every frame across a Pokémon Center exit)
     CB2_BATTLE      = 0x08011101   # callback2 value during battle
     # After the Champion (game/league_ending.py). The credits have their own callback (CB2_Credits; reads as IN_MENU). gQuestLogState is what tells the "Previously on your quest…"

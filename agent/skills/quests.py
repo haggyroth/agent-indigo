@@ -15,7 +15,7 @@ so nothing past Cerulean — Vermilion, Cut, Surge — is reachable. The script,
 """
 from agent.skills.base import log_once
 from game.state import GameContext
-from knowledge import gifts
+from knowledge import gifts, sevii
 
 SS_TICKET_ITEM = 265
 FLAG_GOT_SS_TICKET = 0x234
@@ -278,6 +278,8 @@ class QuestMixin:
                 return f"{beat.title}: already done. It has not been revived yet: quest('fossil amber') brings back the Aerodactyl."
             if beat.key == "mt_moon_fossil" and not (self.reader.read_flag(0x2ED) or self.reader.read_flag(0x2EC)):      # FLAG_REVIVED_HELIX / _DOME
                 return f"{beat.title}: already done. It has not been revived yet: quest('fossil') takes it to the Cinnabar Lab."
+            if beat.key == "sevii_one_island":                  # the last biker fight finishes the trip with no quest call running: this is where the way home gets said
+                return f"{beat.title}: already done." + sevii.home_hint(self.reader.read_flag)
             return f"{beat.title}: already done."              # Victory Road is "done" once the Plateau was visited, but from inside the cave / south of it the quest is still the way through (the boulders reset)
         if not beat.driver:
             return "No script for this one yet — here is the plan:\n" + sb.plan(beat, status)

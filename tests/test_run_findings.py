@@ -85,14 +85,26 @@ def test_a_fight_is_over_only_when_the_game_has_recorded_how(context, outcome, u
 
 
 # ── what a trainer used ─────────────────────────────────────────────────────────────────────────────────────────────
-def _with_items(held, on=True):
-    return bare(_foe_items_seen=((1, 2), (22, 23)), _battle_is_on=lambda: on, reader=NS(read_foe_trainer_items=lambda: list(held)))
+def _with_items(told=(22, 23)):
+    return bare(_foe_items_seen=((1, 2), told))
 
 
 def test_an_item_the_trainer_used_in_this_turn_is_told_once():
-    c = _with_items((23,))
-    assert "used a Super Potion" in c._foe_item_note("use_move", "Used Tackle. [foe 40/62]")
-    assert c._foe_item_note("use_move", "Used Tackle.") == ""
+    c = _with_items()
+    assert "used a Super Potion" in c._foe_item_note("use_move", "Used Tackle. [foe 40/62]", held=(23,))
+    assert c._foe_item_note("use_move", "Used Tackle.", held=(23,)) == ""
+
+
+def test_an_item_is_told_with_the_turn_it_is_used_in_not_the_one_before():
+    """The trainer takes the item off its list while the turn is being chosen, so it is already gone at the end of the call BEFORE the one that plays it."""
+    on_list = [22]
+    c = bare(_foe_items_seen=None, _battle_is_on=lambda: True, mgba=NS(read32=lambda a: Addr.BATTLE_TYPE_TRAINER),
+             reader=NS(read_enemy_party=lambda: [NS(personality=1)], read_foe_trainer_items=lambda: list(on_list)))
+    held = c._foe_items_watch()
+    on_list.clear()                                                  # chosen for the NEXT turn while this one finished
+    assert c._foe_item_note("use_move", "Used Earthquake. [foe 7/132]", held) == ""
+    held = c._foe_items_watch()
+    assert "used a Super Potion" in c._foe_item_note("use_move", "Used Earthquake. [foe 8/132]", held)
 
 
 @pytest.mark.parametrize("name,result", [
@@ -101,11 +113,7 @@ def test_an_item_the_trainer_used_in_this_turn_is_told_once():
     ("switch_pokemon", "Switched in Venusaur. It was a FREE switch."),
 ])
 def test_no_item_is_reported_for_a_call_that_played_no_turn(name, result):
-    assert _with_items(())._foe_item_note(name, result) == ""
-
-
-def test_the_end_of_the_battle_does_not_read_as_every_item_used():
-    assert _with_items((), on=False)._foe_item_note("use_move", "Used Tackle.") == ""
+    assert _with_items()._foe_item_note(name, result, held=()) == ""
 
 
 # ── own HP after the foe blew itself up ─────────────────────────────────────────────────────────────────────────────

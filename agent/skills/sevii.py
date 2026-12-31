@@ -137,7 +137,7 @@ class SeviiMixin:
 
     # ── One Island: Bill's sail and the Three Island detour ─────────────────
     def _sevii_detour_done(self) -> bool:
-        return self._sv_flag(sv.FLAG_DETOUR_FINISHED) or self._sv_var(sv.VAR_ONE_ISLAND) >= 4
+        return sv.detour_done(self._sv_flag, self._sv_var)
 
     def _get_sevii_one_island(self, auto_trainers: bool = False) -> str:
         call, label = "quest('sevii_one_island')", "the trip to One Island"
@@ -145,8 +145,7 @@ class SeviiMixin:
             return "The Sevii detour is finished: the islands are open (quest('ferry <island>'))."
         if (msg := self._sv_run(call, label, self._sevii_detour_done, lambda: self._sv_step_detour(call, label))):
             return msg
-        home = "" if self._sv_flag(sv.FLAG_RESCUED_LOSTELLE) else " The way home is Lostelle's rescue: quest('berry_forest') (Bill sails you back once it is done)."
-        return "Reached Three Island's port: the PC works again and the Tri-Pass covers One, Two and Three Island." + home
+        return "Three Island's bikers are beaten and its port is reached: the PC works again and the Tri-Pass covers One, Two and Three Island." + sv.home_hint(self._sv_flag)
 
     def _sv_step_detour(self, call: str, label: str) -> str | None:
         stage = self._sv_var(sv.VAR_ONE_ISLAND)

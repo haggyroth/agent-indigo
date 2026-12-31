@@ -78,4 +78,4 @@ def test_hidden_items_join_the_objective_list_only_when_they_count():
     assert objectives.area_objective(area, game(True)).left == "2 hidden items"
     assert not [o for o in objectives.objectives(game(False)) if o.kind == "hidden"]
     outside = [o for o in objectives.objectives(game(True)) if o.kind == "hidden"]
-    assert len(outside) == len(sweeps.hidden_outside_areas(lambda f: f in done)) and all(o.call == "pick_up_items()" for o in outside)
+    assert len(outside) == len(sweeps.hidden_outside_areas(lambda f: f in done)) and all(o.call == ("" if o.needs else "pick_up_items()") for o in outside)             # an island the ferry does not reach yet offers no call

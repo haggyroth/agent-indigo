@@ -559,7 +559,7 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
         result = self._execute_budgeted(name, args_json)
         self._settle_new_battle(name, was_in_battle)
         if foe_items is not None:
-            result += self._foe_item_note(name, result)
+            result += self._foe_item_note(name, result, foe_items)
         if ending := self._finish_league_ending():
             return f"{result}\n{ending}"
         return result
