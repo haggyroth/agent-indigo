@@ -3,9 +3,11 @@
 The fake models the two things the driver depends on: a Start menu (row cursor +
 action table) over the field, and a Yes/No box whose cursor clamps at the ends.
 """
+from contextlib import contextmanager
+
 import pytest
 
-from game.constants import Addr
+from game.constants import FLAG_SYS_ON_CYCLING_ROAD, Addr
 from game.menu import MenuDriver, canonical_menu_name
 from game.state import GameContext
 
@@ -205,3 +207,41 @@ def test_a_box_that_closes_while_it_is_probed_is_not_reopened(call, done):
     driver = MenuDriver(emu, emu)
     out = getattr(driver, call)()
     assert done in out and emu.talks == 0, out
+
+
+class SignTrapEmu(FakeEmu):
+    """A sign the Cycling Road rolled the bike into: A and B page through it and it opens again at once; only a sideways press leaves."""
+
+    def __init__(self, on_the_road=True, free_side="Left"):
+        super().__init__()
+        self.mode, self.on_the_road, self.free_side, self.presses, self.held = "text", on_the_road, free_side, [], []
+
+    def read_flag(self, flag):
+        return flag == FLAG_SYS_ON_CYCLING_ROAD and self.on_the_road
+
+    @contextmanager
+    def holding(self, button):
+        self.held.append(button)
+        yield
+        self.held.pop()
+
+    def tap(self, b):
+        self.presses.append((b, tuple(self.held)))
+        if b == self.free_side:
+            self.mode = "field"
+
+
+@pytest.mark.parametrize("free_side", ["Left", "Right"])
+def test_a_sign_the_cycling_road_rolled_into_is_left_by_a_sideways_step(free_side):
+    for call in ("advance_dialog", "close_menus"):
+        e = SignTrapEmu(free_side=free_side)
+        getattr(MenuDriver(e, e), call)()
+        assert e.mode == "field" and (free_side, ("B",)) in e.presses, (call, e.presses)          # braked, so it is one tile
+        assert not any(b in ("A", "Up", "Down") for b, _ in e.presses)
+
+
+def test_dialogue_off_the_cycling_road_gets_no_sideways_press():
+    e = SignTrapEmu(on_the_road=False)
+    MenuDriver(e, e).advance_dialog(max_presses=3)
+    assert [b for b, _ in e.presses] == ["A", "A", "A"]
+

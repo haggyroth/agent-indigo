@@ -5,6 +5,10 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Fixed
+
+- **A sign on the Cycling Road could trap a run.** The bike rolls into the sign below it and keeps pushing, so the sign opens again the frame it closes: A and B only page through it. `advance_dialog`, `close_menus` and the travel tools now step to one side of it (found in a model run that sat at Route 17 until it was stopped).
+
 ## [0.36.2] - 2026-12-31
 
 ### Fixed

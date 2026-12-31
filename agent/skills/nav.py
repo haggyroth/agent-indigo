@@ -13,10 +13,11 @@ from knowledge.gym_pads import SABRINA_PADS, SAFFRON_GYM
 from knowledge.navigation import MAP_NAMES, nearest_mart
 from knowledge.places import find_place, normal, place_name, similar_places
 from knowledge.travel_rules import PC_TOWNS, no_walk_reason
+from game.constants import FLAG_SYS_ON_CYCLING_ROAD
+from game.menu import step_off_sign
 from game.state import can_battle, wiped_out
 
 FLAG_B_DASH = 0x82F                      # FLAG_SYS_B_DASH: the Running Shoes (Oak's Aide, Pewter City)
-FLAG_SYS_ON_CYCLING_ROAD = 0x830        # SYS_FLAGS (0x800) + 0x30: set on Route 16's lower road and Routes 17-18; the game keeps you on the Bicycle there
 console = Console()
 logger = logging.getLogger(__name__)
 
@@ -1230,6 +1231,8 @@ class NavMixin:
             if stop_at_question and not bill and self._question_up():
                 return ctx
             back = in_screen or bill
+            if ctx == GameContext.DIALOG_OPEN and step_off_sign(self.mgba, self.reader):
+                continue                               # a sign the bike was rolled into: A reopens it for ever
             self.mgba.tap("B" if back else "A")
             self.mgba.tick(30 if in_screen else 10)    # menu inputs drop mid-fade: give B time
         return self.reader.detect_context()

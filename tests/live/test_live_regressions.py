@@ -2471,6 +2471,27 @@ def test_go_to_fuchsia_rides_the_cycling_road_from_celadon_in_one_leg(live):
     assert (3, 33) not in seen and (3, 30) not in seen, seen               # not round by Routes 15 / 12
 
 
+def test_a_sign_the_cycling_road_rolls_the_bike_into_can_be_left(live):
+    """A model run sat at Route 17 (12,67) until it was stopped: the bike pushes into the TRAINER TIPS sign below, so the sign opens again the frame it closes. A and B only page
+    through it for ever; advance_dialog, close_menus and every travel tool pressed nothing else."""
+    live.load("cycling_road")
+    live.defeat_all_trainers()
+    assert "Arrived" in live.c._execute("go_to", json.dumps({"destination": "Route 17"}))
+
+    def roll_into_the_sign():
+        live.c._execute("walk_to", json.dumps({"x": 12, "y": 62}))
+        live.m.tick(120)
+        assert live.r.detect_context() == GameContext.DIALOG_OPEN and tuple(live.r.read_player_pos()) == (12, 67)
+
+    for tool in ("advance_dialog", "close_menus"):
+        roll_into_the_sign()
+        out = live.c._execute(tool, "{}")
+        assert live.r.detect_context() == GameContext.OVERWORLD, (tool, out)
+    roll_into_the_sign()
+    out = live.c._execute("walk_to", json.dumps({"x": 11, "y": 80}))
+    assert tuple(live.r.read_player_pos()) == (11, 80), out
+
+
 def test_shop_item_buys_an_evolution_stone_on_the_dept_store_4f(live):
     """The Celadon Dept. Store's 4F clerk (3,13) sells the elemental stones (¥2100): shop(item='Thunderstone') walks up the stairs, stands across the counter and buys."""
     _fly_to_celadon(live)
