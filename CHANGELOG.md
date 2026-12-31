@@ -5,6 +5,11 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Fixed
+
+- **`save_state` failed in every eval.** The runner pointed the save slots at a scratch folder it had just removed and never made again.
+- **The `elite_four` eval could not pass.** It started from the live suite's `league_door` state, whose team `quest('elite_four')` refuses. It now starts from its own `elite_four.ss1` (a level team of six with real moves and stats, the story done up to the League, a stocked bag), built by `python tools/make_live_fixtures.py --only elite_four`.
+
 ## [0.36.1] - 2026-12-31
 
 ### Fixed

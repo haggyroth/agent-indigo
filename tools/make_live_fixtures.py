@@ -98,6 +98,54 @@ def recipe_league_door(live) -> None:
     assert len(live.r.read_party()) == 6
 
 
+# The elite_four eval's team: (species, moves). Real moves over a spread of types, with Fly / Surf / Strength, so the model has choices to make in battle and can travel.
+ELITE_FOUR_TEAM = ((3, (75, 15, 79, 89)),       # Venusaur: Razor Leaf, Cut, Sleep Powder, Earthquake
+                   (130, (57, 58, 44, 89)),     # Gyarados: Surf, Ice Beam, Bite, Earthquake
+                   (65, (94, 9, 8, 7)),         # Alakazam: Psychic, Thunder Punch, Ice Punch, Fire Punch
+                   (143, (34, 247, 89, 70)),    # Snorlax: Body Slam, Shadow Ball, Earthquake, Strength
+                   (59, (53, 245, 44, 231)),    # Arcanine: Flamethrower, Extreme Speed, Bite, Iron Tail
+                   (18, (19, 332, 38, 211)))    # Pidgeot: Fly, Aerial Ace, Double-Edge, Steel Wing
+ELITE_FOUR_LEVEL = 62                           # past quest('elite_four')'s wall, level enough that grind() calls the team balanced
+# Trainer ids of the League (Lorelei, Bruno, Agatha, Lance, the three Champions; then the rematch set). work.sav marks EVERY trainer beaten, and a beaten Champion's room plays no scene.
+LEAGUE_TRAINER_IDS = (410, 411, 412, 413, 438, 439, 440, 735, 736, 737, 738, 739, 740, 741)
+
+
+def recipe_elite_four(live) -> None:
+    """The `elite_four` eval's start: Indigo Plateau Pokémon Center 1F, every story beat before the League done, a level team of six with real stats and a stocked bag. Unlike
+    league_door (a boosted team for scripted tests) nothing here is inflated, so the battles are decided by what the model does."""
+    from game.constants import MOVE_NAMES, SPECIES_NAMES, Addr
+    from knowledge.growth import exp_for_level
+    from knowledge.growth_data import GROWTH_RATE
+    from knowledge.move_data import MOVE_DATA
+    from knowledge.story_beats import BEATS
+    go_to_town(live, "Pallet Town", (3, 0))
+    live.fly_to("Indigo Plateau", badges=0xFF)
+    first = live.m.read32(Addr.PARTY_DATA)
+    for slot, (species, moves) in enumerate(ELITE_FOUR_TEAM):
+        if slot:
+            live.add_mon(species, ELITE_FOUR_LEVEL)
+            live.set_personality(slot, first + 24 * slot)                          # add_mon copies the lead: six Pokémon, six identities
+        live.patch_mon(slot, species=species, level=ELITE_FOUR_LEVEL, exp=exp_for_level(GROWTH_RATE.get(species, 0), ELITE_FOUR_LEVEL),
+                       moves=list(moves), pps=[MOVE_DATA[MOVE_NAMES[mv]][2] for mv in moves])
+        live.set_nickname(slot, SPECIES_NAMES[species].upper())
+    live.real_stats()
+    for beat in BEATS:                                                             # the story as the game records it, or the model is sent back for HM01
+        if beat.tier == "main" and beat.key != "elite_four":
+            kind, value = next(spec for spec in beat.done if spec[0] != "milestone")
+            if kind == "flag":
+                live.set_flag(value)
+            elif kind == "item":
+                live.give_key_item(value)
+    for trainer in LEAGUE_TRAINER_IDS:
+        live.set_flag(0x500 + trainer, False)
+    live.give_balls(2, 10)                                                         # Ultra Balls
+    for item, qty in ((19, 20), (24, 10), (13, 10), (23, 10)):                     # Full Restore, Revive, Potion, Full Heal
+        live.give_item(item, qty)
+    live.set_money(30000)
+    assert tuple(live.r.read_current_map()) == (3, 9), live.r.read_current_map()
+    assert len(live.r.read_party()) == len(ELITE_FOUR_TEAM)
+
+
 def _dungeon_recipe(name: str, dest: tuple, flags=(), badges: int = 0):
     """A recipe that stands the lead at the entrance of a dungeon interior (`Live.warp_to`: no walk, no Fly), with `flags` set and `badges` held."""
     def recipe(live) -> None:
@@ -122,6 +170,7 @@ RECIPES = {
     "victory_road_1f": (_dungeon_recipe("victory_road_1f", (1, 39), badges=0xFF), "Victory Road 1F, at the Route 23 entrance, 8 badges"),
     "vermilion": (recipe_vermilion, "Vermilion City, Ivysaur L30, the SS Ticket, no Cut"),
     "league_door": (recipe_league_door, "Indigo Plateau, 8 badges, a boosted L70 team of six"),
+    "elite_four": (recipe_elite_four, "Indigo Plateau, story done up to the League, six real L62 Pokémon, a stocked bag (the elite_four eval)"),
 }
 
 

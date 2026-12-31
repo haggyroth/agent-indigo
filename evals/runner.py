@@ -28,8 +28,9 @@ DEFAULT_EVAL_WALL_S = 7200.0   # 2h hard ceiling for any scenario without its ow
 
 @contextmanager
 def _slots_in(directory: Path):
-    """Point the emulator's save-state slots at `directory` for the length of a scenario."""
+    """Point the emulator's save-state slots at `directory` (created here) for the length of a scenario."""
     from game import mgba_core
+    directory.mkdir(parents=True, exist_ok=True)        # the core only makes its folder when it is built, which is before this: save_state failed in every eval
     before, mgba_core.SAVE_DIR = mgba_core.SAVE_DIR, directory
     try:
         yield

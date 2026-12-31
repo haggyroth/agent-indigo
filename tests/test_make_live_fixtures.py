@@ -19,3 +19,10 @@ def test_unknown_recipes_and_up_to_date_folders_never_touch_the_emulator(tmp_pat
     for name in mk.RECIPES:
         (tmp_path / f"{name}.ss1").write_bytes(b"x")
     assert mk.main_cli(["--out", str(tmp_path)]) == 0 and "nothing to do" in capsys.readouterr().out
+
+
+def test_the_elite_four_eval_starts_from_a_state_this_tool_can_rebuild():
+    """It used to start from the live suite's league_door state, whose weak team quest('elite_four') refuses: the scenario could never pass."""
+    from pathlib import Path
+    from evals.scenarios import by_name
+    assert Path(by_name("elite_four").start_state).stem == "elite_four" and "elite_four" in mk.RECIPES
