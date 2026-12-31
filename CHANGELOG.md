@@ -5,6 +5,8 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+## [0.36.1] - 2026-12-31
+
 ### Fixed
 
 - **The loop at Three Island's bikers.** `quest('sevii_one_island')` reported the trip finished as soon as the ferry landed, with the bikers still waiting. It now goes on to beat them. A save already in that state is picked up where it is.
@@ -2842,7 +2844,8 @@ A run from the title screen took the parcel from the Viridian Mart clerk and the
 - fix: removed unused imports and a duplicate move-type key that silently dropped an entry
 - fix(build): disabled setuptools auto-discovery so the cffi extension builds in CI
 
-[Unreleased]: https://github.com/haggyroth/agent-indigo/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/haggyroth/agent-indigo/compare/v0.36.1...HEAD
+[0.36.1]: https://github.com/haggyroth/agent-indigo/compare/v0.36.0...v0.36.1
 [0.36.0]: https://github.com/haggyroth/agent-indigo/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/haggyroth/agent-indigo/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/haggyroth/agent-indigo/compare/v0.33.0...v0.34.0
