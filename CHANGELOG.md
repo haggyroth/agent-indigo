@@ -5,6 +5,10 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+### Added
+
+- **A third Hall of Fame playthrough.** `beam` is in the playthrough comparison and the README charts, with a write-up of its run in `docs/reports/hall-of-fame-beam-2027-01.md`.
+
 ## [0.36.3] - 2026-12-31
 
 ### Fixed

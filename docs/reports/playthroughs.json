@@ -8,7 +8,7 @@
       "last": "20261124-020210",
       "clear_segment": "20261124-020210",
       "journal": "logs/progress.json.pre-newgame-20261124-022901.bak",
-      "battles": "logs/battles.jsonl"
+      "battles": "logs/battles.jsonl.bak-20261220-233350"
     },
     {
       "name": "deepseek-bulbasaur",
@@ -19,6 +19,16 @@
       "clear_segment": "20261215-194354",
       "journal": "logs/journals/run-20261215-194354/progress.json",
       "battles": "logs/journals/run-20261215-194354/battles.jsonl"
+    },
+    {
+      "name": "beam-charmander",
+      "label": "beam (Charmander)",
+      "model": "beam:cloud",
+      "first": "20261231-025147",
+      "last": "20270101-165812",
+      "clear_segment": "20270101-165812",
+      "journal": "logs/journals/run-20270101-010708/progress.json",
+      "battles": "logs/journals/run-20270101-010708/battles.jsonl"
     }
   ]
 }

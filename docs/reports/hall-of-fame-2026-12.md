@@ -13,7 +13,7 @@ Neither clear is one run: gemma is 42 resumed runs (linear; its 3,575 battle out
 | Pillar | gemma4:31b | deepseek-v4.1-flash |
 |---|---:|---:|
 | Outcome (25%) | 100 | 100 |
-| Battle (20%) | 46.9 | 52.1 |
+| Battle (20%) | 46.8 | 52.0 |
 | Judgement (20%) | 62.6 | 90.5 |
 | Efficiency (15%) | 57.6 | 78.2 |
 | Cost (10%) | 35.3 | 49.4 |
