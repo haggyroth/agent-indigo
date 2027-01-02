@@ -162,23 +162,23 @@ Neither `completionist` nor `nuzlocke` has had a full run with a model yet. Rule
 
 ## How far a model has got
 
-Two playthroughs have gone from a new game to the Hall of Fame: **gemma4:31b** and **deepseek-v4.1-flash**, both through Ollama. They are single runs on different harness versions, one with vision and one without, so read the gap as "that whole setup", not "that model". The full numbers and their caveats are in the [first comparison](docs/reports/hall-of-fame-2026-12.md).
+Three playthroughs have gone from a new game to the Hall of Fame: **gemma4:31b**, **deepseek-v4.1-flash** and **beam**, all through Ollama. They are single runs on different harness versions, one with vision and two without, so read the gaps as "that whole setup", not "that model". The numbers are in the [generated comparison](docs/reports/hall-of-fame-comparison.md); the write-ups are the [first comparison](docs/reports/hall-of-fame-2026-12.md) and the [beam run](docs/reports/hall-of-fame-beam-2027-01.md).
 
-| | gemma4:31b | deepseek-v4.1-flash |
-|---|---:|---:|
-| Model calls to clear | 14,440 | 8,198 |
-| Tokens (prompt + completion) | 160.7M | 102.0M |
-| Trainer win rate | 79.9% | 91.1% |
-| Elite Four / Champion whiteouts before the clear | 14 | 16 |
+| | gemma4:31b | deepseek-v4.1-flash | beam |
+|---|---:|---:|---:|
+| Model calls to clear | 14,440 | 8,198 | 17,585 |
+| Tokens (prompt + completion) | 160.7M | 102.0M | 213.0M |
+| Trainer win rate | 79.9% | 91.1% | 83.4% |
+| Elite Four / Champion whiteouts before the clear | 14 | 16 | 62 |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chart-pace-dark.svg">
-  <img src="docs/assets/chart-pace-light.svg" alt="Cumulative model calls when each badge landed: gemma4 needed 14,434 to clear, deepseek 8,198" width="760">
+  <img src="docs/assets/chart-pace-light.svg" alt="Cumulative model calls when each badge landed: gemma4 needed 14,434 to clear, deepseek 8,198, beam 17,584" width="760">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chart-scorecard-dark.svg">
-  <img src="docs/assets/chart-scorecard-light.svg" alt="Scores by pillar; composite 64.5 for gemma4 and 75.7 for deepseek" width="760">
+  <img src="docs/assets/chart-scorecard-light.svg" alt="Scores by pillar; composite 64.5 for gemma4, 75.7 for deepseek and 65.9 for beam" width="760">
 </picture>
 
 The score definitions are in [performance metrics](docs/performance-metrics.md).

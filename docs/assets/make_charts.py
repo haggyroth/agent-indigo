@@ -10,9 +10,9 @@ from pathlib import Path
 ASSETS = Path(__file__).resolve().parent
 REPORT = ASSETS.parent / "reports" / "hall-of-fame-comparison.md"
 FONT = "-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif"
-THEMES = {   # categorical slots 1 and 2, checked for colour-vision separation on each surface
-    "light": {"surface": "#ffffff", "text": "#191919", "muted": "#666666", "grid": "#e6e6e6", "series": ("#257de0", "#f47230")},
-    "dark": {"surface": "#0d1117", "text": "#efefef", "muted": "#9c9c9c", "grid": "#2a2f37", "series": ("#338ced", "#e76624")},
+THEMES = {   # categorical slots 1 to 3, checked for colour-vision separation on each surface
+    "light": {"surface": "#ffffff", "text": "#191919", "muted": "#666666", "grid": "#e6e6e6", "series": ("#257de0", "#f47230", "#00b894")},
+    "dark": {"surface": "#0d1117", "text": "#efefef", "muted": "#9c9c9c", "grid": "#2a2f37", "series": ("#338ced", "#e76624", "#00a888")},
 }
 
 
@@ -42,9 +42,10 @@ def legend(x, y, names, t) -> list[str]:
 
 
 def scorecard(rows, names, t) -> str:
-    w, left, right, top, bar, gap, group = 760, 130, 56, 74, 13, 2, 46
+    w, left, right, top, bar, gap = 760, 130, 56, 74, 12, 2
+    group = len(names) * (bar + gap) + 16
     plot = w - left - right
-    parts = [label(0, 20, "Scorecard: two Hall of Fame playthroughs", t["text"], 16, weight=600), *legend(0, 46, names, t)]
+    parts = [label(0, 20, "Scorecard: three Hall of Fame playthroughs", t["text"], 16, weight=600), *legend(0, 46, names, t)]
     bottom = top + group * len(rows)
     for v in (0, 25, 50, 75, 100):
         x = left + plot * v / 100
@@ -53,20 +54,20 @@ def scorecard(rows, names, t) -> str:
     for r, (pillar, *values) in enumerate(rows):
         y = top + r * group
         name = re.sub(r" \(.*\)", "", pillar)
-        parts.append(label(left - 12, y + bar + 5, name, t["text"], 13, "end", 600 if name == "Composite" else 400))
+        parts.append(label(left - 12, y + len(names) * (bar + gap) / 2 + 3, name, t["text"], 13, "end", 600 if name == "Composite" else 400))
         for i, v in enumerate(values):
             n, yy = float(v), y + i * (bar + gap)
             end = left + plot * n / 100
             parts.append(f'<path d="M{left},{yy}H{end - 4}q4,0 4,4v{bar - 8}q0,4 -4,4H{left}Z" fill="{t["series"][i]}"/>')
             parts.append(label(end + 6, yy + bar - 2, f"{n:g}", t["muted"], 11))
-    return svg(w, bottom + 26, t, "Scorecard of two Hall of Fame playthroughs, 0 to 100 per pillar", parts)
+    return svg(w, bottom + 26, t, "Scorecard of three Hall of Fame playthroughs, 0 to 100 per pillar", parts)
 
 
 def pace(rows, names, t) -> str:
     w, h, left, right, top, bottom = 760, 380, 56, 150, 74, 40
-    plot_w, plot_h, top_v = w - left - right, h - top - bottom, 15000
+    plot_w, plot_h, top_v = w - left - right, h - top - bottom, 20000
     labels = [r[0] for r in rows]
-    series = [[int(r[i].split()[0].replace(",", "")) for r in rows] for i in (1, 2)]
+    series = [[int(r[i].split()[0].replace(",", "")) for r in rows] for i in range(1, len(names) + 1)]
     xs = [left + plot_w * i / (len(rows) - 1) for i in range(len(rows))]
     y = lambda v: top + plot_h * (1 - v / top_v)
     parts = [label(0, 20, "Cumulative model calls when each badge landed", t["text"], 16, weight=600), *legend(0, 46, names, t)]
@@ -81,7 +82,7 @@ def pace(rows, names, t) -> str:
                      + " ".join(f"{x},{y(v):.1f}" for x, v in zip(xs, values)) + '"/>')
         parts += [f'<circle cx="{x}" cy="{y(v):.1f}" r="4" fill="{colour}" stroke="{t["surface"]}" stroke-width="2"/>' for x, v in zip(xs, values)]
         parts.append(label(xs[-1] + 12, y(values[-1]) + 4, f"{values[-1]:,} calls", t["text"], 12))
-    return svg(w, h, t, "Cumulative model calls at each badge for two playthroughs", parts)
+    return svg(w, h, t, "Cumulative model calls at each badge for three playthroughs", parts)
 
 
 def main() -> None:

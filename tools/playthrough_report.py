@@ -448,11 +448,11 @@ ROWS = [
 
 
 CAVEATS = [
-    "- **Model, harness and vision are not separated.** The playthroughs ran on different harness versions (see Setup: hundreds of commits apart) and gemma saw screenshots while deepseek ran text-only. A gap is that whole combination, not the model alone. Re-run both on one commit and one setting to isolate the model.",
+    "- **Model, harness and vision are not separated.** The playthroughs ran on different harness versions (see Setup: hundreds of commits apart) and gemma saw screenshots while the others ran text-only. A gap is that whole combination, not the model alone. Re-run them on one commit and one setting to isolate the model.",
     "- **One playthrough each.** There is no variance estimate; a 5-point gap on any pillar is inside what a different seed could do. Use the raw rows, not the composite, to decide anything.",
     "- **Steps are not comparable across harness versions** (a step is a decision tick; later skills do more per tick). LLM calls and tokens are the fairer effort measures, which is why the efficiency score uses both.",
-    "- **Dollars are list price.** Gemma ran on Ollama Cloud before per-call costs were recorded; its cost and deepseek's pre-2026-12-09 calls are estimated from the token counts at the peak rate, so they are upper bounds.",
-    "- **Dead branches are not scored.** A segment resumed from an older checkpoint throws away its successors; that is an operator / harness event (a crash, a fix, a retry), so it is reported and excluded from the model's score. The deepseek playthrough's lineage is rebuilt from the journals' session counter; gemma predates them and is taken as linear (its 3,575 battle outcomes equal the final journal's `total_battles`).",
+    "- **Dollars are list price.** Gemma ran on Ollama Cloud before per-call costs were recorded; its cost and deepseek's pre-2026-12-09 calls are estimated from the token counts at the peak rate, so they are upper bounds. beam has no price in `agent/pricing.py`: its dollars use Ollama's listed rates ($0.125 input, $0.015 cached, $0.40 output per million tokens), set through `PRICE_*` for the run.",
+    "- **Dead branches are not scored.** A segment resumed from an older checkpoint throws away its successors; that is an operator / harness event (a crash, a fix, a retry), so it is reported and excluded from the model's score. The deepseek playthrough's lineage is rebuilt from the journals' session counter; gemma predates them and is taken as linear (its 3,575 battle outcomes equal the final journal's `total_battles`); beam is taken as linear too (each of its 7 runs resumed from the one before).",
     "- **League whiteouts** are counted from the run logs (a blackout while the player stands in an Elite Four room). The journal's `league_losses` counter is not used: gemma's reads 42 for 14 whiteouts.",
 ]
 
