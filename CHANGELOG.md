@@ -9,6 +9,12 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 - **A third Hall of Fame playthrough.** `beam` is in the playthrough comparison and the README charts, with a write-up of its run in `docs/reports/hall-of-fame-beam-2027-01.md`.
 
+### Fixed
+
+- **`grind()` could stand still on Victory Road 2F.** A short press in a new direction only turns the player, which pacing read as a wall, and it never walked onto an arrow mat that fires on another direction (eight watchdog stops in the `beam` run).
+- **The Elite Four rooms.** `challenge_leader` there told the model to go to a gym. It, `walk_to` and the short results now name `quest('elite_four')`.
+- **League potions drunk on Victory Road.** Past the cave's middle, with the Plateau visited, `heal()` walks to its free Pokémon Center instead of healing from the Bag. The League's "no potions" warning now returns after each whiteout, not once per session.
+
 ## [0.36.3] - 2026-12-31
 
 ### Fixed
