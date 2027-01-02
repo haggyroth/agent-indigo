@@ -5,6 +5,8 @@ All notable changes to Agent Indigo (formerly *pokemon-agent*) are documented he
 
 ## [Unreleased]
 
+## [0.36.4] - 2027-01-02
+
 ### Added
 
 - **A third Hall of Fame playthrough.** `beam` is in the playthrough comparison and the README charts, with a write-up of its run in `docs/reports/hall-of-fame-beam-2027-01.md`.
@@ -2867,7 +2869,8 @@ A run from the title screen took the parcel from the Viridian Mart clerk and the
 - fix: removed unused imports and a duplicate move-type key that silently dropped an entry
 - fix(build): disabled setuptools auto-discovery so the cffi extension builds in CI
 
-[Unreleased]: https://github.com/haggyroth/agent-indigo/compare/v0.36.3...HEAD
+[Unreleased]: https://github.com/haggyroth/agent-indigo/compare/v0.36.4...HEAD
+[0.36.4]: https://github.com/haggyroth/agent-indigo/compare/v0.36.3...v0.36.4
 [0.36.3]: https://github.com/haggyroth/agent-indigo/compare/v0.36.2...v0.36.3
 [0.36.2]: https://github.com/haggyroth/agent-indigo/compare/v0.36.1...v0.36.2
 [0.36.1]: https://github.com/haggyroth/agent-indigo/compare/v0.36.0...v0.36.1
