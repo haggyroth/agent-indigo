@@ -307,10 +307,13 @@ def test_grind_points_out_a_worthwhile_wild_pokemon_and_leaves_the_catch_to_the_
     balls = live.c._ball_count()
     out = ""
     for _ in range(12):                      # the forest's species vary; a duplicate of one we own is never "worth a ball"
-        out = live.c._execute("grind", json.dumps({"level": 9}))
+        out = live.c._execute("grind", json.dumps({"level": 13}))       # room for the trainer's exp: a target already met ends the grind
         if "Worth a ball" in out:
             break
-        live.c._flee_battle()
+        if "TRAINER battle" in out:
+            live.c._auto_fight()                 # pacing walks the forest now, so a Bug Catcher can spot us: fight, then grind on
+        else:
+            live.c._flee_battle()
     assert "Worth a ball" in out and "while grinding" in out, out
     assert live.r.detect_context() == GameContext.IN_BATTLE and live.c._ball_count() == balls
     live.set_foe_hp(2)                       # the model would weaken it first
