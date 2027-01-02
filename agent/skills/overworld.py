@@ -421,16 +421,19 @@ class OverworldMixin:
             # which a long session cannot afford; and 1F is just the entrance hall (an empty Bag there means walk out, not "push on" through the boulders at 19 pushes to the first switch).
             grinding = bool(self._grind_run)
             from knowledge.readiness import LEAD_FRACTION
-            used = [] if grinding else self._field_heal(lead_below=LEAD_FRACTION) + self._field_cure()      # the lead's bar is the one go_to refuses at
+            nearer = (cave != (1, 39) or self._vr_forward) and self._plateau_center_nearer(cave)
+            visited = bool(self.reader.read_flag(FLAG_INDIGO))
+            # Past the cave's middle, with the Plateau already visited, its Center is a short free walk: the Bag's stock was bought for the League's sealed rooms (a run drank ¥43,000 of
+            # it here, then went in with none and no money).
+            spare = nearer and visited and not grinding
+            used = [] if grinding or spare else self._field_heal(lead_below=LEAD_FRACTION) + self._field_cure()      # the lead's bar is the one go_to refuses at
             if used:
                 return f"Victory Road has no Pokémon Center — healed from the Bag instead: {', '.join(used)}.{self._not_full_note()}"
             if not grinding and not force and self._cave_can_wait():
                 return ("Nothing here is worth leaving Victory Road for: nobody has fainted, is under half HP, has a status condition or is out of attacking PP. "
                         f"Carry on (quest('victory_road') / go_to resume); go_to('Pokemon Center') still goes to one if you want it anyway.{self._not_full_note()}")
-            nearer = (cave != (1, 39) or self._vr_forward) and self._plateau_center_nearer(cave)
             # An Escape Rope or Dig beats both walks when a flight can follow: out to Route 23, then the Plateau's Center (visited) or Viridian's. Only where the walk was going back anyway, or ends
             # at the Plateau: a first crossing is not thrown away.
-            visited = bool(self.reader.read_flag(FLAG_INDIGO))
             back = (grinding or cave == (1, 39)) and not nearer
             refuge = "map:13,0" if visited and (nearer or not grinding) else "map:5,4" if back else None
             escaped = self._escape_ahead(refuge) if refuge else ""
@@ -448,7 +451,8 @@ class OverworldMixin:
                 # back in), and it is the progress anyway.
                 res = self._go_to("map:13,0", mode="flee", resume_call="heal()")
                 if MAP_KIND.get(self.reader.read_current_map()) not in self._healer_kinds():
-                    return f"On the way to the Indigo Plateau's Pokémon Center to heal (nearer than Viridian's from here): {res}"
+                    kept = " The Bag's Potions are being kept for the Elite Four: use_item still spends one if the way is blocked." if spare else ""
+                    return f"On the way to the Indigo Plateau's Pokémon Center to heal (nearer than Viridian's from here): {res}{kept}"
             elif not escaped and (msg := self._vr_back("heal()", mode="flee")):
                 return msg
         # Get inside a Pokémon Center first (resumable travel).
@@ -977,7 +981,8 @@ class OverworldMixin:
         """Take one overworld step to seek a wild encounter, PACING back and forth so
         we stay in the local (grassy) patch instead of drifting out of it. Keeps a
         heading, reverses when blocked, and rotates axis if fully boxed in. Returns
-        True if a battle started."""
+        True if a battle started. A short press in a new direction only turns the player,
+        so a direction counts as blocked after a second press."""
         from game.state import GameContext
         heading = self._wander_dir
         # Try the current heading, then its reverse, then the other axis.
@@ -991,17 +996,20 @@ class OverworldMixin:
         on_press = self.tilemap.warp_press(*here) if here in warps else None
         for mv in order:
             dx, dy = {"Left": (-1, 0), "Right": (1, 0), "Up": (0, -1), "Down": (0, 1)}[mv]
-            if (here[0] + dx, here[1] + dy) in warps or mv == on_press:
-                continue                    # a staircase / door: pacing onto it changes floors (a watched run ping-ponged between Mansion floors)
+            there = (here[0] + dx, here[1] + dy)
+            if mv == on_press or (there in warps and self.tilemap.warp_press(*there) in (None, mv)):
+                # A staircase / door: pacing onto it changes floors (a watched run ping-ponged between Mansion floors). An arrow mat that fires on ANOTHER direction is plain floor
+                # to walk onto, and may be the only way out of a pocket (Victory Road 2F's (49,12), behind the mat at (48,12)).
+                continue
             before = self.reader.read_player_pos()
-            (self.mgba.run_step if run else self.mgba.tap)(mv)
-            if self.reader.detect_context() == GameContext.IN_BATTLE:
-                self._wander_dir = mv
-                return True
-            if self.reader.read_player_pos() != before:
-                self._wander_dir = mv   # keep pacing this way until blocked
-                return False
-        return False
+            for _ in range(2):              # turn, then walk
+                (self.mgba.run_step if run else self.mgba.tap)(mv)
+                if self.reader.detect_context() == GameContext.IN_BATTLE:
+                    self._wander_dir = mv
+                    return True
+                if self.reader.read_player_pos() != before:
+                    self._wander_dir = mv   # keep pacing this way until blocked
+                    return False
         return False
 
     def _wear_off_repel(self) -> None:

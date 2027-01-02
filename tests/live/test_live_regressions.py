@@ -307,10 +307,13 @@ def test_grind_points_out_a_worthwhile_wild_pokemon_and_leaves_the_catch_to_the_
     balls = live.c._ball_count()
     out = ""
     for _ in range(12):                      # the forest's species vary; a duplicate of one we own is never "worth a ball"
-        out = live.c._execute("grind", json.dumps({"level": 9}))
+        out = live.c._execute("grind", json.dumps({"level": 13}))       # room for the trainer's exp: a target already met ends the grind
         if "Worth a ball" in out:
             break
-        live.c._flee_battle()
+        if "TRAINER battle" in out:
+            live.c._auto_fight()                 # pacing walks the forest now, so a Bug Catcher can spot us: fight, then grind on
+        else:
+            live.c._flee_battle()
     assert "Worth a ball" in out and "while grinding" in out, out
     assert live.r.detect_context() == GameContext.IN_BATTLE and live.c._ball_count() == balls
     live.set_foe_hp(2)                       # the model would weaken it first
@@ -3425,3 +3428,24 @@ def test_shop_buys_super_potions_at_vermilion_before_the_league(live):
     assert out.startswith("Bought 2× Super Potion (¥1400)"), out
     assert dict(live.r.read_items_pocket()).get(22) == 2 and live.r.read_money() == 928
     assert live.r.detect_context() == GameContext.OVERWORLD
+
+
+def test_pacing_on_victory_road_2f_leaves_the_pocket_behind_the_arrow_mat_and_turns_and_walks(live):
+    """Run 20261231-185229: grind() stood still through eight watchdog stops. (49,12)'s only neighbour is the arrow mat at (48,12), which fires on Down alone, and a short press in a new
+    direction only turned the player, which read as a wall."""
+    live.load("vr_2f_stuck")
+    c = live.c
+    live.strong_lead()
+    live.warp_to((1, 40), 49, 12)
+    c.tilemap.refresh()
+    c._wander_dir = "Right"
+    c._wander_step()
+    assert (tuple(live.r.read_current_map()), tuple(live.r.read_player_pos())) == ((1, 40), (48, 12))
+
+    live.warp_to((1, 40), 43, 9)
+    c.tilemap.refresh()
+    live.m.tap("Up")
+    before = tuple(live.r.read_player_pos())
+    c._wander_dir = "Left"
+    if not c._wander_step():                          # a battle on the first step is a moved step too
+        assert tuple(live.r.read_player_pos())[0] == before[0] - 1

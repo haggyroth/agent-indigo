@@ -2157,6 +2157,9 @@ class NavMixin:
         cur = self.reader.read_current_map()
         if self.reader.detect_context() == GameContext.IN_BATTLE:
             return "Already in a battle — attack with use_move."
+        from knowledge.league_rooms import LEAGUE_NEXT, LEAGUE_ROOM_MAPS
+        if tuple(cur) in LEAGUE_ROOM_MAPS:
+            return f"This is an Elite Four room, not a Gym. {LEAGUE_NEXT}"
         if MAP_KIND.get(cur) != "gym":
             return "You're not in a gym. go_to the gym first."
         if (block := self._level_cap_block()):

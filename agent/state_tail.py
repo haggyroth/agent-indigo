@@ -7,6 +7,8 @@ itself: the new context / map / position / HP when any of it changed since the m
 """
 from __future__ import annotations
 
+from knowledge.league_rooms import LEAGUE_NEXT, LEAGUE_ROOM_MAPS
+
 # Tools whose result text does not say what the screen looks like now. (Tools that already report their own outcome — go_to, walk_to, shop, heal, … — are left alone.)
 TAIL_TOOLS = frozenset({"press_button", "wait_frames", "advance_dialog", "close_menus", "answer_prompt", "use_move", "switch_pokemon", "quest"})
 
@@ -36,6 +38,8 @@ def _signature_and_text(reader) -> tuple[tuple, str]:
         from game.state import shown_name
         parts.append(f"foe {shown_name(foe) or '?'} {foe.current_hp}/{foe.max_hp}")
         sig += (foe.species_id, foe.current_hp)
+    if ctx == "OVERWORLD" and (s.map_bank, s.map_id) in LEAGUE_ROOM_MAPS:
+        parts.append(LEAGUE_NEXT)
     return sig, "[" + " · ".join(parts) + "]"
 
 

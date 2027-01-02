@@ -112,3 +112,14 @@ def test_a_state_reload_is_not_a_whiteout(monkeypatch):
     c._get_elite_four = lambda auto: "driver ran"
     c._quest_tool("elite_four")
     assert c.ltm.data["league_losses"] == 0
+
+
+def test_the_supply_warning_comes_back_after_each_whiteout(monkeypatch):
+    """A run was warned once per session that it had no Potions, then walked in empty-handed up to thirty times."""
+    c = client(monkeypatch, CENTER, losses=1, levels=(80, 80, 80, 80, 80, 80), rule="off")
+    c._bag_or_none = lambda: {}
+    assert "Potions" in c._quest_tool("elite_four") and not c.ran
+    assert c._quest_tool("elite_four") == "driver ran"
+    c.ltm.data["league_losses"] = 2
+    assert "Potions" in c._quest_tool("elite_four")
+    assert c._quest_tool("elite_four") == "driver ran"

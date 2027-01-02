@@ -151,3 +151,21 @@ def test_candies_that_close_the_gap_are_named_and_who_gets_them():
     assert "gap is 6 level-ups" in part and "3× on Ace1 meets the best-Pokémon bar" in part
     assert candy_note(NEEDS["elite_four"], party, {}) == "" and candy_note(NEEDS["elite_four"], team(60, 50, 50, 50, 50), {68: 3}) == ""
     assert "Rare Candies" in hard_wall("elite_four", party, bag={68: 3})
+
+
+@pytest.mark.parametrize("visited", [True, False])
+def test_near_a_visited_plateau_the_bags_potions_are_left_for_the_league(visited):
+    """Run 20261231-185229 drank ¥43,000 of Hyper Potions and Revives on 2F's east side, a short walk from the Plateau's free Center, and met the Elite Four with none."""
+    c = client([mon(45, 1, hp=10), mon(45, 2)], here=(1, 40), pos=(30, 12))
+    c._party_needs_heal = lambda: True
+    c._dead_in_party = lambda: False
+    c.reader.read_flag = lambda f: visited
+    drunk, walked = [], []
+    c._field_heal = lambda **kw: drunk.append(1) or ["Hyper Potion"]
+    c._field_cure = lambda: []
+    c._escape_ahead = lambda d: ""
+    c._plateau_center_nearer = lambda cave=None: True
+    c._go_to = lambda *a, **k: walked.append(a[0]) or "a wild battle started"
+    out = c._heal()
+    assert (bool(drunk), walked) == ((False, ["map:13,0"]) if visited else (True, []))
+    assert ("kept for the Elite Four" in out) is visited

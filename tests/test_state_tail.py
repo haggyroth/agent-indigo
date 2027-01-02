@@ -141,3 +141,10 @@ def test_step_leaves_self_reporting_tools_alone_and_read_game_state_syncs_the_si
     goto, read, press = _tool_results(client)
     assert goto == "arrived" and read == "state-json"      # no tail on either
     assert press == f"ok {UNCHANGED}"                      # the read_game_state told the model everything already
+
+
+def test_in_a_league_room_the_tail_says_which_call_does_the_walking():
+    text, _ = state_tail(_Reader(map_=(1, 75)), None)
+    assert "quest('elite_four')" in text
+    assert "quest('elite_four')" not in state_tail(_Reader(), None)[0]
+    assert "quest('elite_four')" not in state_tail(_Reader("IN_BATTLE", foe=_mon(19, "Rattata"), map_=(1, 75)), None)[0]
