@@ -28,13 +28,13 @@ The winning team: Snorlax L76, Charizard L70, Golem L69, Weepinbell L69, Butterf
 
 62 League whiteouts are reported; one of them is a single whiteout logged twice, so 61. gemma had 14 and deepseek 16.
 
-- The run held ¥28,446 after badge 8 and spent ¥43,000 on 9 Revives and 21 Hyper Potions. Levelling in Victory Road used them up before the first attempt; `heal()` drinks from the Bag there.
-- The first attempt went in at top level 54 (team average 49) with ¥380 and no potions. The League gate checks levels, not supplies.
+- A few levels after badge 8 the run had ¥44,630 and spent ¥43,000 on 9 Revives and 21 Hyper Potions. Levelling in Victory Road used them up before the first attempt; `heal()` drinks from the Bag there, mostly on 2F's east side, a short walk from a free Pokémon Center.
+- The first attempt went in at top level 54 (team average 49) with ¥380 and no potions. The gate does warn about missing potions and Revives, but only once per session, and the next call goes ahead. Levels are the only hard bar.
 - A whiteout costs about the top level × ¥120 (¥7,560 at L63). The first room pays about ¥5,400. A loss in the first or second room therefore leaves ¥0.
 - The first 31 attempts all ended in the first or second room, with no potions to bring.
 - The way out was levelling, far enough to reach the third and fourth rooms, whose prize money outlasted the whiteout.
 
-Worth doing: warn or block at the gate on healing supplies and money as well as levels, and stop Victory Road healing from spending the League stock.
+Worth doing: repeat the supply warning after each whiteout, and stop Victory Road healing from spending the League stock where the Center is close.
 
 ### 2. Between League fights the model walked by hand
 
