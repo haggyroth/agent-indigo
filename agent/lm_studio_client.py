@@ -20,6 +20,7 @@ from agent.state_tail import TAIL_TOOLS, foe_named, state_tail
 from agent.skills.base import NO_RESUME, SkillBase, call_text
 from knowledge.run_modes import HALL_OF_FAME, NUZLOCKE_HIDDEN, hidden_tools
 from knowledge.places import place_name
+from knowledge.league_rooms import LEAGUE_NEXT, LEAGUE_ROOM_MAPS
 from agent.skills.gamecorner import GameCornerMixin
 from agent.skills.selling import SellMixin
 from agent.skills.legend_balls import LegendBallsMixin
@@ -663,7 +664,8 @@ class AgentClient(SkillBase, SkillState, SweepMixin, SellMixin, LegendBallsMixin
                         return f"Pressed {button} × {done}: the battle screen went away first, so nothing more was pressed"
                 return f"Pressed {button} × {times}"
             case "walk_to":
-                return self._walk_to_tool(int(args["x"]), int(args["y"]))
+                out = self._walk_to_tool(int(args["x"]), int(args["y"]))
+                return f"{out} {LEAGUE_NEXT}" if tuple(self.reader.read_current_map()) in LEAGUE_ROOM_MAPS else out
             case "go_to_map":
                 return self._go_to_map(args["direction"])
             case "go_to":

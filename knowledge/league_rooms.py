@@ -17,6 +17,8 @@ LEAGUE_ROOM_MAPS = frozenset(LEAGUE_ROOMS)
 LEAGUE_TRAINER = {(1, 75): "Lorelei", (1, 76): "Bruno", (1, 77): "Agatha", (1, 78): "Lance", (1, 79): "Gary"}
 LEAGUE_ORDER = ("Lorelei", "Bruno", "Agatha", "Lance", "Gary")
 PLATEAU_CENTER_MAP = (13, 0)          # where the model preps (heal, shop, save) before the first door
+# Said wherever the model is about to walk a League room by hand: a run made ~1,600 such calls between its fights.
+LEAGUE_NEXT = "quest('elite_four') does the walking here: it starts this room's fight, and after it takes the door to the next room."
 
 SEALED = ("You are SEALED IN the Elite Four's rooms: the door closed behind you and there is no Pokémon Center, shop or way out until the Champion is beaten. "
           "Heal ONLY from the Bag — Full Restore / Revive / Potions: heal() does it for you (or use_item) — and press on with quest('elite_four'); "

@@ -24,8 +24,6 @@ LOST_CAVE_ROOM = (2, 22)                  # Lost Cave Room 10
 VAR_SELPHY_MON, VAR_SELPHY_REWARD = 0x4036, 0x403B
 SELPHY_ROUNDS = 6                  # requests walked away per call (~250 steps, one to two minutes of game time each)
 
-_STEPS = (("Down", (0, 1)), ("Up", (0, -1)), ("Left", (-1, 0)), ("Right", (1, 0)))
-
 GAME_CORNER, PRINTER_STAND = (10, 14), (16, 13)
 VAR_PHOTO_ICON, PHOTO_FEE = 0x4043, 50
 
@@ -171,21 +169,9 @@ class LongTailMixin:
         return False
 
     def _pace(self) -> None:
-        """One wander step of a loop that paces on purpose: a step that moved counts as progress to the watchdog. A short press that changes direction only turns the player, so
-        after facing someone (indoors, no running) every direction of _wander_step can turn without walking: then press each one twice."""
+        """One wander step of a loop that paces on purpose: a step that moved counts as progress to the watchdog."""
         before = tuple(self.reader.read_player_pos())
         self._wander_step()
-        if tuple(self.reader.read_player_pos()) == before:
-            warps = self._warp_tiles()
-            for button, (dx, dy) in _STEPS:
-                if (before[0] + dx, before[1] + dy) in warps:
-                    continue
-                for _ in range(2):                   # turn, then walk
-                    if self.reader.detect_context() == GameContext.OVERWORLD and tuple(self.reader.read_player_pos()) == before:
-                        self.mgba.tap(button)
-                if tuple(self.reader.read_player_pos()) != before:
-                    self._wander_dir = button
-                    break
         if tuple(self.reader.read_player_pos()) != before:
             self._paced += 1
 

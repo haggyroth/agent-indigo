@@ -329,8 +329,10 @@ class QuestMixin:
             # Already standing in the beat's own area, short of nothing but supplies: go on. Refusing there sent a run with ¥532 out of Victory Road to shop, where it could buy nothing, and back.
             party = self.reader.read_party()
             already_there = beat_for_map(tuple(self.reader.read_current_map())) == beat.key and not level_shortfall(beat.key, party)
-            if rkey not in self._ready_warned and not already_there and (warn := readiness(rkey, party, self._bag_or_none())):
-                self._ready_warned.add(rkey)                # once per beat: a second call (or a resumed one) goes ahead
+            # The League's warning comes back after every whiteout: the Bag the last attempt was warned about has been emptied since.
+            warned = f"{rkey}:{losses}" if beat.key == "elite_four" else rkey
+            if warned not in self._ready_warned and not already_there and (warn := readiness(rkey, party, self._bag_or_none())):
+                self._ready_warned.add(warned)              # once per beat (per loss in the League): a second call (or a resumed one) goes ahead
                 return warn
         return {"ss_ticket": self._get_ss_ticket, "cut": self._get_cut, "surf": self._get_surf,
                 "strength": self._get_strength, "coin_case": self._get_coin_case,
